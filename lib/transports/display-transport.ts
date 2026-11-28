@@ -57,7 +57,9 @@ export class DisplayTransport {
     this.tvHost = String(options.tvHost || "").trim() ? host(options.tvHost, "tvHost") : "";
     this.tvPsk = String(options.tvPsk || "");
     if (this.tvHost && !this.tvPsk) throw new Error("tvPsk is required");
-    this.screenHost = host(options.screenHost, "screenHost");
+    // Optional: without it, a cover node on the device output moves and
+    // reads the screen.
+    this.screenHost = String(options.screenHost || "").trim() ? host(options.screenHost, "screenHost") : "";
     // Optional: without it, the projector's power comes from the flow.
     this.projectorMeterHost = String(options.projectorMeterHost || "").trim()
       ? host(options.projectorMeterHost, "projectorMeterHost")

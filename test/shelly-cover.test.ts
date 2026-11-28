@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {normaliseCoverConfig, transitionCover, type CoverState} from "../lib/cover-controller";
+import {transitionOpenCloseCover, type OpenCloseEvent} from "../lib/open-close-cover";
 import {
   normaliseShellyCoverConfig,
   transitionShellyCover,
@@ -11,6 +12,7 @@ import {
 } from "../lib/shelly-cover";
 
 const config = normaliseShellyCoverConfig({topicPrefix: "shellyplus2pm-test", channel: 0});
+const openClose = {travelMs: 20000, marginMs: 5000, maxAttempts: 2};
 const at = (seconds: number): Date => new Date(Date.parse("2026-11-26T10:00:00Z") + seconds * 1000);
 
 function apply(state: Partial<ShellyCoverState> | undefined, msg: ShellyCoverMessage, seconds = 0) {
@@ -39,15 +41,20 @@ test("the controller's commands become the device's MQTT control commands on its
   assert.deepEqual(sent(command("stop")), [{topic: "shellyplus2pm-test/command/cover:0", payload: "stop"}]);
   // observe asks the device for a fresh status rather than replaying the last one.
   assert.deepEqual(sent(command("observe")), [{topic: "shellyplus2pm-test/command/cover:0", payload: "status_update"}]);
+  // A display controller's screen opens and closes with the device's own
+  // commands, which run to the end of travel.
+  assert.deepEqual(sent(command("open")), [{topic: "shellyplus2pm-test/command/cover:0", payload: "open"}]);
+  assert.deepEqual(sent(command("close")), [{topic: "shellyplus2pm-test/command/cover:0", payload: "close"}]);
   assert.deepEqual(sent(command("dance")), []);
   const second = normaliseShellyCoverConfig({topicPrefix: "dev", channel: 1});
   assert.deepEqual(transitionShellyCover(undefined, command("stop"), second, at(0)).publications, [{topic: "dev/command/cover:1", payload: "stop"}]);
 });
 
-test("a status becomes a position reading, with each Shelly state as a motion", () => {
+test("a status becomes a position reading, with each Shelly state as a motion, and its end state when it has one", () => {
   for (const [state, motion] of [["opening", "opening"], ["closing", "closing"], ["open", "stopped"], ["closed", "stopped"], ["stopped", "stopped"]]) {
     const result = apply(undefined, status({state, current_pos: 37}), 1);
-    assert.deepEqual(result.readings, [{cover: {kind: "observed", position: 37, motion, observedAt: at(1).toISOString()}}], state);
+    const end = state === "open" || state === "closed" ? {state} : {};
+    assert.deepEqual(result.readings, [{cover: {kind: "observed", position: 37, motion, ...end, observedAt: at(1).toISOString()}}], state);
   }
   // Calibrating: no reading until it is done.
   assert.deepEqual(apply(undefined, status({state: "calibrating", current_pos: 10})).readings, []);
@@ -79,7 +86,7 @@ test("change notifications are laid over the last status, timed when received", 
   // Power and other updates mid-travel aren't new readings.
   assert.deepEqual(apply(result.state, notify({id: 0, apower: 120.5}), 6.5).readings, []);
   result = apply(result.state, notify({id: 0, state: "open", current_pos: 100, target_pos: null}), 10);
-  assert.deepEqual(result.readings[0]?.cover, {kind: "observed", position: 100, motion: "stopped", observedAt: at(10).toISOString()});
+  assert.deepEqual(result.readings[0]?.cover, {kind: "observed", position: 100, motion: "stopped", state: "open", observedAt: at(10).toISOString()});
   assert.equal(Object.hasOwn(result.state.status!, "target_pos"), false, "a key reported as null has gone");
   // Another cover's change, or another notification, is not this cover's.
   assert.deepEqual(apply(result.state, {topic: "shellyplus2pm-test/events/rpc", payload: {method: "NotifyStatus", params: {ts: 1, "cover:1": {current_pos: 3}}}}).readings, []);
@@ -208,4 +215,48 @@ test("a device clock minutes behind changes nothing: moves are confirmed, and a 
     assert.equal(moved.device.current_pos, 0);
     assert.deepEqual([moved.cover.phase, moved.cover.observed?.position], ["manual_override", 0], `${clockBehindSeconds} s behind`);
   }
+});
+
+test("an open-close cover controller drives a calibrated Shelly cover: open and close, each confirmed by the end state it reports", () => {
+  // The two reducers wired as the nodes are: the controller's commands into
+  // the Shelly cover, its readings back.
+  let shelly = apply(undefined, status({state: "closed", current_pos: 0}), 0);
+  let controller = transitionOpenCloseCover(undefined, shelly.readings[0]!.cover as OpenCloseEvent, openClose, at(0));
+  const run = (kind: "open" | "close", generation: number, seconds: number, travel: Array<Record<string, unknown>>) => {
+    controller = transitionOpenCloseCover(controller.state, {kind, requestId: `r-${generation}`, generation}, openClose, at(seconds));
+    const sent: string[] = [];
+    for (const command of controller.commands) {
+      shelly = apply(shelly.state, {cover_command: command} as ShellyCoverMessage, seconds);
+      sent.push(...shelly.publications.map(({payload}) => String(payload)));
+    }
+    travel.forEach((change, index) => {
+      shelly = apply(shelly.state, notify({id: 0, ...change}), seconds + index + 1);
+      for (const reading of shelly.readings) {
+        controller = transitionOpenCloseCover(controller.state, reading.cover as OpenCloseEvent, openClose, at(seconds + index + 1));
+      }
+    });
+    return sent;
+  };
+  assert.deepEqual(run("open", 1, 10, [{state: "opening", current_pos: 30}, {state: "open", current_pos: 100}]), ["open"]);
+  assert.deepEqual([controller.state.phase, controller.state.position, controller.state.evidence], ["ready", "open", "reported"]);
+  assert.deepEqual(run("close", 2, 30, [{state: "closing", current_pos: 60}, {state: "closed", current_pos: 0}]), ["close"]);
+  assert.deepEqual([controller.state.phase, controller.state.position, controller.state.evidence], ["ready", "closed", "reported"]);
+});
+
+test("a Shelly cover known to be uncalibrated refuses an open-close controller's open and close at once, so nothing moves", () => {
+  // It would report no position to confirm a move by: refused like
+  // set_position, rather than moved and then failed (and moved again on
+  // each retry).
+  let shelly = apply(undefined, status({state: "stopped", pos_control: false}), 0);
+  for (const operation of ["open", "close"] as const) {
+    const controller = transitionOpenCloseCover(undefined, {kind: operation, requestId: "r-4", generation: 4}, openClose, at(1));
+    shelly = apply(shelly.state, {cover_command: controller.commands[0]} as ShellyCoverMessage, 1);
+    assert.deepEqual(shelly.publications, [], operation);
+    assert.deepEqual(shelly.readings, [{cover: {kind: "command_result", generation: 4, ok: false, reason: "not-calibrated"}}], operation);
+  }
+  // Before its calibration is known, it is sent them.
+  assert.deepEqual(apply(undefined, command("open")).publications.map(({payload}) => payload), ["open"]);
+  // A calibrated one is unchanged.
+  shelly = apply(undefined, status({state: "stopped", current_pos: 40}), 0);
+  assert.deepEqual(apply(shelly.state, command("close"), 1).publications.map(({payload}) => payload), ["close"]);
 });

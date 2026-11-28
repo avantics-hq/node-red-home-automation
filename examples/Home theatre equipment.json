@@ -3,7 +3,7 @@
     "id": "example-home-theatre-equipment-home-theatre-equipment-example",
     "type": "comment",
     "name": "Home theatre equipment example",
-    "info": "Needs: your Sony Bravia TV (its host and pre-shared key, in the sony bravia node), and for the display controller, your screen and projector power meter on the network (its device hosts). The other controllers' commands go to Debug nodes.\n\nEach equipment controller accepts a generation-scoped intent and reports target state. Output 1 carries commands for your device transport; output 2 carries theatre target state.\n\nThe TV is reached through the sony bravia node, wired from the display controller's output 3 and back. The display controller talks to the screen and projector meter directly: set their hosts, and the TV's host and pre-shared key in the sony bravia node, before deploying. Until then they show \"invalid configuration\".",
+    "info": "Needs: your Sony Bravia TV (its host and pre-shared key, in the sony bravia node), your screen as a Shelly cover calibrated for positions (its MQTT prefix in the shelly cover node, which shows an example), and for the display controller, your projector power meter on the network (its host). The other controllers' commands go to Debug nodes.\n\nEach equipment controller accepts a generation-scoped intent and reports target state. Output 1 carries commands for your device transport; output 2 carries theatre target state.\n\nThe TV and the screen are reached through the sony bravia and shelly cover nodes, wired from the display controller's output 3 and back. The display controller talks to the projector meter directly: set its host, the TV's host and pre-shared key, and the screen's prefix (replace the example's), before deploying. Until then they show \"invalid configuration\".",
     "x": 190,
     "y": 40,
     "wires": []
@@ -143,7 +143,8 @@
         "example-home-theatre-equipment-display-state"
       ],
       [
-        "example-home-theatre-equipment-sony-bravia"
+        "example-home-theatre-equipment-sony-bravia",
+        "example-home-theatre-equipment-screen-cover"
       ]
     ]
   },
@@ -156,6 +157,23 @@
     "x": 420,
     "y": 250,
     "wires": [
+      [
+        "example-home-theatre-equipment-display-mode-controller"
+      ]
+    ]
+  },
+  {
+    "id": "example-home-theatre-equipment-screen-cover",
+    "type": "home-shelly-cover",
+    "name": "",
+    "broker": "example-mqtt-broker",
+    "publishesThroughOutput": false,
+    "topicPrefix": "shellyplus2pm-a8032ab12346",
+    "channel": 0,
+    "x": 610,
+    "y": 250,
+    "wires": [
+      [],
       [
         "example-home-theatre-equipment-display-mode-controller"
       ]

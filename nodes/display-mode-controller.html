@@ -9,7 +9,10 @@
       // Optional since 6.5: empty, the TV's commands go out on output 3 to a
       // sony bravia node. Set, the node's own connection, deprecated.
       tvHost: {value: ""},
-      screenHost: {value: "", required: true},
+      // Optional since 6.5: empty, the screen's commands go out on output 3 as
+      // cover commands, to a cover node such as shelly cover. Set, the node's
+      // own connection, deprecated.
+      screenHost: {value: ""},
       // Optional: without one, the flow reports the projector's power. A node
       // still naming only the old key is invalid until this is set.
       projectorPowerMeterHost: {value: "", validate: function (v) {
@@ -49,7 +52,7 @@
     },
     inputs: 1,
     outputs: 3,
-    outputLabels: ["projector IR fallback", "state and results", "device commands: the TV's, and projector power queries"],
+    outputLabels: ["projector IR fallback", "state and results", "device commands: the TV's, the screen's, and projector power queries"],
     icon: "font-awesome/fa-television",
     label: function () { return this.name || (this.area ? this.area + " " : "") + "display mode"; }
   });
@@ -60,7 +63,7 @@
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
   <div class="form-row"><label for="node-input-tvHost">TV host</label><input type="text" id="node-input-tvHost" placeholder="empty: a sony bravia node on output 3"></div>
   <div class="form-row"><label for="node-input-tvPsk">TV pre-shared key</label><input type="password" id="node-input-tvPsk"></div>
-  <div class="form-row"><label for="node-input-screenHost">Screen controller host</label><input type="text" id="node-input-screenHost"></div>
+  <div class="form-row"><label for="node-input-screenHost">Screen controller host</label><input type="text" id="node-input-screenHost" placeholder="empty: a cover node on output 3"></div>
   <div class="form-row"><label for="node-input-projectorPowerMeterHost">Projector power meter host (optional)</label><input type="text" id="node-input-projectorPowerMeterHost"></div>
   <div class="form-row"><label for="node-input-screenOpenPosition">Screen viewing position</label><input type="number" min="1" max="100" id="node-input-screenOpenPosition" placeholder="fully open"></div>
   <div class="form-row"><label for="node-input-screenTolerance">Screen position tolerance</label><input type="number" id="node-input-screenTolerance"></div>
@@ -91,7 +94,15 @@
     this node: the TV's commands (<code>msg.display_command</code>, device <code>tv</code>) go out there, and its
     readings come back as <code>msg.display</code>. Set, the <b>TV host</b> and <b>TV pre-shared key</b> are this
     node's own connection to the TV, which is <b>deprecated</b> and removed in 7.0: it still works until then, with a
-    warning once per deploy and a note on the status. The other devices are reached directly over their LAN APIs. The <b>Screen controller host</b> is a Shelly Gen2 cover (its <code>Cover</code> RPC). For
+    warning once per deploy and a note on the status.</p>
+  <p>The screen is a cover. Leave <b>Screen controller host</b> empty and wire a cover node for it, such as
+    <b>shelly cover</b>, from output 3 back into this node: its commands go out as cover commands
+    (<code>msg.cover_command</code>: <code>observe</code>; <code>set_position</code> to the viewing position, or
+    <code>open</code> without one; <code>close</code>, which runs to the end), and the cover's readings come back as
+    <code>msg.cover</code>. The cover must know its position (a Shelly cover calibrated for positions). Set, the
+    <b>Screen controller host</b> is this node's own connection to a Shelly Gen2 cover, also <b>deprecated</b> and
+    removed in 7.0.</p>
+  <p>The other devices are reached directly over their LAN APIs. The <b>Screen controller host</b> is a Shelly Gen2 cover (its <code>Cover</code> RPC). For
     projector mode it opens the screen to the <b>Screen viewing position</b> (a percentage of its travel) and confirms it
     within the <b>Screen position tolerance</b>; left empty, it uses the screen's own open command and confirms the
     screen fully open, which also suits a screen that isn't calibrated for positions. Other modes close it with its
@@ -102,7 +113,7 @@
     (switch 1), read against <b>Projector on watts</b> and <b>Projector standby watts</b>. A node still naming
     that host <code>projectorMeterHost</code>, as before 5.0, is an invalid configuration, in the editor and when
     deployed: that name was removed in 6.0, so set <b>Projector power meter host</b>.</p>
-  <p>Output 1 carries the projector power toggle (<code>msg.payload = "power"</code> with <code>msg.display_command</code>) for your infrared transport, commanded directly rather than through Home Assistant. Enable “Projector power is fallback” to include its use in activity metrics. Output 2 emits observed state plus ready, manual-override, failed, rejected and superseded results, and <code>msg.theatre</code> target state for the theatre activity controller: wire it straight back to that controller. Output 3 carries the device commands: the TV's, when there is no TV host, and the projector's power queries when there is no meter host (below).</p>
+  <p>Output 1 carries the projector power toggle (<code>msg.payload = "power"</code> with <code>msg.display_command</code>) for your infrared transport, commanded directly rather than through Home Assistant. Enable “Projector power is fallback” to include its use in activity metrics. Output 2 emits observed state plus ready, manual-override, failed, rejected and superseded results, and <code>msg.theatre</code> target state for the theatre activity controller: wire it straight back to that controller. Output 3 carries the device commands: the TV's, when there is no TV host; the screen's, when there is no screen host; and the projector's power queries when there is no meter host (below). Each device node acts only on its own commands.</p>
   <h3>Projector power from your own flow</h3>
   <p>Leave <b>Projector power meter host</b> empty to report the projector's power from any meter or adapter: send
     <code>msg.display = {kind: "observed", device: "projector", power: "on"}</code> (<code>"on"</code>,

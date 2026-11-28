@@ -831,7 +831,8 @@ test("display node: without a TV host, the TV's commands go out on output 3 to a
   const tv = new (runtime(registerSonyBravia, {psk: "synthetic"}).Constructor)({host: "tv.invalid"});
   t.after(() => close(node));
   t.after(() => close(tv));
-  assert.deepEqual([node.errors, node.warnings], [[], []], "no TV host is valid, and not deprecated");
+  assert.deepEqual(node.errors, [], "no TV host is valid");
+  assert.ok(!node.warnings.some((warning) => /TV host/.test(String(warning))), "and not deprecated");
   await receive(node, {display: {kind: "startup"}});
   await wait(50);
   const commands = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? []);
@@ -855,16 +856,39 @@ test("display node: without a TV host, the TV's commands go out on output 3 to a
   assert.deepEqual(await receive(tv, {payload: "anything"}), []);
 });
 
+test("display node: without a screen host, the screen's commands go out on output 3 as cover commands, and a cover node's readings come back", async (t) => {
+  fakeDisplayDevices(t);
+  const node = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)({...displayConfig, screenHost: ""});
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, [], "no screen host is valid");
+  assert.ok(!node.warnings.some((warning) => /^Screen controller host/.test(String(warning))), "and not deprecated");
+  await receive(node, {display: {kind: "startup"}});
+  await wait(50);
+  const covers = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
+    .filter((msg) => (msg as {cover_command?: unknown}).cover_command);
+  assert.deepEqual(covers.map((msg) => [msg.payload, (msg as {cover_command: {operation: string}}).cover_command.operation]), [["observe", "observe"]]);
+  // The cover node's reading, as shelly cover sends it.
+  await receive(node, {payload: 0, cover: {kind: "observed", position: 0, motion: "stopped", observedAt: new Date().toISOString()}});
+  const screen = (savedState(node) as {observed: {screen: {position: number; state: string; source: string}}}).observed.screen;
+  assert.deepEqual([screen.position, screen.state, screen.source], [0, "closed", "cover"]);
+  // Its own screen host, when set, warns once.
+  const own = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(displayConfig);
+  t.after(() => close(own));
+  assert.equal(own.warnings.filter((warning) => /^Screen controller host is deprecated and will be removed in 7\.0/.test(String(warning))).length, 1);
+});
+
 test("display node: its own TV host still works but is deprecated: a warning once per deploy, and a note on the status", async (t) => {
   fakeDisplayDevices(t);
   const node = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(displayConfig);
   t.after(() => close(node));
-  assert.equal(node.warnings.length, 1);
-  assert.match(String(node.warnings[0]), /TV host is deprecated and will be removed in 7\.0: clear it, and wire a sony bravia node/);
+  const tvWarnings = () => node.warnings.filter((warning) => /^TV host/.test(String(warning)));
+  assert.equal(tvWarnings().length, 1);
+  assert.match(String(tvWarnings()[0]), /TV host is deprecated and will be removed in 7\.0: clear it, and wire a sony bravia node/);
   await receive(node, {display: {kind: "startup"}});
   await wait(50);
-  assert.match((node.statuses.at(-1) as {text: string}).text, / · TV host is deprecated$/);
-  assert.equal(node.warnings.length, 1);
+  // With the screen host set too, both are named.
+  assert.match((node.statuses.at(-1) as {text: string}).text, / · TV host, screen host are deprecated$/);
+  assert.equal(tvWarnings().length, 1);
   const tvCommands = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
     .filter((msg) => (msg as {display_command?: DisplayCommand}).display_command?.device === "tv");
   assert.deepEqual(tvCommands, [], "its own connection answers the TV's commands");
@@ -1697,7 +1721,7 @@ test("every adapter shows the same badge for a configuration it cannot use, and 
     ["source capability", registerSource, {area: "room", sources: "{not json"}, /JSON/],
     ["theatre activity", registerTheatreActivity, {area: "room", activityProfiles: "{not json"}, /JSON/],
     ["theatre state contract", registerTheatreStateContract, {area: "room", activities: "{not json"}, /./],
-    ["display", registerDisplay, {area: "room", tvHost: "", screenHost: "", projectorPowerMeterHost: ""}, /screen host is required/],
+    ["display", registerDisplay, {area: "room", tvHost: "", screenHost: "", projectorMeterHost: "old.invalid"}, /projectorMeterHost was removed in 6\.0/],
     ["sony bravia", registerSonyBravia, {host: ""}, /host/],
     ["motion", registerMotion, {area: "room", onTargets: "[1]"}, /targets/],
     ["switch", registerSwitch, {area: "room", targets: "{not json"}, /JSON|targets/]
@@ -1864,7 +1888,6 @@ test("publish settings: null and a missing field mean on; only false means off",
 test("an emptied JSON or text setting is an invalid configuration that names the setting", () => {
   const cases: Array<[string, NodeInitializer, Record<string, unknown>, string]> = [
     ["receiver", registerAvr, {sources: ""}, "sources must be valid JSON"],
-    ["display", registerDisplay, {tvHost: "tv", screenHost: " ", projectorPowerMeterHost: "m"}, "screen host is required"],
     ["source", registerSource, {sources: "{broken"}, "sources must be valid JSON"],
     ["activity lighting", registerActivityLighting, {profiles: "{\"off\":{\"targets\":[],\"values\":{}}}", owner: ""}, "owner is required"],
     ["room", registerRoom, {targets: "", publishState: false, discovery: false}, "targets must be valid JSON"],
