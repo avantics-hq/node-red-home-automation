@@ -65,6 +65,7 @@
       "home-z2m-power": "dist/nodes/z2m-power.js",
       "home-shelly-switch": "dist/nodes/shelly-switch.js",
       "home-shelly-cover": "dist/nodes/shelly-cover.js",
+      "home-shelly-power": "dist/nodes/shelly-power.js",
       "home-wled": "dist/nodes/wled.js",
       "home-everything-presence-one": "dist/nodes/everything-presence-one.js",
       "home-apollo-r-pro-1": "dist/nodes/apollo-r-pro-1.js",

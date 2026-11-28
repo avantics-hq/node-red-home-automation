@@ -29,6 +29,7 @@
       {"label": "Zigbee2MQTT power", "href": "node-z2m-power.html"},
       {"label": "Shelly switch", "href": "node-shelly-switch.html"},
       {"label": "Shelly cover", "href": "node-shelly-cover.html"},
+      {"label": "Shelly power", "href": "node-shelly-power.html"},
       {"label": "WLED", "href": "node-wled.html"},
       {"label": "Everything Presence One", "href": "node-everything-presence-one.html"},
       {"label": "Apollo R PRO-1", "href": "node-apollo-r-pro-1.html"},
