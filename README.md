@@ -352,7 +352,7 @@ the checksum file to check those. Install a downloaded tarball through
 **Manage palette → Install → Upload module**, or with:
 
 ```sh
-npm install /path/to/avantics-node-red-home-automation-6.3.0.tgz
+npm install /path/to/avantics-node-red-home-automation-6.4.0.tgz
 ```
 
 Add the installed nodes from the **home automation** section of the Node-RED palette, then configure the room, device hosts, MQTT topics, source mappings, and timing limits for your deployment.
@@ -366,6 +366,25 @@ announces itself again every time the broker connects. A node's edit dialog
 offers the first broker in your flows. Nodes saved before 6.2 keep working
 through their MQTT in and out nodes until you choose one; the example flows
 use one broker node, "your MQTT broker", whose host you set.
+
+### 6.4.0
+
+Nothing to migrate from 6.3.0.
+
+**Node.js 22.9 or newer again.** The package's minimum is back to Node-RED 5's
+own, 22.9; releases 6.0.0 to 6.3.0 asked for 24. Node.js 24 still works. This
+also clears the Flow Library scorecard's Node.js warning.
+
+**The nodes are grouped by kind.** The editor's palette has five categories
+(home devices, home lighting, home covers, home theatre, home house) instead
+of one, and every node has a short palette label, such as "zigbee2mqtt light"
+or "receiver". Node types are unchanged, so saved flows are untouched. The
+README and the documentation site list the nodes the same way.
+
+**Deprecated: the house-wide motion enable.** `global-enabled`, sent to any
+motion lighting policy, still switches motion lighting for every policy, but
+each policy now warns once per deploy. Send `area-enabled` to each motion
+lighting policy instead; `global-enabled` is removed in 7.0.
 
 ### 6.3.0
 
