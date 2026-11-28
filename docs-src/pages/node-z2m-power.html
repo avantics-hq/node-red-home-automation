@@ -5,7 +5,7 @@
  "htmlTitle": "Zigbee2MQTT power · Node-RED Home Automation",
  "node": "home-z2m-power"
 }-->
-<div class="meta"><span class="tag"><code>home-z2m-power</code></span><span class="tag">1 input · 1 output</span><span class="tag">home automation</span></div>
+<div class="meta"><span class="tag"><code>home-z2m-power</code></span><span class="tag">1 input · 1 output</span></div>
 <section id="summary"><h2>A plug’s watts, for whatever judges them</h2>
 <p>The <strong>zigbee2mqtt power</strong> node (type <code>home-z2m-power</code>; canvas label: its name, its friendly name, or “zigbee2mqtt power”) turns a Zigbee2MQTT plug or meter’s <code>power</code> into one neutral reading, <code>msg.power</code>. A <a href="node-display-mode-controller.html">display mode controller</a> takes it as its projector’s power, judged with its own on and off watts, and a <a href="node-scene.html">scene</a> takes it for its <strong>End below</strong>. It subscribes through Node-RED’s MQTT broker node itself: no MQTT in, change or function nodes, and never Home Assistant.</p>
 <p>The devices: <a href="https://www.zigbee2mqtt.io/supported-devices/">Zigbee2MQTT’s supported devices</a> (its page there names each device’s fields).</p>

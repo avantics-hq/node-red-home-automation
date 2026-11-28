@@ -33,12 +33,36 @@ export function plainText(fragment) {
     .trim();
 }
 
-// A page's settings (a JSON comment at the top) and its content.
+// The palette category a node's editor definition registers it in, from its
+// HTML: what the reference page's tag shows, so the two can't drift apart.
+export function nodeCategory(type) {
+  const file = JSON.parse(read("package.json"))["node-red"].nodes[type];
+  if (!file) throw new Error(`${type} is not one of the package's nodes`);
+  const html = read(`nodes/${file.split("/").pop().replace(/\.js$/, ".html")}`);
+  const start = html.indexOf(`registerType("${type}"`);
+  const match = start >= 0 && /category:\s*"([^"]+)"/.exec(html.slice(start));
+  if (!match) throw new Error(`${type}'s editor definition names no category`);
+  return match[1];
+}
+
+// A page's settings (a JSON comment at the top) and its content. A node's
+// reference page gets its palette category as the last tag of its meta line;
+// a configuration node, which has none in the palette, gets none.
 export function readPage(name) {
   const source = read(`docs-src/pages/${name}.html`);
   const match = /^<!--([\s\S]*?)-->\n/.exec(source);
   if (!match) throw new Error(`docs-src/pages/${name}.html must start with its settings in a comment`);
-  return {name, file: `${name}.html`, ...JSON.parse(match[1]), content: source.slice(match[0].length).trim()};
+  const settings = JSON.parse(match[1]);
+  let content = source.slice(match[0].length).trim();
+  if (settings.node) {
+    const category = nodeCategory(settings.node);
+    if (category !== "config") {
+      const meta = /^(<div class="meta">[\s\S]*?)<\/div>/.exec(content);
+      if (!meta) throw new Error(`docs-src/pages/${name}.html must start with its meta line`);
+      content = `${meta[1]}<span class="tag">${escapeHtml(category)}</span></div>${content.slice(meta[0].length)}`;
+    }
+  }
+  return {name, file: `${name}.html`, ...settings, content};
 }
 
 // Each top-level section: its id, heading and text.
