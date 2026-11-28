@@ -8,6 +8,7 @@ import {pathToFileURL} from "node:url";
 
 interface DocsBuild {
   buildDocs(): Map<string, string>;
+  orphanPages(files: Map<string, string>, listed?: string[]): string[];
   PAGES: string[];
   REPOSITORY: string;
   OUTSIDE_LINKS: Set<string>;
@@ -131,4 +132,12 @@ test("the releases page has a section for every major version from 5", () => {
     assert.ok(page.includes(`<section id="v${major}"><h2>Version ${major}</h2>`),
       `docs-src/pages/releases.html has no section for version ${major}`);
   }
+});
+
+test("every page in docs/ is one the build writes: a page left from a removed source fails the check", async () => {
+  const {buildDocs, orphanPages} = await build();
+  const files = buildDocs();
+  assert.deepEqual(orphanPages(files), []);
+  // A stray page is named; assets and pages it writes are not.
+  assert.deepEqual(orphanPages(files, ["index.html", "node-gone.html", "assets", "images"]), ["docs/node-gone.html"]);
 });

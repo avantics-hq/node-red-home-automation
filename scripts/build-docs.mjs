@@ -167,8 +167,20 @@ export function buildDocs() {
   return files;
 }
 
+// Pages in docs/ the build doesn't write: left from a page renamed or
+// removed, and still published unless deleted. Pages only; docs/ also holds
+// images and other assets the build doesn't make.
+export function orphanPages(files, listed = readdirSync(new URL("docs/", root))) {
+  return listed.filter((file) => file.endsWith(".html") && !files.has(file)).map((file) => `docs/${file}`);
+}
+
 function main() {
   const files = buildDocs();
+  const orphans = orphanPages(files);
+  if (orphans.length) {
+    console.error(`No source for, delete: ${orphans.join(", ")}`);
+    process.exitCode = 1;
+  }
   if (process.argv.includes("--check")) {
     const stale = [...files].filter(([path, content]) => {
       try {
@@ -180,7 +192,7 @@ function main() {
     if (stale.length) {
       console.error(`Out of date, run npm run docs: ${stale.join(", ")}`);
       process.exitCode = 1;
-    } else {
+    } else if (!orphans.length) {
       console.log(`docs/ matches its build (${files.size} files).`);
     }
     return;
