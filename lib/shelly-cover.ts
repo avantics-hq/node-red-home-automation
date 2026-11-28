@@ -137,6 +137,10 @@ export function transitionShellyCover(
   }
 
   const command = msg.cover_command;
+  // Known to be uncalibrated, from its last status: it can report no
+  // position, so no move it makes can be confirmed.
+  const knownUncalibrated = () => Boolean(state.status) &&
+    (state.status!.pos_control === false || (state.complete && !Object.hasOwn(state.status!, "current_pos")));
   if (isObject(command)) {
     const operation = String(command.operation);
     const generation = Number(command.generation);
@@ -144,7 +148,7 @@ export function transitionShellyCover(
       const position = Number(command.position);
       if (!Number.isFinite(position)) throw new Error("set_position needs a position");
       state.command = {operation, generation};
-      if (state.status && (state.status.pos_control === false || (state.complete && !Object.hasOwn(state.status, "current_pos")))) {
+      if (knownUncalibrated()) {
         // The device refuses a position on an uncalibrated cover, so say so
         // now rather than send it.
         readings.push({cover: {kind: "command_result", generation, ok: false, reason: "not-calibrated"}});
@@ -158,10 +162,18 @@ export function transitionShellyCover(
       // Its own read on connecting, not the controller's: no command for the
       // reply to answer.
       requestStatus("connected");
+    } else if ((operation === "open" || operation === "close") && knownUncalibrated()) {
+      // The device would move, but report no position to confirm it by, so
+      // the command would fail after moving it, and again on each retry:
+      // refused at once instead, and nothing moves.
+      readings.push({cover: {kind: "command_result", generation, ok: false, reason: "not-calibrated"}});
+      state.command = null;
+      trace("command", "refused", "not-calibrated", {operation});
     } else if (operation === "stop" || operation === "observe" || operation === "open" || operation === "close") {
       // open and close: an open-close cover controller's commands, and a
       // display controller's screen's, whose close runs to the end and
-      // restores a lost position.
+      // restores a lost position. A cover not yet known to be uncalibrated
+      // is sent them.
       state.command = {operation, generation};
       // observe asks for the device's full status, so the reading is fresh.
       publications.push({topic: topics.command, payload: operation === "observe" ? "status_update" : operation});

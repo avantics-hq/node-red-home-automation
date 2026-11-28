@@ -243,14 +243,20 @@ test("an open-close cover controller drives a calibrated Shelly cover: open and 
   assert.deepEqual([controller.state.phase, controller.state.position, controller.state.evidence], ["ready", "closed", "reported"]);
 });
 
-test("an uncalibrated Shelly cover moves for an open-close controller's open, but reports no position, so the command fails as not calibrated", () => {
-  // Known limit: a reading without a position would break a position cover
-  // controller on the same node, so an uncalibrated cover still says why it
-  // can't be read.
+test("a Shelly cover known to be uncalibrated refuses an open-close controller's open and close at once, so nothing moves", () => {
+  // It would report no position to confirm a move by: refused like
+  // set_position, rather than moved and then failed (and moved again on
+  // each retry).
   let shelly = apply(undefined, status({state: "stopped", pos_control: false}), 0);
-  const controller = transitionOpenCloseCover(undefined, {kind: "open", requestId: "r-1", generation: 1}, openClose, at(1));
-  shelly = apply(shelly.state, {cover_command: controller.commands[0]} as ShellyCoverMessage, 1);
-  assert.deepEqual(shelly.publications.map(({payload}) => payload), ["open"]);
-  shelly = apply(shelly.state, notify({id: 0, state: "opening"}), 2);
-  assert.deepEqual(shelly.readings, [{cover: {kind: "command_result", generation: 1, ok: false, reason: "not-calibrated"}}]);
+  for (const operation of ["open", "close"] as const) {
+    const controller = transitionOpenCloseCover(undefined, {kind: operation, requestId: "r-4", generation: 4}, openClose, at(1));
+    shelly = apply(shelly.state, {cover_command: controller.commands[0]} as ShellyCoverMessage, 1);
+    assert.deepEqual(shelly.publications, [], operation);
+    assert.deepEqual(shelly.readings, [{cover: {kind: "command_result", generation: 4, ok: false, reason: "not-calibrated"}}], operation);
+  }
+  // Before its calibration is known, it is sent them.
+  assert.deepEqual(apply(undefined, command("open")).publications.map(({payload}) => payload), ["open"]);
+  // A calibrated one is unchanged.
+  shelly = apply(undefined, status({state: "stopped", current_pos: 40}), 0);
+  assert.deepEqual(apply(shelly.state, command("close"), 1).publications.map(({payload}) => payload), ["close"]);
 });

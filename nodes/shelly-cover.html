@@ -100,7 +100,8 @@
       <code>&lt;prefix&gt;/command/cover:&lt;id&gt;</code>. A display controller's screen also sends <code>open</code>
       and <code>close</code>, sent as they are: the device's own, which run to the end of travel. So does a cover
       controller set to <i>open, close and stop only</i>, which confirms each move from the reported end state; the
-      cover must still be calibrated.</li>
+      cover must still be calibrated. On a cover whose status shows it isn't, <code>open</code> and
+      <code>close</code> are refused with <code>not-calibrated</code>, like a position, and nothing moves.</li>
     <li>The device's status, from <code>&lt;prefix&gt;/status/cover:&lt;id&gt;</code> and its change notifications on
       <code>&lt;prefix&gt;/events/rpc</code>, becomes <code>msg.cover = {kind: "observed", position, motion,
       observedAt}</code>, with <code>state</code> <code>"open"</code> or <code>"closed"</code> when the device reports
