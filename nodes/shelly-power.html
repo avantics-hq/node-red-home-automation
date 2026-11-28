@@ -1,0 +1,61 @@
+<script type="text/javascript">
+  RED.nodes.registerType("home-shelly-power", {
+    category: "home devices",
+    paletteLabel: "shelly power",
+    color: "#e2d96e",
+    defaults: {
+      name: {value: ""},
+      // Node-RED's MQTT broker node, through which it subscribes to its
+      // device's topics. The editor offers the first broker when the dialog is
+      // opened and saved.
+      broker: {value: "", type: "mqtt-broker", required: true},
+      // No default: it names the user's own device.
+      topicPrefix: {value: "", required: true, validate: function (v) {
+        var prefix = String(v || "").trim().replace(/^\/+|\/+$/g, "");
+        return prefix !== "" && !/[+#]/.test(prefix);
+      }},
+      channel: {value: 0, required: true, validate: function (v) {
+        return v === undefined || v === null || v === "" || (Number.isInteger(Number(v)) && Number(v) >= 0);
+      }}
+    },
+    inputs: 1,
+    outputs: 1,
+    outputLabels: ["power readings (msg.power), to a display controller or a scene"],
+    icon: "font-awesome/fa-bolt",
+    label: function () { return this.name || "shelly power"; }
+  });
+</script>
+
+<script type="text/html" data-template-name="home-shelly-power">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
+  <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
+  <div class="form-row"><label for="node-input-topicPrefix">MQTT topic prefix</label><input type="text" id="node-input-topicPrefix" placeholder="the device's ID, e.g. shellyplus1pm-a8032ab12345"></div>
+  <div class="form-row"><label for="node-input-channel">Switch ID</label><input type="number" min="0" step="1" id="node-input-channel"></div>
+  <div class="form-tips">On the device: turn on MQTT, with its RPC status notifications. The node subscribes to the switch's topics itself: no MQTT in or change nodes.</div>
+</script>
+
+<script type="text/html" data-help-name="home-shelly-power">
+  <p>Reads the power metered on a Shelly Gen2 or later switch channel, for whatever judges it: a <b>home display mode
+    controller</b> (its projector's power) or a <b>home scene</b> (its <b>End below</b>). Over the device's own MQTT
+    API: no HTTP, no function nodes, and never Home Assistant.</p>
+  <p>The devices: <a href="https://shelly-api-docs.shelly.cloud/gen2/" target="_blank">Shelly's Gen2+ device documentation</a>.</p>
+  <h3>Wiring</h3>
+  <ol>
+    <li>Its output → a display controller's input (as its projector's power) or a scene's input (for End below).</li>
+    <li>Optional: a display controller's third output (its reading requests) → this node.</li>
+  </ol>
+  <p>Choose the <b>Broker</b> the device uses, and set its <b>MQTT topic prefix</b> (its device ID unless you set one)
+    and the <b>Switch ID</b> it meters (0, or 1 for the second channel). It subscribes to
+    <code>&lt;prefix&gt;/status/switch:&lt;id&gt;</code>, <code>&lt;prefix&gt;/events/rpc</code> and
+    <code>&lt;prefix&gt;/online</code>.</p>
+  <h3>Readings</h3>
+  <ul>
+    <li>Output: <code>msg.power = {kind: "observed", watts, observedAt}</code> (and <code>msg.payload</code> the watts),
+      from the switch's <code>apower</code>: every full status (the answer to a read), and a change notification when
+      the power changed. A retained (old) status is never passed on; a channel that doesn't meter sends nothing.</li>
+    <li>Input: <code>msg.power = {kind: "read"}</code> asks the device for the switch's status
+      (<code>status_update</code> on <code>&lt;prefix&gt;/command/switch:&lt;id&gt;</code>), as it also does each time
+      the broker connects.</li>
+    <li>Availability shows on the status (<i>offline</i>); nothing is sent for it.</li>
+  </ul>
+</script>

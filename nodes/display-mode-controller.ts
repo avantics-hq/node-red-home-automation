@@ -94,7 +94,8 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
     // once per deploy, and on the status. They still work until then.
     const builtInTv = transport.tvHost !== "";
     const builtInScreen = transport.screenHost !== "";
-    const deprecated = [builtInTv ? "TV host" : "", builtInScreen ? "screen host" : ""].filter(Boolean);
+    const builtInMeter = transport.projectorMeterHost !== "";
+    const deprecated = [builtInTv ? "TV host" : "", builtInScreen ? "screen host" : "", builtInMeter ? "meter host" : ""].filter(Boolean);
     if (builtInTv) {
       node.warn("TV host is deprecated and will be removed in 7.0: clear it, and wire a sony bravia node from output 3 " +
         "back into this node");
@@ -102,6 +103,10 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
     if (builtInScreen) {
       node.warn("Screen controller host is deprecated and will be removed in 7.0: clear it, and wire a cover node for the " +
         "screen, such as shelly cover, from output 3 back into this node");
+    }
+    if (builtInMeter) {
+      node.warn("Projector power meter host is deprecated and will be removed in 7.0: clear it, and wire a power meter " +
+        "node, such as shelly power, from output 3 back into this node");
     }
     // The screen's last command sent as a cover command, which a cover
     // node's failure answers.

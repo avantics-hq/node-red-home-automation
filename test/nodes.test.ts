@@ -32,6 +32,7 @@ import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
 import registerEverythingPresenceOne from "../nodes/everything-presence-one";
 import registerScene from "../nodes/scene";
 import registerSonyBravia from "../nodes/sony-bravia";
+import registerShellyPower from "../nodes/shelly-power";
 import {fakeBroker} from "./helpers/fake-broker";
 import type {SharedSchedule} from "../lib/house-schedule";
 import registerSource from "../nodes/source-capability-controller";
@@ -877,6 +878,53 @@ test("display node: without a screen host, the screen's commands go out on outpu
   assert.equal(own.warnings.filter((warning) => /^Screen controller host is deprecated and will be removed in 7\.0/.test(String(warning))).length, 1);
 });
 
+test("a shelly power node through a broker answers a display controller's every projector query, steady draw included", async (t) => {
+  fakeDisplayDevices(t);
+  const broker = fakeBroker();
+  builtNodes.set("broker-shelly-power", broker);
+  const meter = new (runtime(registerShellyPower).Constructor)({id: "projector-meter", topicPrefix: "shellyplus1pm-test", channel: 1, broker: "broker-shelly-power"});
+  const {projectorPowerMeterHost: _meter, ...withoutMeter} = displayConfig;
+  const display = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(withoutMeter);
+  for (const node of [meter, display]) t.after(() => close(node));
+  assert.deepEqual(meter.errors, []);
+  assert.ok(!display.warnings.some((warning) => /^Projector power meter host/.test(String(warning))), "no meter host: not deprecated");
+  assert.deepEqual([...broker.subscriptions.keys()].sort(),
+    ["shellyplus1pm-test/events/rpc", "shellyplus1pm-test/online", "shellyplus1pm-test/status/switch:1"]);
+  broker.connect();
+  assert.deepEqual(broker.published.map(({topic, payload}) => [topic, payload]), [["shellyplus1pm-test/command/switch:1", "status_update"]]);
+  let queried = 0;
+  let answered = 0;
+  const serve = async () => {
+    const queries = (display.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? []).slice(queried);
+    queried += queries.length;
+    for (const query of queries) {
+      await receive(meter, query as Record<string, unknown>);
+      broker.deliver("shellyplus1pm-test/status/switch:1", "{\"id\":1,\"output\":true,\"apower\":2}");
+    }
+    const readings = (meter.sent as Array<Array<Array<Record<string, unknown>>>>).flatMap(([out]) => out ?? []).slice(answered);
+    answered += readings.length;
+    for (const reading of readings) await receive(display, reading);
+    return queries.length;
+  };
+  const projectorSeen = () => (savedState(display) as {seen: {projector: boolean}}).seen.projector;
+  await receive(display, {display: {kind: "startup"}});
+  await wait(50);
+  assert.equal(await serve(), 1);
+  assert.equal(projectorSeen(), true);
+  await receive(display, {display: {kind: "intent", requestId: "watch", generation: 1, mode: "tv"}});
+  await wait(50);
+  assert.equal(await serve(), 1);
+  assert.equal(projectorSeen(), true, "the same 2 W answers again");
+  assert.match((meter.statuses.at(-1) as {text: string}).text, /^2 W$/);
+  const lonely = new (runtime(registerShellyPower).Constructor)({id: "shelly-power-lonely", topicPrefix: "x"});
+  t.after(() => close(lonely));
+  assert.match(String(lonely.errors[0]), /choose its MQTT broker/);
+  // Its own meter host, when set, warns once.
+  const own = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(displayConfig);
+  t.after(() => close(own));
+  assert.equal(own.warnings.filter((warning) => /^Projector power meter host is deprecated and will be removed in 7\.0/.test(String(warning))).length, 1);
+});
+
 test("display node: its own TV host still works but is deprecated: a warning once per deploy, and a note on the status", async (t) => {
   fakeDisplayDevices(t);
   const node = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(displayConfig);
@@ -887,7 +935,7 @@ test("display node: its own TV host still works but is deprecated: a warning onc
   await receive(node, {display: {kind: "startup"}});
   await wait(50);
   // With the screen host set too, both are named.
-  assert.match((node.statuses.at(-1) as {text: string}).text, / · TV host, screen host are deprecated$/);
+  assert.match((node.statuses.at(-1) as {text: string}).text, / · TV host, screen host, meter host are deprecated$/);
   assert.equal(tvWarnings().length, 1);
   const tvCommands = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
     .filter((msg) => (msg as {display_command?: DisplayCommand}).display_command?.device === "tv");
