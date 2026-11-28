@@ -45,3 +45,25 @@ test("a retained power reading (an old one after a restart) is never passed on, 
   result = apply(result.state, report({power: 1.2}), 2);
   assert.deepEqual(result.readings.map(({power}) => power.watts), [1.2]);
 });
+
+test("after a read request, the next report is passed on even with the power unchanged: whoever asked is waiting for it", () => {
+  let result = apply(undefined, report({power: 2}), 1);
+  assert.deepEqual(result.readings.map(({power}) => power.watts), [2]);
+  // A steady draw without a request: nothing new.
+  result = apply(result.state, report({power: 2}), 2);
+  assert.deepEqual(result.readings, []);
+  // Asked: the same 2 W is the answer, once.
+  result = apply(result.state, {power: {kind: "read"}}, 3);
+  result = apply(result.state, report({power: 2}), 4);
+  assert.deepEqual(result.readings, [{power: {kind: "observed", watts: 2, observedAt: at(4).toISOString()}}]);
+  assert.equal(result.traces[0]?.outcome, "read");
+  result = apply(result.state, report({power: 2}), 5);
+  assert.deepEqual(result.readings, [], "answered once");
+  // A report without power, or a retained one, doesn't answer the request.
+  result = apply(result.state, {power: {kind: "read"}}, 6);
+  result = apply(result.state, report({state: "ON"}), 7);
+  result = apply(result.state, {...report({power: 2}), retain: true}, 8);
+  assert.deepEqual(result.readings, []);
+  result = apply(result.state, report({power: 2}), 9);
+  assert.deepEqual(result.readings.map(({power}) => power.watts), [2]);
+});

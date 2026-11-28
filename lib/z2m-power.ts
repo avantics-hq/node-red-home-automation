@@ -25,8 +25,11 @@ export interface Z2mPowerConfig {
 }
 
 export interface Z2mPowerState {
-  // The watts last passed on, so only a change is sent again.
+  // The watts last passed on, so only a change is sent again...
   watts: number | null;
+  // ...unless a reading was asked for: then the next report is the answer,
+  // changed or not (a display controller waits for one at every request).
+  readRequested: boolean;
   online: boolean | null;
 }
 
@@ -66,6 +69,7 @@ export function transitionZ2mPower(
 ) {
   const state: Z2mPowerState = {
     watts: typeof saved?.watts === "number" ? saved.watts : null,
+    readRequested: saved?.readRequested === true,
     online: typeof saved?.online === "boolean" ? saved.online : null
   };
   const topics = z2mPowerTopics(config);
@@ -81,6 +85,7 @@ export function transitionZ2mPower(
       // A fresh reading, where the device answers /get; otherwise its next
       // report.
       publications.push({topic: topics.get, payload: JSON.stringify({power: ""})});
+      state.readRequested = true;
       trace("read", "sent");
     } else {
       trace("message", "ignored", "not-a-read-request", {kind: String(msg.power.kind)});
@@ -99,10 +104,11 @@ export function transitionZ2mPower(
       // A fixed contract: only watts pass. A report without power (or
       // nothing new) sends nothing.
       if (watts !== undefined) trace("power", "ignored", "not-watts", {value: watts});
-    } else if (watts !== state.watts) {
+    } else if (watts !== state.watts || state.readRequested) {
+      trace("power", watts !== state.watts ? "changed" : "read", null, {watts});
       state.watts = watts;
+      state.readRequested = false;
       readings.push({power: {kind: "observed", watts, observedAt: now.toISOString()}});
-      trace("power", "changed", null, {watts});
     }
   } else if (msg.topic === topics.availability) {
     // {"state": "online"}, or the plain "online" of older setups.
