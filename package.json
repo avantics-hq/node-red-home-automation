@@ -18,7 +18,9 @@
     "occupancy",
     "presence",
     "covers",
-    "circadian"
+    "circadian",
+    "sony",
+    "bravia"
   ],
   "funding": "https://ko-fi.com/avantics",
   "repository": {
@@ -66,6 +68,7 @@
       "home-wled": "dist/nodes/wled.js",
       "home-everything-presence-one": "dist/nodes/everything-presence-one.js",
       "home-apollo-r-pro-1": "dist/nodes/apollo-r-pro-1.js",
+      "home-sony-bravia": "dist/nodes/sony-bravia.js",
       "home-room-lighting-controller": "dist/nodes/room-controller.js",
       "home-occupancy-fusion": "dist/nodes/occupancy-fusion.js",
       "home-motion-lighting-policy": "dist/nodes/motion-policy.js",

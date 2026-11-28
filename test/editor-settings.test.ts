@@ -393,7 +393,9 @@ test("a display node's projector power meter host is optional: empty is valid un
   assert.equal(setting!.required, undefined);
   assert.deepEqual([setting!.validate!.call({}, ""), setting!.validate!.call({}, "meter.example")], [true, true]);
   assert.equal(definition.outputs, 3);
-  assert.deepEqual(definition.outputLabels, ["projector IR fallback", "state and results", "projector power queries"]);
+  assert.deepEqual(definition.outputLabels, ["projector IR fallback", "state and results", "device commands: the TV's, and projector power queries"]);
+  // The TV host is optional since its sony bravia node: empty is valid.
+  assert.equal(definition.defaults.tvHost!.required, undefined);
 });
 
 // A saved node as the editor holds it: only the properties its defaults

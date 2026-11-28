@@ -46,6 +46,7 @@
 <h3>Deprecated, removed in the next major version</h3>
 <ul>
 <li><strong>The house-wide motion enable, <code>global-enabled</code>:</strong> a motion lighting policy still obeys it, and the policy that receives it shares it with every other through global context, but each policy now warns once per deploy and says so on its status. Send <code>area-enabled</code> (<code>true</code> or <code>false</code>) to each motion lighting policy instead. It is removed in 7.0.</li>
+<li><strong>The display controller’s own TV connection, its <code>TV host</code> and <code>TV pre-shared key</code>:</strong> it still works, but warns once per deploy and says so on its status. Clear <strong>TV host</strong> and wire a <a href="node-sony-bravia.html">sony bravia</a> node from the controller’s output 3 back into it. It is removed in 7.0.</li>
 </ul>
 <p>Details: the <a href="https://github.com/avantics-hq/node-red-home-automation#600">README’s 6.0.0 notes</a>.</p>
 </section>

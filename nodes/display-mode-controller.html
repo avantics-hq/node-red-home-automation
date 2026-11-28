@@ -6,7 +6,9 @@
     defaults: {
       name: {value: ""},
       area: {value: ""},
-      tvHost: {value: "", required: true},
+      // Optional since 6.5: empty, the TV's commands go out on output 3 to a
+      // sony bravia node. Set, the node's own connection, deprecated.
+      tvHost: {value: ""},
       screenHost: {value: "", required: true},
       // Optional: without one, the flow reports the projector's power. A node
       // still naming only the old key is invalid until this is set.
@@ -47,7 +49,7 @@
     },
     inputs: 1,
     outputs: 3,
-    outputLabels: ["projector IR fallback", "state and results", "projector power queries"],
+    outputLabels: ["projector IR fallback", "state and results", "device commands: the TV's, and projector power queries"],
     icon: "font-awesome/fa-television",
     label: function () { return this.name || (this.area ? this.area + " " : "") + "display mode"; }
   });
@@ -56,7 +58,7 @@
 <script type="text/html" data-template-name="home-display-mode-controller">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
-  <div class="form-row"><label for="node-input-tvHost">TV host</label><input type="text" id="node-input-tvHost"></div>
+  <div class="form-row"><label for="node-input-tvHost">TV host</label><input type="text" id="node-input-tvHost" placeholder="empty: a sony bravia node on output 3"></div>
   <div class="form-row"><label for="node-input-tvPsk">TV pre-shared key</label><input type="password" id="node-input-tvPsk"></div>
   <div class="form-row"><label for="node-input-screenHost">Screen controller host</label><input type="text" id="node-input-screenHost"></div>
   <div class="form-row"><label for="node-input-projectorPowerMeterHost">Projector power meter host (optional)</label><input type="text" id="node-input-projectorPowerMeterHost"></div>
@@ -85,8 +87,11 @@
     TV is left on. A projector warming up or cooling down finishes before a newer request changes it; if it doesn't finish in time, the
     newer request carries on from what the projector then reports.</p>
   <p>Send <code>msg.display = {kind: "intent", requestId, generation, mode}</code>. Send <code>kind: "startup"</code> after deployment to query every owned device and reconcile persisted intent. Send <code>kind: "refresh"</code> to re-confirm a settled display from fresh readings.</p>
-  <p>Each device is reached directly over its LAN API. The <b>TV host</b> is a Sony Bravia with IP control and a
-    pre-shared key. The <b>Screen controller host</b> is a Shelly Gen2 cover (its <code>Cover</code> RPC). For
+  <p>The TV is a Sony Bravia. Leave <b>TV host</b> empty and wire a <b>sony bravia</b> node from output 3 back into
+    this node: the TV's commands (<code>msg.display_command</code>, device <code>tv</code>) go out there, and its
+    readings come back as <code>msg.display</code>. Set, the <b>TV host</b> and <b>TV pre-shared key</b> are this
+    node's own connection to the TV, which is <b>deprecated</b> and removed in 7.0: it still works until then, with a
+    warning once per deploy and a note on the status. The other devices are reached directly over their LAN APIs. The <b>Screen controller host</b> is a Shelly Gen2 cover (its <code>Cover</code> RPC). For
     projector mode it opens the screen to the <b>Screen viewing position</b> (a percentage of its travel) and confirms it
     within the <b>Screen position tolerance</b>; left empty, it uses the screen's own open command and confirms the
     screen fully open, which also suits a screen that isn't calibrated for positions. Other modes close it with its
@@ -97,7 +102,7 @@
     (switch 1), read against <b>Projector on watts</b> and <b>Projector standby watts</b>. A node still naming
     that host <code>projectorMeterHost</code>, as before 5.0, is an invalid configuration, in the editor and when
     deployed: that name was removed in 6.0, so set <b>Projector power meter host</b>.</p>
-  <p>Output 1 carries the projector power toggle (<code>msg.payload = "power"</code> with <code>msg.display_command</code>) for your infrared transport, commanded directly rather than through Home Assistant. Enable “Projector power is fallback” to include its use in activity metrics. Output 2 emits observed state plus ready, manual-override, failed, rejected and superseded results, and <code>msg.theatre</code> target state for the theatre activity controller: wire it straight back to that controller. Output 3 asks for the projector's power when there is no meter host (below).</p>
+  <p>Output 1 carries the projector power toggle (<code>msg.payload = "power"</code> with <code>msg.display_command</code>) for your infrared transport, commanded directly rather than through Home Assistant. Enable “Projector power is fallback” to include its use in activity metrics. Output 2 emits observed state plus ready, manual-override, failed, rejected and superseded results, and <code>msg.theatre</code> target state for the theatre activity controller: wire it straight back to that controller. Output 3 carries the device commands: the TV's, when there is no TV host, and the projector's power queries when there is no meter host (below).</p>
   <h3>Projector power from your own flow</h3>
   <p>Leave <b>Projector power meter host</b> empty to report the projector's power from any meter or adapter: send
     <code>msg.display = {kind: "observed", device: "projector", power: "on"}</code> (<code>"on"</code>,
@@ -115,5 +120,5 @@
     below <b>Query timeout milliseconds</b> &times; <b>Maximum idempotent attempts</b>, so a slow device's answer
     arrives before it is given up on.</p>
   <p>An unsolicited physical-state change after readiness latches manual ownership. The controller observes and reports it without issuing corrective commands; a newer activity intent resumes automation.</p>
-  <p>The TV pre-shared key remains in Node-RED's encrypted credential store and is never emitted in a message or status.</p>
+  <p>The TV pre-shared key, when set here, remains in Node-RED's encrypted credential store and is never emitted in a message or status.</p>
 </script>

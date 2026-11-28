@@ -3,7 +3,7 @@
     "id": "example-home-theatre-equipment-home-theatre-equipment-example",
     "type": "comment",
     "name": "Home theatre equipment example",
-    "info": "Needs: For the display controller, your TV, screen and projector power meter on the network (its device hosts). The other controllers' commands go to Debug nodes.\n\nEach equipment controller accepts a generation-scoped intent and reports target state. Output 1 carries commands for your device transport; output 2 carries theatre target state.\n\nThe display controller talks to the TV, screen and projector relay directly: set their hosts and the TV pre-shared key before deploying. Until then it shows \"invalid configuration\".",
+    "info": "Needs: your Sony Bravia TV (its host and pre-shared key, in the sony bravia node), and for the display controller, your screen and projector power meter on the network (its device hosts). The other controllers' commands go to Debug nodes.\n\nEach equipment controller accepts a generation-scoped intent and reports target state. Output 1 carries commands for your device transport; output 2 carries theatre target state.\n\nThe TV is reached through the sony bravia node, wired from the display controller's output 3 and back. The display controller talks to the screen and projector meter directly: set their hosts, and the TV's host and pre-shared key in the sony bravia node, before deploying. Until then they show \"invalid configuration\".",
     "x": 190,
     "y": 40,
     "wires": []
@@ -141,6 +141,23 @@
       ],
       [
         "example-home-theatre-equipment-display-state"
+      ],
+      [
+        "example-home-theatre-equipment-sony-bravia"
+      ]
+    ]
+  },
+  {
+    "id": "example-home-theatre-equipment-sony-bravia",
+    "type": "home-sony-bravia",
+    "name": "",
+    "host": "",
+    "timeoutMs": 5000,
+    "x": 420,
+    "y": 250,
+    "wires": [
+      [
+        "example-home-theatre-equipment-display-mode-controller"
       ]
     ]
   },

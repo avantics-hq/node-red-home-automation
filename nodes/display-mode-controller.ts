@@ -74,7 +74,9 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
       }
       transport = new DisplayTransport({
         // No defaults: these name the user's own devices.
-        tvHost: textSetting(config.tvHost, "TV host"),
+        // Optional: without it, the TV's commands go out on output 3, to a
+        // sony bravia node.
+        tvHost: String(config.tvHost ?? "").trim(),
         tvPsk: String(node.credentials?.tvPsk ?? ""),
         screenHost: textSetting(config.screenHost, "screen host"),
         projectorMeterHost: projectorPowerMeterHost,
@@ -83,6 +85,14 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
     } catch (error) {
       invalidConfig(node, error);
       return;
+    }
+
+    // Its own TV connection is deprecated (removed in 7.0): told once per
+    // deploy, and on the status. It still works until then.
+    const builtInTv = transport.tvHost !== "";
+    if (builtInTv) {
+      node.warn("TV host is deprecated and will be removed in 7.0: clear it, and wire a sony bravia node from output 3 " +
+        "back into this node");
     }
 
     function updateStatus(status: DisplayStatus) {
@@ -95,7 +105,7 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
         failed: {fill: "red", shape: "ring"}
       };
       const appearance = appearances[status.phase] ?? {fill: "grey", shape: "ring"};
-      node.status({...appearance, text: status.text});
+      node.status({...appearance, text: status.text + (builtInTv ? " · TV host is deprecated" : "")});
     }
 
     function schedule(state: DisplayState) {
@@ -123,6 +133,12 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
         // power: {kind: "read"} too, so a power meter node (such as a
         // zigbee2mqtt power node) can be wired straight to it.
         node.send([null, null, {payload: "query", display_command: command, power: {kind: "read"}}]);
+        return;
+      }
+      if (command.device === "tv" && !builtInTv) {
+        // To the TV's device node, such as sony bravia, which answers with
+        // msg.display.
+        node.send([null, null, {payload: command.operation === "query_power" ? "query" : "set", display_command: command}]);
         return;
       }
       const result = await transport.execute(command);

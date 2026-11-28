@@ -31,6 +31,7 @@ import registerZ2mPower from "../nodes/z2m-power";
 import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
 import registerEverythingPresenceOne from "../nodes/everything-presence-one";
 import registerScene from "../nodes/scene";
+import registerSonyBravia from "../nodes/sony-bravia";
 import {fakeBroker} from "./helpers/fake-broker";
 import type {SharedSchedule} from "../lib/house-schedule";
 import registerSource from "../nodes/source-capability-controller";
@@ -818,6 +819,71 @@ function powerToggles(node: RuntimeNode): number {
     .filter((envelope) => envelope[0]?.payload === "power").length;
 }
 
+test("display node: without a TV host, the TV's commands go out on output 3 to a sony bravia node, whose readings it reads", async (t) => {
+  const devices = fakeDisplayDevices(t);
+  const asked: string[] = [];
+  const screenAndMeter = globalThis.fetch;
+  globalThis.fetch = ((url: string | URL | Request, init?: RequestInit) => {
+    asked.push(String(url instanceof Request ? url.url : url));
+    return screenAndMeter(url, init);
+  }) as typeof fetch;
+  const node = new (runtime(registerDisplay).Constructor)({...displayConfig, tvHost: ""});
+  const tv = new (runtime(registerSonyBravia, {psk: "synthetic"}).Constructor)({host: "tv.invalid"});
+  t.after(() => close(node));
+  t.after(() => close(tv));
+  assert.deepEqual([node.errors, node.warnings], [[], []], "no TV host is valid, and not deprecated");
+  await receive(node, {display: {kind: "startup"}});
+  await wait(50);
+  const commands = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? []);
+  assert.deepEqual(commands.map((msg) => [msg.payload, (msg as {display_command?: DisplayCommand}).display_command?.device]), [["query", "tv"]]);
+  assert.ok(asked.some((url) => url.includes("Cover.GetStatus")) && !asked.some((url) => url.includes("tv.invalid")),
+    "the screen and meter still direct; the TV only through its node");
+  // Wired on: the bravia node reads the TV and its reading goes back in.
+  const readings: Array<Record<string, unknown>> = [];
+  for (const command of commands) {
+    for (const [msg] of await receive<Array<Record<string, unknown>>>(tv, command as Record<string, unknown>)) readings.push(msg!);
+  }
+  assert.deepEqual(readings.map(({payload}) => payload), ["standby"]);
+  assert.match((tv.statuses.at(-1) as {text: string}).text, /^standby$/);
+  assert.ok(asked.some((url) => url.includes("tv.invalid/sony/system")));
+  for (const reading of readings) await receive(node, reading);
+  const state = savedState(node) as {observed: {tv?: {power: string}}};
+  assert.equal(state.observed.tv?.power, "standby");
+  assert.equal(devices.watts, 2);
+  // A command for another device passes the bravia node by.
+  assert.deepEqual(await receive(tv, {display_command: {device: "projector", operation: "query_power", generation: 1}}), []);
+  assert.deepEqual(await receive(tv, {payload: "anything"}), []);
+});
+
+test("display node: its own TV host still works but is deprecated: a warning once per deploy, and a note on the status", async (t) => {
+  fakeDisplayDevices(t);
+  const node = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(displayConfig);
+  t.after(() => close(node));
+  assert.equal(node.warnings.length, 1);
+  assert.match(String(node.warnings[0]), /TV host is deprecated and will be removed in 7\.0: clear it, and wire a sony bravia node/);
+  await receive(node, {display: {kind: "startup"}});
+  await wait(50);
+  assert.match((node.statuses.at(-1) as {text: string}).text, / · TV host is deprecated$/);
+  assert.equal(node.warnings.length, 1);
+  const tvCommands = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
+    .filter((msg) => (msg as {display_command?: DisplayCommand}).display_command?.device === "tv");
+  assert.deepEqual(tvCommands, [], "its own connection answers the TV's commands");
+  assert.equal((savedState(node) as {observed: {tv?: {power: string}}}).observed.tv?.power, "standby");
+});
+
+test("sony bravia node: an unreachable TV shows on its status and is reported to the controller", async (t) => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response("{}", {status: 401})) as typeof fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const tv = new (runtime(registerSonyBravia, {psk: "synthetic"}).Constructor)({host: "tv.invalid", timeoutMs: 1000});
+  t.after(() => close(tv));
+  const sent = await receive<Array<Record<string, unknown>>>(tv, {display_command: {device: "tv", operation: "query_power", generation: 3}});
+  const failure = sent[0]?.[0];
+  assert.deepEqual(failure!.display, {kind: "transport_failed", device: "tv", operation: "query_power", generation: 3, reason: "http_401"});
+  assert.deepEqual(tv.statuses.at(-1), {fill: "red", shape: "ring", text: "unreachable: http_401"});
+  assert.ok(!JSON.stringify([failure, tv.statuses]).includes("synthetic"), "the key never leaves");
+});
+
 test("display node: a flow file naming only projectorMeterHost (removed in 6.0) is an invalid configuration that says what to set", async () => {
   const {projectorPowerMeterHost: _new, ...base} = displayConfig;
   const old = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)({...base, projectorMeterHost: "old-meter.invalid"});
@@ -1592,7 +1658,8 @@ test("every adapter shows the same badge for a configuration it cannot use, and 
     ["source capability", registerSource, {area: "room", sources: "{not json"}, /JSON/],
     ["theatre activity", registerTheatreActivity, {area: "room", activityProfiles: "{not json"}, /JSON/],
     ["theatre state contract", registerTheatreStateContract, {area: "room", activities: "{not json"}, /./],
-    ["display", registerDisplay, {area: "room", tvHost: "", screenHost: "", projectorPowerMeterHost: ""}, /TV host is required/],
+    ["display", registerDisplay, {area: "room", tvHost: "", screenHost: "", projectorPowerMeterHost: ""}, /screen host is required/],
+    ["sony bravia", registerSonyBravia, {host: ""}, /host/],
     ["motion", registerMotion, {area: "room", onTargets: "[1]"}, /targets/],
     ["switch", registerSwitch, {area: "room", targets: "{not json"}, /JSON|targets/]
   ];
