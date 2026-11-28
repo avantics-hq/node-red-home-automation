@@ -197,7 +197,7 @@ on output 2. Example: [`Home theatre equipment.json`](https://github.com/avantic
 | `home-source-capability-controller` | Gates source readiness on fresh availability, active-device, application or playback evidence. |
 | `home-backlighting-controller` | Owns TV-backlight power with observation-gated confirmation. |
 | `home-z2m-power` | Reads a Zigbee2MQTT plug or meter's power as `msg.power`: the display controller's projector power, or a scene's End below. |
-| `home-sony-bravia` | Reads and sets a Sony Bravia TV's power over its own local REST API, for the display controller: wire the controller's third output into it and its output back. The controller's own TV host is deprecated and removed in 7.0. |
+| `home-sony-bravia` | Reads and sets a Sony Bravia TV's power over its own local REST API, for the display controller: wire the controller's third output into it and its output back. The controller's own TV host is deprecated and removed in 7.0, as is its screen host: its screen is a cover node, such as `home-shelly-cover`, on the same output. |
 | `home-wled` | Connects a WLED strip to a backlighting controller over WLED's own MQTT: on and off, read back from the brightness WLED reports. |
 
 The display controller reads the projector's power from any meter or adapter:

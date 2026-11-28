@@ -39,6 +39,10 @@ test("the controller's commands become the device's MQTT control commands on its
   assert.deepEqual(sent(command("stop")), [{topic: "shellyplus2pm-test/command/cover:0", payload: "stop"}]);
   // observe asks the device for a fresh status rather than replaying the last one.
   assert.deepEqual(sent(command("observe")), [{topic: "shellyplus2pm-test/command/cover:0", payload: "status_update"}]);
+  // A display controller's screen opens and closes with the device's own
+  // commands, which run to the end of travel.
+  assert.deepEqual(sent(command("open")), [{topic: "shellyplus2pm-test/command/cover:0", payload: "open"}]);
+  assert.deepEqual(sent(command("close")), [{topic: "shellyplus2pm-test/command/cover:0", payload: "close"}]);
   assert.deepEqual(sent(command("dance")), []);
   const second = normaliseShellyCoverConfig({topicPrefix: "dev", channel: 1});
   assert.deepEqual(transitionShellyCover(undefined, command("stop"), second, at(0)).publications, [{topic: "dev/command/cover:1", payload: "stop"}]);

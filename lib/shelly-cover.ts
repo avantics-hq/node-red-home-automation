@@ -8,8 +8,9 @@
 //
 // From Shelly's Gen2 API documentation (Mqtt, Cover and Notifications):
 // - commands are text on <prefix>/command/cover:<id>: "pos,<0-100>",
-//   "stop", and "status_update", which makes the device publish its full
-//   cover status on <prefix>/status/cover:<id>;
+//   "open" and "close" (to the end of travel, calibrated or not), "stop",
+//   and "status_update", which makes the device publish its full cover
+//   status on <prefix>/status/cover:<id>;
 // - status changes arrive as NotifyStatus frames on <prefix>/events/rpc,
 //   holding only what changed, to be laid over the last full status;
 // - <prefix>/online is true once connected, and false (the broker's last
@@ -153,10 +154,13 @@ export function transitionShellyCover(
       // Its own read on connecting, not the controller's: no command for the
       // reply to answer.
       requestStatus("connected");
-    } else if (operation === "stop" || operation === "observe") {
+    } else if (operation === "stop" || operation === "observe" || operation === "open" || operation === "close") {
+      // open and close aren't the cover controller's: a display controller's
+      // screen uses them, so its close runs to the end and restores a lost
+      // position.
       state.command = {operation, generation};
       // observe asks for the device's full status, so the reading is fresh.
-      publications.push({topic: topics.command, payload: operation === "stop" ? "stop" : "status_update"});
+      publications.push({topic: topics.command, payload: operation === "observe" ? "status_update" : operation});
       trace("command", "sent", null, {operation});
     } else {
       trace("command", "ignored", "unknown-operation", {operation});
