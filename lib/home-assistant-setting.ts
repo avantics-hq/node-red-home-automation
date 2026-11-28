@@ -6,7 +6,6 @@
 // discovery": its entities announced to Home Assistant too, which read that
 // state). It replaced two on/off settings, publishState and discovery, which
 // stay in a node's saved flow: a node saved before reads as they said.
-// Decided by the person on 2026-11-28.
 
 import {optionalBooleanSetting, optionalChoiceSetting} from "./settings";
 

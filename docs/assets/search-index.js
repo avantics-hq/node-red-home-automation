@@ -1267,6 +1267,54 @@ window.DOCS_SEARCH = [
   "text": "Editor settings and exact defaults Setting / property Default Meaning Name name · string Empty Display label. Host host · string Empty Required. The TV’s address, as a host name or IP address, optionally with :port . Pre-shared key psk · credential Empty Required. The key set on the TV. It stays in Node-RED’s encrypted credential store, and is never sent in a message or shown on the status. Timeout timeoutMs · number 5000 Milliseconds each request may take, 250 or more. Keep it below the controller’s Query timeout milliseconds ."
  },
  {
+  "title": "Broadlink IR",
+  "description": "Message shapes, output port and settings for the device node that sends a projector's IR power code from a Broadlink blaster, for a display controller.",
+  "url": "node-broadlink-ir.html",
+  "text": "Message shapes, output port and settings for the device node that sends a projector's IR power code from a Broadlink blaster, for a display controller."
+ },
+ {
+  "title": "Broadlink IR",
+  "section": "A projector’s power button, straight from the blaster",
+  "description": "The broadlink ir node (type home-device-broadlink-ir ; canvas label: its name, or “broadlink ir”) sends a proj",
+  "url": "node-broadlink-ir.html#summary",
+  "text": "The broadlink ir node (type home-device-broadlink-ir ; canvas label: its name, or “broadlink ir”) sends a projector’s IR power code from a Broadlink RM4 mini IR blaster when a display mode controller toggles the projector’s power. It talks to the blaster over the blaster’s own local network protocol: no Home Assistant, and no cloud. Only the RM4 mini, for now. Other Broadlink models frame their messages differently and aren’t supported yet. In the Broadlink app, the blaster must not be locked: a locked blaster refuses local control. The protocol is our own implementation, written from its public description; the RM4 mini’s framing, which that description doesn’t cover, is to be confirmed on a real blaster."
+ },
+ {
+  "title": "Broadlink IR",
+  "section": "Wiring",
+  "description": "Wire the display controller’s output 1 (its projector power toggle) into this node. Its output carries each to",
+  "url": "node-broadlink-ir.html#wiring",
+  "text": "Wire the display controller’s output 1 (its projector power toggle) into this node. Its output carries each toggle’s result, and learnt codes: leave it unwired, or send it to a Debug node."
+ },
+ {
+  "title": "Broadlink IR",
+  "section": "The power code",
+  "description": "The Power code is base64, in Broadlink’s IR format: one code, or a toggle pair (two, separated by a comma) sen",
+  "url": "node-broadlink-ir.html#code",
+  "text": "The Power code is base64, in Broadlink’s IR format: one code, or a toggle pair (two, separated by a comma) sent in turn. Get it one of two ways: From Home Assistant , if its Broadlink integration has learnt it: the file .storage/broadlink_remote_<id>_codes holds the codes as JSON, under data , then the device’s name, then the command’s, such as data.projector.power . Copy the base64 (or, for a pair, both, comma-separated). By learning it : send this node msg.broadlink = {learn: true} (an Inject node will do). While the status says learning: press the remote’s button , point the projector’s remote at the blaster and press power. The code comes out as msg.payload , base64; the status says captured , or learning timed out ."
+ },
+ {
+  "title": "Broadlink IR",
+  "section": "Inputs",
+  "description": "Input messages From Message Effect A display controller’s output 1 msg.display_command = {device: \"projector\",",
+  "url": "node-broadlink-ir.html#inputs",
+  "text": "Input messages From Message Effect A display controller’s output 1 msg.display_command = {device: \"projector\", operation: \"power_toggle\", generation, …} Sends the power code. Your flow msg.display = {kind: \"command\", device: \"projector\", operation: \"power_toggle\", generation} The same, in the device contract’s form; it wins if both are there. Your flow msg.broadlink = {learn: true} Learns a code (above). Anything else Another device’s command, or any other message Ignored."
+ },
+ {
+  "title": "Broadlink IR",
+  "section": "Output",
+  "description": "One output port Port Message Connect to 1 · Results and codes After a toggle: msg.display = {kind: \"command_re",
+  "url": "node-broadlink-ir.html#outputs",
+  "text": "One output port Port Message Connect to 1 · Results and codes After a toggle: msg.display = {kind: \"command_result\", generation, ok, reason} , with msg.payload true or false. After learning: msg.broadlink = {kind: \"observed\", code} with msg.payload the code, or {kind: \"command_result\", operation: \"learn\", ok: false, reason: \"timeout\"} . A Debug node, or nothing. The display controller confirms the projector by its power, not by this result. A reason is short and safe to show: timeout (no answer), auth_refused (the blaster refused; is it locked?), device_error or no_power_code . The status shows ready once it has found and authorised the blaster, sent after a code, or why it can’t reach it. A failed send authorises again once and retries, as after the blaster restarts."
+ },
+ {
+  "title": "Broadlink IR",
+  "section": "Settings",
+  "description": "Editor settings and exact defaults Setting / property Default Meaning Name name · string Empty Display label. ",
+  "url": "node-broadlink-ir.html#settings",
+  "text": "Editor settings and exact defaults Setting / property Default Meaning Name name · string Empty Display label. Host host · string Empty Required. The blaster’s address, as a host name or IP address (port 80 unless given as host:port ). Power code powerCode · string Empty The code, base64 (above). Empty until you set it: a toggle then fails with no_power_code . Model model · string rm4-mini The blaster’s model. Only the RM4 mini, for now. Timeout timeoutMs · number 5000 Milliseconds to wait for each answer, 250 or more. Learning time learnSeconds · number 30 Seconds to listen when learning, 5 or more."
+ },
+ {
   "title": "Room lighting controller",
   "description": "Message shapes, output and settings for the node that owns one room's lights. It turns intents into light commands, tracks who controls each light, and applies the style it is sent.",
   "url": "node-room-controller.html",
@@ -1813,7 +1861,7 @@ window.DOCS_SEARCH = [
   "section": "Outputs",
   "description": "The TV, the screen and an optional power meter are reached directly over their own network APIs, so only the p",
   "url": "node-display-mode-controller.html#outputs",
-  "text": "The TV, the screen and an optional power meter are reached directly over their own network APIs, so only the projector’s infrared toggle leaves the node as a command. Three output ports Port Message Connect to 1 · Projector IR fallback msg.payload = \"power\" with msg.display_command : the projector power toggle. Your infrared transport, commanded directly, never through Home Assistant. 2 · State and results Observed state plus ready, manual-override, failed, rejected and superseded results, and msg.theatre target state. Straight back to the theatre activity controller’s input. 3 · Device commands With no screen host, the screen’s cover commands: msg.cover_command , with msg.payload its operation. With no TV host, the TV’s commands: msg.display_command (device tv , operation query_power with msg.payload = \"query\" , or set_power with msg.payload = \"set\" ). With no meter host, the projector’s power queries: msg.payload = \"query\" and msg.power = {kind: \"read\"} when a fresh projector reading is needed. A sony bravia node for the TV, a cover node such as shelly cover for the screen, and a power meter node, such as a zigbee2mqtt power node, for the projector. Each acts only on its own device’s commands; wire their outputs back into this node."
+  "text": "The TV, the screen and an optional power meter are reached directly over their own network APIs, so only the projector’s infrared toggle leaves the node as a command. Three output ports Port Message Connect to 1 · Projector IR fallback msg.payload = \"power\" with msg.display_command : the projector power toggle. Your infrared transport, commanded directly, never through Home Assistant: a broadlink ir node for a Broadlink blaster. 2 · State and results Observed state plus ready, manual-override, failed, rejected and superseded results, and msg.theatre target state. Straight back to the theatre activity controller’s input. 3 · Device commands With no screen host, the screen’s cover commands: msg.cover_command , with msg.payload its operation. With no TV host, the TV’s commands: msg.display_command (device tv , operation query_power with msg.payload = \"query\" , or set_power with msg.payload = \"set\" ). With no meter host, the projector’s power queries: msg.payload = \"query\" and msg.power = {kind: \"read\"} when a fresh projector reading is needed. A sony bravia node for the TV, a cover node such as shelly cover for the screen, and a power meter node, such as a zigbee2mqtt power node, for the projector. Each acts only on its own device’s commands; wire their outputs back into this node."
  },
  {
   "title": "Display mode controller",
