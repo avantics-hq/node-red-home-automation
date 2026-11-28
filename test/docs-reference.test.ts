@@ -14,6 +14,7 @@ const root = resolve(__dirname, "../..");
 const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 
 interface EditorDefinition {
+  category?: string;
   defaults: Record<string, {value?: unknown; type?: string}>;
   credentials?: Record<string, unknown>;
 }
@@ -79,5 +80,18 @@ test("each reference page documents every editor setting of its node, and no oth
       const token = (text: string) => new RegExp(`(?<![\\w.-])${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-])`);
       assert.ok(expected.some((text) => token(text).test(cell)), `${page.file}: ${key} defaults to ${JSON.stringify(value)}, the page says "${cell}"`);
     }
+  }
+});
+
+test("each reference page's category tag is its node's palette category, from the editor definition", () => {
+  for (const page of referencePages()) {
+    const category = editorDefinition(page.node).category;
+    const built = read(`docs/${page.file}`);
+    const meta = /<div class="meta">([\s\S]*?)<\/div>/.exec(built)![1]!;
+    const tags = [...meta.matchAll(/<span class="tag">([^<]*)<\/span>/g)].map(([, tag]) => tag);
+    if (category === "config") assert.ok(!tags.includes("config"), page.file);
+    else assert.equal(tags.at(-1), category, page.file);
+    // The source carries no category of its own, to drift.
+    assert.ok(!/<span class="tag">home [a-z]+<\/span>/.test(page.text.split("</div>")[0]!), page.file);
   }
 });
