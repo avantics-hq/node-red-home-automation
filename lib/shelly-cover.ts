@@ -123,10 +123,14 @@ export function transitionShellyCover(
       return;
     }
     const motion = typeof status.state === "string" ? MOTIONS[status.state] : undefined;
+    // Its end state too, when it reports one: an open-close controller
+    // confirms a move from it; a position controller reads the position.
+    const end = status.state === "open" || status.state === "closed" ? {state: status.state} : {};
     readings.push({cover: {
       kind: "observed",
       position: Math.max(0, Math.min(100, status.current_pos as number)),
       ...(motion ? {motion} : {}),
+      ...end,
       observedAt
     }});
     trace("status", reply ? "read" : "changed", null, {position: status.current_pos, state: status.state ?? null});
@@ -155,9 +159,9 @@ export function transitionShellyCover(
       // reply to answer.
       requestStatus("connected");
     } else if (operation === "stop" || operation === "observe" || operation === "open" || operation === "close") {
-      // open and close aren't the cover controller's: a display controller's
-      // screen uses them, so its close runs to the end and restores a lost
-      // position.
+      // open and close: an open-close cover controller's commands, and a
+      // display controller's screen's, whose close runs to the end and
+      // restores a lost position.
       state.command = {operation, generation};
       // observe asks for the device's full status, so the reading is fresh.
       publications.push({topic: topics.command, payload: operation === "observe" ? "status_update" : operation});

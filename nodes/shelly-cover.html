@@ -98,10 +98,13 @@
     <li><code>set_position</code> is sent as <code>pos,&lt;0-100&gt;</code>, <code>stop</code> as <code>stop</code>,
       and <code>observe</code> as <code>status_update</code>, which makes the device report a fresh status, on
       <code>&lt;prefix&gt;/command/cover:&lt;id&gt;</code>. A display controller's screen also sends <code>open</code>
-      and <code>close</code>, sent as they are: the device's own, which run to the end of travel.</li>
+      and <code>close</code>, sent as they are: the device's own, which run to the end of travel. So does a cover
+      controller set to <i>open, close and stop only</i>, which confirms each move from the reported end state; the
+      cover must still be calibrated.</li>
     <li>The device's status, from <code>&lt;prefix&gt;/status/cover:&lt;id&gt;</code> and its change notifications on
       <code>&lt;prefix&gt;/events/rpc</code>, becomes <code>msg.cover = {kind: "observed", position, motion,
-      observedAt}</code>, with 0 closed and 100 open (set <b>invert</b> on the controller if yours runs the other
+      observedAt}</code>, with <code>state</code> <code>"open"</code> or <code>"closed"</code> when the device reports
+      that end state, with 0 closed and 100 open (set <b>invert</b> on the controller if yours runs the other
       way). <code>&lt;prefix&gt;/online</code> becomes <code>{kind: "availability", online}</code>.</li>
     <li>A cover that isn't calibrated, or doesn't know its position, has no position to report: the controller's
       command in hand fails with reason <code>not-calibrated</code> or <code>position-unknown</code>, and a
