@@ -354,7 +354,7 @@ the checksum file to check those. Install a downloaded tarball through
 **Manage palette → Install → Upload module**, or with:
 
 ```sh
-npm install /path/to/avantics-node-red-home-automation-6.4.0.tgz
+npm install /path/to/avantics-node-red-home-automation-6.5.0.tgz
 ```
 
 Add the installed nodes from the **home automation** section of the Node-RED palette, then configure the room, device hosts, MQTT topics, source mappings, and timing limits for your deployment.
@@ -368,6 +368,37 @@ announces itself again every time the broker connects. A node's edit dialog
 offers the first broker in your flows. Nodes saved before 6.2 keep working
 through their MQTT in and out nodes until you choose one; the example flows
 use one broker node, "your MQTT broker", whose host you set.
+
+### 6.5.0
+
+Nothing to migrate from 6.4.0. The display controller's own device
+connections move into device nodes, and three of its settings are deprecated.
+
+**Device nodes for the display.** The display mode controller no longer needs
+to talk to its devices itself. Leave a device's host empty, wire the
+controller's output 3 into its device node, and that node's output back into
+the controller:
+
+- **sony bravia** (`home-sony-bravia`) reads and sets a Bravia TV's power over
+  the TV's own local REST API, with its pre-shared key kept as a credential.
+- **The screen** goes through the cover contract: a shelly cover node (or any
+  cover node) drives it. The shelly cover node now also acts on open and close,
+  so an open-close cover controller drives a calibrated Shelly cover too, and a
+  cover it knows is uncalibrated refuses them without moving.
+- **shelly power** (`home-shelly-power`) reads a Shelly switch channel's
+  metered watts over MQTT as the projector's power, like zigbee2mqtt power.
+
+**Deprecated: the display controller's TV host, screen host and projector meter
+host.** Each still works, but warns once per deploy and says so on its status;
+they're removed in 7.0, along with the TV's pre-shared key on the controller.
+
+Also fixed:
+
+- A display controller's request no longer fails `no-reading` when its
+  zigbee2mqtt power meter's draw is steady: after a read, the next report is
+  passed on even when unchanged (#236).
+- Each reference page shows its node's palette category, taken from the node
+  (#231), and an orphaned page for a node that doesn't exist is gone (#233).
 
 ### 6.4.0
 

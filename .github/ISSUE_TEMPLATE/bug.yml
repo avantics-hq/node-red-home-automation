@@ -14,7 +14,7 @@ body:
     attributes:
       label: Package version
       description: The tagged release or commit that exhibits the problem.
-      placeholder: v6.4.0
+      placeholder: v6.5.0
     validations:
       required: true
 
