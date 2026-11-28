@@ -1606,6 +1606,45 @@ test("an Apollo R PRO-1 through a broker: its entities, a retained baseline whil
   assert.match((office.statuses.at(-1) as {text: string}).text, /discovered/);
 });
 
+test("a display controller's every request gets its projector reading from a zigbee2mqtt power node, even with a steady draw", async (t) => {
+  fakeDisplayDevices(t);
+  const broker = fakeBroker();
+  builtNodes.set("broker-projector", broker);
+  const meter = new (runtime(registerZ2mPower).Constructor)({id: "projector-power", baseTopic: "z2m", friendlyName: "projector", broker: "broker-projector"});
+  const {projectorPowerMeterHost: _meter, ...withoutMeter} = displayConfig;
+  const display = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(withoutMeter);
+  for (const node of [meter, display]) t.after(() => close(node));
+  broker.connect();
+  // Wired as the flow is: the display's queries (output 3) into the meter;
+  // the plug answers each /get with the same steady 2 W; the meter's
+  // readings back into the display.
+  let queried = 0;
+  let answered = 0;
+  const serve = async () => {
+    const queries = (display.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? []).slice(queried);
+    queried += queries.length;
+    for (const query of queries) {
+      await receive(meter, query as Record<string, unknown>);
+      broker.deliver("z2m/projector", "{\"power\":2,\"state\":\"ON\"}");
+    }
+    const readings = (meter.sent as Array<Array<Array<Record<string, unknown>>>>).flatMap(([out]) => out ?? []).slice(answered);
+    answered += readings.length;
+    for (const reading of readings) await receive(display, reading);
+    return queries.length;
+  };
+  const projectorSeen = () => (savedState(display) as {seen: {projector: boolean}}).seen.projector;
+  await receive(display, {display: {kind: "startup"}});
+  await wait(50);
+  assert.equal(await serve(), 1);
+  assert.equal(projectorSeen(), true);
+  // A new request rediscovers every device: the steady 2 W answers again.
+  await receive(display, {display: {kind: "intent", requestId: "watch", generation: 1, mode: "tv"}});
+  await wait(50);
+  assert.equal(await serve(), 1, "asked again");
+  assert.equal(projectorSeen(), true, "and answered, though unchanged");
+  assert.equal(answered, 2);
+});
+
 test("a zigbee2mqtt power node through a broker reads its plug on connect, and a scene ends on its power", async (t) => {
   const broker = fakeBroker();
   builtNodes.set("broker-power", broker);

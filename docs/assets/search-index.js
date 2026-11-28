@@ -907,7 +907,7 @@ window.DOCS_SEARCH = [
   "section": "Output",
   "description": "One output port Port Message Connect to 1 · Power readings msg.power = {kind: \"observed\", watts, observedAt} ,",
   "url": "node-z2m-power.html#outputs",
-  "text": "One output port Port Message Connect to 1 · Power readings msg.power = {kind: \"observed\", watts, observedAt} , and msg.payload the watts A display controller’s input (its projector’s power), or a scene’s input (its End below). Fixed: watts only, from power as a number of 0 or more; anything else is ignored with a trace. Only a change is sent. observedAt is when the report arrived. A retained report (with retain set for the plug in Zigbee2MQTT) is an old one, so it is never passed on; the read on connect brings a fresh one."
+  "text": "One output port Port Message Connect to 1 · Power readings msg.power = {kind: \"observed\", watts, observedAt} , and msg.payload the watts A display controller’s input (its projector’s power), or a scene’s input (its End below). Fixed: watts only, from power as a number of 0 or more; anything else is ignored with a trace. A change is sent, and after a read request the next report too, changed or not: a display controller waits for a reading at every request, and a steady draw doesn’t change. observedAt is when the report arrived. A retained report (with retain set for the plug in Zigbee2MQTT) is an old one, so it is never passed on; the read on connect brings a fresh one."
  },
  {
   "title": "Zigbee2MQTT power",
