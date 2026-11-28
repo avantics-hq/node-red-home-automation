@@ -1,0 +1,58 @@
+<script type="text/javascript">
+  RED.nodes.registerType("home-sony-bravia", {
+    category: "home devices",
+    paletteLabel: "sony bravia",
+    color: "#c7d9f1",
+    defaults: {
+      name: {value: ""},
+      // No default: it names the user's own TV.
+      host: {value: "", required: true, validate: function (v) {
+        return /^[a-zA-Z0-9.-]+(:[0-9]+)?$/.test(String(v || "").trim());
+      }},
+      timeoutMs: {value: 5000, required: true, validate: function (v) {
+        return isFinite(Number(v)) && Number(v) >= 250;
+      }}
+    },
+    credentials: {psk: {type: "password"}},
+    inputs: 1,
+    outputs: 1,
+    outputLabels: ["readings (msg.display), back to the display controller"],
+    icon: "font-awesome/fa-television",
+    label: function () { return this.name || "sony bravia"; }
+  });
+</script>
+
+<script type="text/html" data-template-name="home-sony-bravia">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
+  <div class="form-row"><label for="node-input-host">Host</label><input type="text" id="node-input-host" placeholder="the TV's address, or host:port"></div>
+  <div class="form-row"><label for="node-input-psk">Pre-shared key</label><input type="password" id="node-input-psk"></div>
+  <div class="form-row"><label for="node-input-timeoutMs">Timeout (ms)</label><input type="number" id="node-input-timeoutMs"></div>
+  <div class="form-tips">On the TV: turn on IP control, with pre-shared key authentication, and set the key.</div>
+</script>
+
+<script type="text/html" data-help-name="home-sony-bravia">
+  <p>A Sony Bravia TV's power, for a <b>home display mode controller</b>, over the TV's own local REST API (it has no
+    MQTT).</p>
+  <h3>Wiring</h3>
+  <p>Leave the display controller's <b>TV host</b> empty, and wire its output 3 into this node and this node's output
+    back into the controller.</p>
+  <h3>Inputs</h3>
+  <dl class="message-properties">
+    <dt>display_command <span class="property-type">object</span></dt>
+    <dd>The controller's TV commands: <code>{device: "tv", operation: "query_power" | "set_power", power, generation}</code>.
+      Other devices' commands, and other messages, are ignored.</dd>
+  </dl>
+  <h3>Outputs</h3>
+  <dl class="message-properties">
+    <dt>display <span class="property-type">object</span></dt>
+    <dd>For a query: <code>{kind: "observed", device: "tv", power: "on" | "standby", source: "bravia", generation,
+      observedAt}</code>; if the TV can't be reached or refuses, <code>{kind: "transport_failed", device: "tv",
+      operation, generation, reason}</code>. A set sends nothing: the controller reads the TV again to confirm.</dd>
+    <dt>payload <span class="property-type">string</span></dt>
+    <dd>The power read, <code>"on"</code> or <code>"standby"</code>.</dd>
+  </dl>
+  <h3>Details</h3>
+  <p>The TV pushes nothing, so it is read only when the controller asks. The pre-shared key stays in Node-RED's
+    encrypted credential store and is never sent in a message or shown on the status. Its <b>Timeout</b> bounds each
+    request; keep it below the controller's <b>Query timeout milliseconds</b>.</p>
+</script>

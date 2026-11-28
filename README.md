@@ -38,7 +38,7 @@ In the editor's palette the nodes sit in five categories, by kind:
 
 | Palette category | Nodes (palette label: type) |
 |---|---|
-| home devices | zigbee2mqtt light: `home-z2m-light`; zigbee2mqtt cover: `home-z2m-cover`; zigbee2mqtt sensor: `home-z2m-sensor`; zigbee2mqtt power: `home-z2m-power`; shelly switch: `home-shelly-switch`; shelly cover: `home-shelly-cover`; wled: `home-wled`; everything presence one: `home-everything-presence-one`; apollo r pro-1: `home-apollo-r-pro-1` |
+| home devices | zigbee2mqtt light: `home-z2m-light`; zigbee2mqtt cover: `home-z2m-cover`; zigbee2mqtt sensor: `home-z2m-sensor`; zigbee2mqtt power: `home-z2m-power`; shelly switch: `home-shelly-switch`; shelly cover: `home-shelly-cover`; wled: `home-wled`; everything presence one: `home-everything-presence-one`; apollo r pro-1: `home-apollo-r-pro-1`; sony bravia: `home-sony-bravia` |
 | home lighting | room lighting: `home-room-lighting-controller`; occupancy: `home-occupancy-fusion`; motion policy: `home-motion-lighting-policy`; switch policy: `home-switch-lighting-policy`; circadian policy: `home-circadian-lighting-policy`; scene: `home-scene` |
 | home covers | cover: `home-cover-controller`; cover group: `home-cover-group` |
 | home theatre | theatre activity: `home-theatre-activity-controller`; theatre contract: `home-theatre-state-contract`; display: `home-display-mode-controller`; receiver: `home-avr-controller`; source: `home-source-capability-controller`; backlighting: `home-backlighting-controller`; activity lighting: `home-activity-lighting-controller` |
@@ -197,6 +197,7 @@ on output 2. Example: [`Home theatre equipment.json`](https://github.com/avantic
 | `home-source-capability-controller` | Gates source readiness on fresh availability, active-device, application or playback evidence. |
 | `home-backlighting-controller` | Owns TV-backlight power with observation-gated confirmation. |
 | `home-z2m-power` | Reads a Zigbee2MQTT plug or meter's power as `msg.power`: the display controller's projector power, or a scene's End below. |
+| `home-sony-bravia` | Reads and sets a Sony Bravia TV's power over its own local REST API, for the display controller: wire the controller's third output into it and its output back. The controller's own TV host is deprecated and removed in 7.0. |
 | `home-wled` | Connects a WLED strip to a backlighting controller over WLED's own MQTT: on and off, read back from the brightness WLED reports. |
 
 The display controller reads the projector's power from any meter or adapter:
@@ -1277,7 +1278,7 @@ Each example uses synthetic identifiers and configuration, asserts its central i
 
 The repository contains no home-network addresses, deployment coordinates, or live credentials. Device hosts are required configuration where applicable.
 
-The display controller stores its TV pre-shared key as a Node-RED credential. Keep credentials in Node-RED's encrypted credential store rather than flow fields or repository files.
+The sony bravia node (and the display controller's deprecated TV host) stores the TV's pre-shared key as a Node-RED credential. Keep credentials in Node-RED's encrypted credential store rather than flow fields or repository files.
 
 Report suspected vulnerabilities privately using the process in
 [`SECURITY.md`](https://github.com/avantics-hq/node-red-home-automation/blob/main/SECURITY.md), not through a public issue.
