@@ -194,7 +194,7 @@ target state on output 2. Example: [`Home theatre equipment.json`](https://githu
 | Node | Purpose |
 |---|---|
 | `home-avr-controller` | Owns AVR power, zones, source selection and bounded absolute or relative volume from observed state. With Receiver commands neutral (a new node's default), it sends the receiver contract's `msg.avr_command` to a `home-device-denon-avr` node; its own Denon text (to a TCP node) is deprecated and removed in 7.0. |
-| `home-device-denon-avr` | Speaks a Denon or Marantz receiver's telnet protocol for the AVR controller, connecting to the receiver itself: the neutral commands become Denon text, with its own source codes and volume scale, and the receiver's lines neutral readings. |
+| `home-device-denon-avr` | Speaks a Denon or Marantz receiver's telnet protocol for the AVR controller, connecting to the receiver itself: the neutral commands become Denon text, with its own source codes and volume scale, and the receiver's lines neutral readings. Its protocol is the one used with a Denon AVR-X2500H; other Denon receivers speaking the same IP protocol are likely to work, but aren't tested. |
 | `home-display-mode-controller` | Coordinates TV, projector, and screen transitions. |
 | `home-source-capability-controller` | Gates source readiness on fresh availability, active-device, application or playback evidence. |
 | `home-backlighting-controller` | Owns TV-backlight power with observation-gated confirmation. |

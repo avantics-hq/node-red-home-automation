@@ -42,7 +42,7 @@
       // digit, from which its topics and IDs are made.
       area: {value: "", validate: function (v) { return !needsArea(this) || /[a-z0-9]/i.test(String(v || "")); }},
       // A new node: source names, for its receiver's device node (denon avr),
-      // which has their codes. Not set (saved before 6.6): Denon text, with
+      // which has their codes. Not set (saved before 6.7): Denon text, with
       // the codes here, deprecated.
       receiverCommands: {value: "neutral"},
       // Neutral: an array of names (or an object, its keys). Denon text: an
@@ -162,7 +162,7 @@
     volumeDb, requestId, generation, attempt}</code>, for the receiver's device node, a <b>denon avr</b> node, which
     speaks its protocol and has its source codes; its readings come back as <code>msg.avr = {kind: "observed", power,
     mainZone, source, volumeDb}</code>: wire its output back into this node. <b>Sources</b> is then a list of names. A
-    node saved before 6.6 writes Denon's text itself (deprecated, removed in 7.0, with a warning once per deploy and a
+    node saved before 6.7 writes Denon's text itself (deprecated, removed in 7.0, with a warning once per deploy and a
     note on the status): its output 1 goes to a TCP node, and it reads the receiver's lines as
     <code>msg.avr = {kind: "observed", line: msg.payload}</code>.</p>
   <p>Send activity requests as <code>msg.avr = {kind: "intent", requestId, generation, power: "on", source: "shield"}</code>. Omit <code>source</code> to preserve the current input, or use <code>power: "standby"</code> to stop the AVR.</p>
