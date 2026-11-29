@@ -52,14 +52,18 @@ export interface CircadianEvent {
   bedTime?: unknown;
 }
 
-// What a room is sent: how lights should look, or null when circadian
-// lighting is off. takeBack is set only as circadian is switched on: the
+// What a room is sent: how lights should look. With circadian lighting off,
+// its daytime look (its Daytime brightness and colour temperature), so a
+// light on in the room's control settles at daytime, and one switched on
+// later gets it, rather than staying at the last circadian level. A light a
+// person set, or another owner holds, and an on/off-only light are never
+// styled (the room's own rules). takeBack is set only as circadian is switched on: the
 // room then takes back the lights a person set (the one time a style changes
 // who controls a light).
 export interface StyleMessage {
   kind: "style";
   source: string;
-  values: LightStyle | null;
+  values: LightStyle;
   transitionSeconds: number;
   until: string;
   takeBack?: true;
@@ -85,7 +89,7 @@ export function styleMessage(config: CircadianConfig, state: CircadianState, now
   return {
     kind: "style",
     source: "circadian",
-    values: state.enabled ? config.lighting.withSchedule(state.schedule).styleAt(now, state.sleeping) : null,
+    values: state.enabled ? config.lighting.withSchedule(state.schedule).styleAt(now, state.sleeping) : config.lighting.daytime(),
     transitionSeconds: config.transitionSeconds,
     until: new Date(now.getTime() + STYLE_LIFETIME_INTERVALS * config.intervalSeconds * 1000).toISOString(),
     ...(takeBack ? {takeBack: true as const} : {})

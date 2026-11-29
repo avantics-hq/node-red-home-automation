@@ -3127,7 +3127,9 @@ test("circadian node: a style once the flows start and every interval, with its 
 
   // Home Assistant switches it off: rooms are told at once, and the state is published.
   const off = await receive<Out>(node, {topic: "home/den/circadian/set", payload: "OFF"});
-  assert.deepEqual(off.map((out) => (out[0] as {lighting?: {values: unknown}} | null)?.lighting?.values).filter((v) => v !== undefined), [null]);
+  // Its daytime style, at its default 100 % and 6500 K (#242).
+  const daytime = off.map((out) => (out[0] as {lighting?: {values: {brightnessPct: number; colorTempKelvin: number}}} | null)?.lighting?.values).filter((v) => v !== undefined);
+  assert.deepEqual(daytime.map((values) => [values!.brightnessPct, Math.round(values!.colorTempKelvin)]), [[100, 6500]]);
   assert.ok(off.some((out) => Array.isArray(out[1]) && out[1].some(({topic, payload}) => topic === "home/den/circadian/state" && payload === "OFF")));
   assert.deepEqual(node.statuses.at(-1), {fill: "grey", shape: "dot", text: "off"});
 

@@ -14,6 +14,7 @@ import {
 } from "../lib/circadian-publishing";
 import {resolveSchedule} from "../lib/circadian-schedule";
 import {lightCommand} from "../lib/z2m-light";
+import {styleAtLevel} from "../lib/light-styling";
 
 const levels = {maxBrightnessPct: 90, maxColorTempKelvin: 5000, sleepBrightnessPct: 2, sleepColorTempKelvin: 2200};
 const schedule = resolveSchedule("06:30", "00:30");
@@ -49,10 +50,16 @@ test("a style lasts three intervals, and only switching circadian on (even when 
   assert.equal(tick.style?.takeBack, undefined);
   assert.equal(tick.style?.source, "circadian");
 
+  // Switched off: its daytime style (its Daytime brightness and kelvin), not
+  // nothing, so lights the room controls settle at daytime (#242).
+  const daytime = styleAtLevel(1, levels);
+  assert.deepEqual([daytime.brightnessPct, Math.round(daytime.colorTempKelvin)], [90, 5000]);
   const off = transitionCircadian(tick.state, {kind: "circadian", enabled: false}, config, at("12:01"));
-  assert.deepEqual([off.style?.values, off.style?.takeBack, off.stateChanged], [null, undefined, true]);
-  // While off, each tick says so again, so a room that missed it stops styling too.
-  assert.equal(transitionCircadian(off.state, {kind: "tick"}, config, at("12:02")).style?.values, null);
+  assert.deepEqual([off.style?.values, off.style?.takeBack, off.stateChanged], [daytime, undefined, true]);
+  // While off, each tick sends it again, at any hour, so a room that missed it, or a light switched on later, gets it.
+  assert.deepEqual(transitionCircadian(off.state, {kind: "tick"}, config, at("12:02")).style?.values, daytime);
+  assert.deepEqual(transitionCircadian(off.state, {kind: "tick"}, config, at("02:00")).style?.values, daytime);
+  assert.deepEqual(transitionCircadian({...off.state, sleeping: true}, {kind: "tick"}, config, at("02:00")).style?.values, daytime, "sleep doesn't apply while off");
   // Sleep and times change while off, with nothing to style.
   assert.equal(transitionCircadian(off.state, {kind: "sleep", enabled: true}, config, at("12:03")).style, null);
 
