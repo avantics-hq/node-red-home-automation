@@ -393,7 +393,9 @@ test("a display node's projector power meter host is optional: empty is valid un
   assert.equal(setting!.required, undefined);
   assert.deepEqual([setting!.validate!.call({}, ""), setting!.validate!.call({}, "meter.example")], [true, true]);
   assert.equal(definition.outputs, 3);
-  assert.deepEqual(definition.outputLabels, ["projector IR fallback", "state and results", "device commands: the TV's, the screen's, and projector power queries"]);
+  assert.deepEqual(definition.outputLabels, ["projector power toggles (deprecated)", "state and results", "device commands: the TV's, the screen's, the projector's set_power, and its power queries"]);
+  // A new node sends set_power; a node saved before (undefined) keeps the toggles.
+  assert.equal(definition.defaults.projectorPower!.value, "set-power");
   // The TV and screen hosts are optional since their device nodes: empty is valid.
   assert.equal(definition.defaults.tvHost!.required, undefined);
   assert.equal(definition.defaults.screenHost!.required, undefined);

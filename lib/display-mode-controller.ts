@@ -40,6 +40,12 @@ export interface DisplayConfig {
   projectorWarmupMs: number;
   projectorMinimumWarmupMs: number;
   projectorShutdownConfirmMs: number;
+  // "set-power": the projector's neutral set_power {on | standby}, for its
+  // device node (broadlink ir), which owns its button presses, the confirm
+  // press included. "toggle", deprecated (removed in 7.0): this node sends
+  // power_toggle presses itself, and the confirm press when the reading
+  // still shows on.
+  projectorPower: "set-power" | "toggle";
   projectorCooldownMs: number;
   maxAttempts: number;
   projectorOnWatts: number;
@@ -352,7 +358,9 @@ export function normaliseConfig(config: {[K in keyof DisplayConfig]?: unknown} =
     maxAttempts: Math.max(1, Math.floor(numberSetting(config.maxAttempts, "max attempts", 2))),
     projectorOnWatts: numberSetting(config.projectorOnWatts, "projector on watts", 20),
     projectorOffWatts: numberSetting(config.projectorOffWatts, "projector off watts", 10),
-    projectorPowerFallback: booleanSetting(config.projectorPowerFallback, "projector power fallback", false)
+    projectorPowerFallback: booleanSetting(config.projectorPowerFallback, "projector power fallback", false),
+    // Not set (saved before it existed): the toggles, as before.
+    projectorPower: config.projectorPower === "set-power" ? "set-power" : "toggle"
   };
 }
 
@@ -475,7 +483,9 @@ export function transitionDisplay(
     issue(
       "projector",
       TOGGLE_START,
-      commandFor(state, "projector", "power_toggle", {reason: "start"}),
+      config.projectorPower === "set-power"
+        ? commandFor(state, "projector", "set_power", {power: "on"})
+        : commandFor(state, "projector", "power_toggle", {reason: "start"}),
       toggleTiming.warmupMs,
       false
     );
@@ -484,6 +494,18 @@ export function transitionDisplay(
   }
 
   function issueProjectorShutdown() {
+    if (config.projectorPower === "set-power") {
+      // The device node presses (and confirms) itself: wait for the
+      // cool-down, until the reading shows standby.
+      const command = commandFor(state, "projector", "set_power", {power: "standby"});
+      state.pending = cooldownPending("projector", command, now.getTime(), toggleTiming);
+      state.phase = "transitioning";
+      commands.push(command);
+      trace("command", "emitted", null, {device: "projector", operation: "set_power", power: "standby", attempt: 1});
+      state.lastAttempt = Math.max(state.lastAttempt, 1);
+      if (config.projectorPowerFallback) state.fallbackUsed = true;
+      return;
+    }
     const command = commandFor(state, "projector", "power_toggle", {reason: "shutdown-request"});
     state.pending = shutdownRequestPending("projector", command, now.getTime(), toggleTiming);
     state.phase = "transitioning";

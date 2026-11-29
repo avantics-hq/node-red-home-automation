@@ -938,7 +938,8 @@ test("display node: its own TV host still works but is deprecated: a warning onc
   await receive(node, {display: {kind: "startup"}});
   await wait(50);
   // With the screen host set too, both are named.
-  assert.match((node.statuses.at(-1) as {text: string}).text, / · TV host, screen host, meter host are deprecated$/);
+  // A node saved before the projector power setting keeps the toggles, deprecated too.
+  assert.match((node.statuses.at(-1) as {text: string}).text, / · TV host, screen host, meter host, power toggle are deprecated$/);
   assert.equal(tvWarnings().length, 1);
   const tvCommands = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
     .filter((msg) => (msg as {display_command?: DisplayCommand}).display_command?.device === "tv");
@@ -975,6 +976,35 @@ test("broadlink ir node: the display controller's power toggle sends the power c
   // Other devices' commands and other messages are ignored.
   assert.deepEqual(await receive(node, {display_command: {device: "tv", operation: "set_power"}}), []);
   assert.deepEqual(await receive(node, {payload: "anything"}), []);
+});
+
+test("broadlink ir node: a projector's set_power on is one press; standby is a press and, with Confirm press after, a second (L2)", async (t) => {
+  const code = irCodeOf([0x01, 0x24, 0x92, 0x12, 0x12]);
+  const {node, device} = broadlinkNode(t, {powerCode: code.toString("base64"), confirmMs: 100});
+  await wait(10);
+  const on = (await receive<Array<Record<string, unknown>>>(node, {payload: "set", display_command: {device: "projector", operation: "set_power", power: "on", generation: 1}}))[0]?.[0];
+  assert.deepEqual(on!.display, {kind: "command_result", generation: 1, ok: true});
+  assert.equal(device.sent.length, 1);
+  const started = Date.now();
+  const off = (await receive<Array<Record<string, unknown>>>(node, {payload: "set", display_command: {device: "projector", operation: "set_power", power: "standby", generation: 2}}))[0]?.[0];
+  assert.deepEqual(off!.display, {kind: "command_result", generation: 2, ok: true});
+  assert.equal(device.sent.length, 3, "a press and its confirm press");
+  assert.ok(Date.now() - started >= 95, "the confirm press after its delay");
+  // Without Confirm press after, standby is one press.
+  const single = broadlinkNode(t, {powerCode: code.toString("base64")});
+  await wait(10);
+  await receive(single.node, {display: {kind: "command", device: "projector", operation: "set_power", power: "standby", generation: 3}});
+  assert.equal(single.device.sent.length, 1);
+});
+
+test("display node: a new node sends the projector's set_power on output 3; a node saved before keeps toggles on output 1, deprecated (L2)", async (t) => {
+  fakeDisplayDevices(t);
+  const fresh = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)({...displayConfig, projectorPower: "set-power"});
+  t.after(() => close(fresh));
+  assert.ok(!fresh.warnings.some((warning) => /Projector power by toggle/.test(String(warning))));
+  const saved = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(displayConfig);
+  t.after(() => close(saved));
+  assert.equal(saved.warnings.filter((warning) => /^Projector power by toggle \(output 1\) is deprecated and will be removed in 7\.0/.test(String(warning))).length, 1);
 });
 
 test("broadlink ir node: no code, or a locked blaster, fails the toggle with the reason", async (t) => {

@@ -95,7 +95,13 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
     const builtInTv = transport.tvHost !== "";
     const builtInScreen = transport.screenHost !== "";
     const builtInMeter = transport.projectorMeterHost !== "";
-    const deprecated = [builtInTv ? "TV host" : "", builtInScreen ? "screen host" : "", builtInMeter ? "meter host" : ""].filter(Boolean);
+    const powerToggle = controllerConfig.projectorPower === "toggle";
+    const deprecated = [builtInTv ? "TV host" : "", builtInScreen ? "screen host" : "", builtInMeter ? "meter host" : "",
+      powerToggle ? "power toggle" : ""].filter(Boolean);
+    if (powerToggle) {
+      node.warn("Projector power by toggle (output 1) is deprecated and will be removed in 7.0: set Projector power to " +
+        "set_power, and wire a broadlink ir node, with its Confirm press after, from output 3 back into this node");
+    }
     if (builtInTv) {
       node.warn("TV host is deprecated and will be removed in 7.0: clear it, and wire a sony bravia node from output 3 " +
         "back into this node");
@@ -152,6 +158,11 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
         // power: {kind: "read"} too, so a power meter node (such as a
         // zigbee2mqtt power node) can be wired straight to it.
         node.send([null, null, {payload: "query", display_command: command, power: {kind: "read"}}]);
+        return;
+      }
+      if (command.device === "projector" && command.operation === "set_power") {
+        // To the projector's device node (broadlink ir), which presses.
+        node.send([null, null, {payload: "set", display_command: command}]);
         return;
       }
       if (command.device === "screen" && !builtInScreen) {

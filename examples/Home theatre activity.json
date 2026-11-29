@@ -208,7 +208,8 @@
         "example-home-theatre-activity-screen-cover",
         "example-home-theatre-activity-projector-power"
       ]
-    ]
+    ],
+    "projectorPower": "set-power"
   },
   {
     "id": "example-home-theatre-activity-broadlink-ir",
