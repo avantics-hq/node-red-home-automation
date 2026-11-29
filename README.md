@@ -362,7 +362,7 @@ the checksum file to check those. Install a downloaded tarball through
 **Manage palette → Install → Upload module**, or with:
 
 ```sh
-npm install /path/to/avantics-node-red-home-automation-6.5.0.tgz
+npm install /path/to/avantics-node-red-home-automation-6.6.0.tgz
 ```
 
 Add the installed nodes from the five **home …** sections of the Node-RED palette (home devices, home lighting, home covers, home theatre and home house), then configure the room, device hosts, MQTT topics, source mappings, and timing limits for your deployment.
@@ -376,6 +376,46 @@ announces itself again every time the broker connects. A node's edit dialog
 offers the first broker in your flows. Nodes saved before 6.2 keep working
 through their MQTT in and out nodes until you choose one; the example flows
 use one broker node, "your MQTT broker", whose host you set.
+
+### 6.6.0
+
+Nothing to migrate from 6.5.0. A Broadlink IR node, two fixes for nodes with a
+Broker, and corrected docs.
+
+**broadlink ir** (`home-device-broadlink-ir`) sends a projector's IR power
+code from a Broadlink RM4 mini, over the blaster's own local protocol: no Home
+Assistant, no cloud. Wire the display controller's output 1 into it. To capture
+a code, send it `msg.broadlink = {learn: true}` and press the remote's button;
+the code comes out to paste into **Power code**. Only the RM4 mini is supported
+for now.
+
+**Wired requests with a Broker work again (#244).** From 6.2 to 6.5, a node
+with a Broker silently ignored any message wired into it on one of its MQTT set
+topics, so a flow's own requests were lost: a theatre state contract with a
+Broker took no activity requests from its flow. They're acted on again. A set
+topic sent by wire is now deprecated: it warns once per deploy and says so on
+the node's status, naming the message to send instead, such as the theatre
+contract's new `msg.theatre = {kind: "request", requestId, activity}`. What a
+node with a Broker doesn't act on (a device topic by wire, a Status node's
+message, a retained set message) is now said on its status and warned once,
+never dropped silently.
+
+**A broker reconnect keeps work in flight (#248).** With a Broker from 6.2, and
+through a Status node from 6.1, every MQTT reconnect ran a node's startup: the
+receiver controller failed a volume change in flight with `restart` and dropped
+a pending power or source change, and a cover controller abandoned a move. Only
+the first connect per deploy runs the startup now.
+
+Also fixed:
+
+- While circadian lighting is off, the circadian lighting policy sends its
+  daytime style, so lights stop sitting at the evening wind-down (#242).
+- A theatre activity recovered after a restart no longer counts as a 0 ms
+  transition in the latency objective (#247).
+- The docs: the Node.js minimum (22.9), theatre recovery and its startup
+  message, the Home theatre activity example (now works as imported), the
+  display controller's output 3, Shelly cover open and close, and ending a scene
+  from a wall switch or a vacancy (#230).
 
 ### 6.5.0
 
@@ -507,13 +547,13 @@ Node-RED's own MQTT broker node. With one, the node talks MQTT itself:
   connect is its start, and runs its startup; a reconnect never abandons work
   in flight: the receiver and cover controllers only republish their state
   and discovery then, and keep a volume change or a move going (corrected
-  after 6.5, when a reconnect failed a volume change with "restart").
+  in 6.6.0; before, a reconnect failed a volume change with "restart").
 
 The MQTT out, the MQTT in for set or device topics, and the Status node around
 that node can then be deleted. A node keeps working through its old wiring
 until you choose a broker: an output it no longer needs goes quiet, and a
 message it now gets from the broker itself is ignored, with a trace.
-(Corrected after 6.5: that also dropped a flow's own wired messages on a set
+(Corrected in 6.6.0: that also dropped a flow's own wired messages on a set
 topic, silently, so a theatre contract with a Broker took no requests from
 its flow. Set topics by wire are acted on again, and deprecated; a node's
 refusals are said on its status. See the releases page.) Opening
