@@ -50,6 +50,9 @@
     command sent to it, which is the profile's while the activity holds it. A profile that gives values to a light that has never
     reported them gets one warning per deploy: they may not apply. Mark such a light <code>onOffOnly</code> on the
     room, and the room won't send them.</p>
+  <p>A light with no reading by <b>Confirm ms</b> is <code>unobserved</code>: it isn't re-applied and fails nothing.
+    The profile is ready without it, and the theatre shows lighting degraded (<code>unobserved</code>) until it
+    reports; the status adds <code> · N unobserved</code>.</p>
   <p>While a profile is active, its lights are overridden in the room controller under <b>Owner</b>
     (default <code>activity</code>), so the room's style (from a circadian lighting policy) leaves the activity's alone. When a new profile
     no longer includes a light, including a switch to an off profile with no targets, the node emits

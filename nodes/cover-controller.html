@@ -159,8 +159,8 @@
 </script>
 
 <script type="text/html" data-help-name="home-cover-controller">
-  <p>Owns one position cover: a blind, shutter or curtain motor that takes and reports a position from 0 (closed) to
-    100 (open). It sends a move, confirms it from what the cover reports, retries a bounded number of times, and
+  <p>Owns one cover: a blind, shutter or curtain motor that takes and reports a position from 0 (closed) to 100
+    (open), or, with <b>Cover</b> set to <i>Open, close and stop only</i>, one that only opens, closes and stops. It sends a move, confirms it from what the cover reports, retries a bounded number of times, and
     leaves a cover a person moved where they put it. A move is confirmed only once the cover has stopped at the
     target: a <code>stopped</code> motion report, or the same position for the <b>Settle time</b>, with or without
     another report. A transport that echoes the requested position as soon as the command goes doesn't end the move,
@@ -205,15 +205,16 @@
     <li>MQTT publications, while it publishes without a <b>Broker</b>: wire it to an MQTT out node.</li>
   </ol>
   <h3>Publishing</h3>
-  <p>Off unless switched on, and then named after the <b>Area</b> and the <b>Name in topics</b>, both needed then.
+  <p>Off until <b>Publish</b> is set, and then named after the <b>Area</b> and the <b>Name in topics</b>, both needed then.
     The name tells this cover from others in the room and has no default, so give each cover its own. While it publishes, it sends, retained, the cover's
     state (<code>open</code>, <code>closed</code>, <code>opening</code>, <code>closing</code> or
     <code>stopped</code>) on <code>home/&lt;area&gt;/cover/&lt;name&gt;/state</code> and, for a position cover,
     its position on <code>…/position</code>, once it has reported, with <code>online</code> or <code>offline</code>
     on <code>…/availability</code>. It takes <code>OPEN</code>, <code>CLOSE</code> or <code>STOP</code> on
     <code>…/set</code>, and a position on <code>…/position/set</code>, as requests like any other, carried out and
-    confirmed as above; wire an MQTT in node on <code>home/&lt;area&gt;/cover/&lt;name&gt;/set</code> (and, for a position cover,
-    one on <code>…/position/set</code>) into this node. Anything else on its own topics, and any other cover's topics
+    confirmed as above. With a <b>Broker</b> it reads them itself; without one, wire an MQTT in node on
+    <code>home/&lt;area&gt;/cover/&lt;name&gt;/set</code> (and, for a position cover, one on <code>…/position/set</code>)
+    into this node. Anything else on its own topics, and any other cover's topics
     (<code>home/&lt;area&gt;/cover/&lt;name&gt;/…</code>), such as their state coming back through a wildcard
     subscription, is ignored, with a trace. Nothing commands the device through Home Assistant. With
     <i>MQTT state and Home Assistant discovery</i>, a cover entity named by <b>Name in topics</b>, with open, close and stop, and

@@ -105,7 +105,7 @@
     <li>The device's status, from <code>&lt;prefix&gt;/status/cover:&lt;id&gt;</code> and its change notifications on
       <code>&lt;prefix&gt;/events/rpc</code>, becomes <code>msg.cover = {kind: "observed", position, motion,
       observedAt}</code>, with <code>state</code> <code>"open"</code> or <code>"closed"</code> when the device reports
-      that end state, with 0 closed and 100 open (set <b>invert</b> on the controller if yours runs the other
+      that end state, with 0 closed and 100 open (set <b>Invert positions</b> on the controller if yours runs the other
       way). <code>&lt;prefix&gt;/online</code> becomes <code>{kind: "availability", online}</code>.</li>
     <li>A cover that isn't calibrated, or doesn't know its position, has no position to report: the controller's
       command in hand fails with reason <code>not-calibrated</code> or <code>position-unknown</code>, and a

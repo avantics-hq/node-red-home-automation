@@ -174,7 +174,8 @@
   <ol class="node-ports">
     <li>Style, to room lighting controllers: <code>msg.lighting = {kind: "style", source: "circadian", values:
       {brightnessPct, colorTempKelvin} | null, transitionSeconds, until, takeBack?}</code>.</li>
-    <li>Publications, to an MQTT out node with no topic set: availability on
+    <li>Publications, without a <b>Broker</b> (with one, it publishes them itself and this output sends nothing), to
+      an MQTT out node with no topic set: availability on
       <code>home/&lt;area&gt;/circadian/availability</code>, the circadian and sleep state on
       <code>home/&lt;area&gt;/circadian/state</code> and <code>home/&lt;area&gt;/sleep/state</code>, its own wake and
       bed times on <code>home/&lt;area&gt;/wake-time/state</code> and <code>…/bed-time/state</code>, and discovery.</li>

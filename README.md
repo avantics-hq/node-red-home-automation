@@ -27,7 +27,7 @@ Most home automations translate an event directly into a command. This package a
 - **Scenes that hand everything back:** turn on "Exercise mode" or "Bath" from Home Assistant, and when it ends, by request, a safety timer or a condition in your flow, each light goes back to what it was and motion lighting resumes.
 - **Recoverable automation:** adopt one fresh, uniquely matching physical activity after lost state; otherwise report the activity as unknown and leave the devices alone until the next request.
 
-![Architecture diagram. Motion and presence sensors, through the z2m-sensor adapter for Zigbee2MQTT ones, and illuminance feed occupancy-fusion and motion-lighting-policy; wall switch presses come from the shelly-switch adapter to switch-lighting-policy. Both policies send intents to room-lighting-controller, and circadian-lighting-policy, which follows a house-schedule configuration node without wires, sends it a style. The room sends neutral light commands to each light's adapter (z2m-light) and takes back its readings. A cover-controller, which a cover-group can drive, does the same through the z2m-cover and shelly-cover adapters, and pauses motion lighting while a cover moves. Theatre activities: theatre-state-contract passes activity intents to theatre-activity-controller; your flow routes each theatreCommand by target to the equipment controllers (AVR, display mode, source capability, backlighting), which command the AV devices, or to activity-lighting-controller, which holds room lights; both report target state back. The adapters and the theatre contract use the MQTT broker, which carries device topics to and from the Zigbee2MQTT, Shelly and WLED devices. Home Assistant is only the panel: it shows state and sends set messages over MQTT.](https://avantics-hq.github.io/node-red-home-automation/images/architecture.svg)
+![Architecture diagram. Motion and presence sensors, through the z2m-sensor adapter for Zigbee2MQTT ones, and illuminance feed occupancy-fusion and motion-lighting-policy; a scene holds lights through the room, pauses motion lighting, and can end when a power meter (z2m-power or shelly-power) shows its device switched off; wall switch presses come from the shelly-switch adapter to switch-lighting-policy. Both policies send intents to room-lighting-controller, and circadian-lighting-policy, which follows a house-schedule configuration node without wires, sends it a style. The room sends neutral light commands to each light's adapter (z2m-light) and takes back its readings. A cover-controller, which a cover-group can drive, does the same through the z2m-cover and shelly-cover adapters, and pauses motion lighting while a cover moves. Theatre activities: theatre-state-contract passes activity intents to theatre-activity-controller; your flow routes each theatreCommand by target to the equipment controllers (AVR, display mode, source capability, backlighting), or to activity-lighting-controller, which holds room lights; both report target state back. The display controller reaches the TV through sony-bravia, the screen through shelly-cover and the projector's power through a power meter node on its output 3, and the projector's IR toggle through broadlink-ir on its output 1; the receiver and source go to your own transports, and backlighting to wled. The adapters, and the room, cover and theatre nodes that publish, use the MQTT broker, which carries device topics to and from the Zigbee2MQTT, Shelly and WLED devices. Home Assistant is only the panel: it shows state and sends set messages over MQTT.](https://avantics-hq.github.io/node-red-home-automation/images/architecture.svg)
 
 Each controller keeps the desired and the observed state, sends semantic
 commands, and reports done only when fresh observations confirm them.
@@ -42,7 +42,7 @@ In the editor's palette the nodes sit in five categories, by kind:
 | home lighting | room lighting: `home-room-lighting-controller`; occupancy: `home-occupancy-fusion`; motion policy: `home-motion-lighting-policy`; switch policy: `home-switch-lighting-policy`; circadian policy: `home-circadian-lighting-policy`; scene: `home-scene` |
 | home covers | cover: `home-cover-controller`; cover group: `home-cover-group` |
 | home theatre | theatre activity: `home-theatre-activity-controller`; theatre contract: `home-theatre-state-contract`; display: `home-display-mode-controller`; receiver: `home-avr-controller`; source: `home-source-capability-controller`; backlighting: `home-backlighting-controller`; activity lighting: `home-activity-lighting-controller` |
-| home house | `home-house-schedule` (its configuration node); house schedule mqtt: `home-house-schedule-mqtt` |
+| home house | house schedule mqtt: `home-house-schedule-mqtt`, which uses a house schedule (`home-house-schedule`), a configuration node, not in the palette |
 
 Below, they come in five groups by what they do together. Each group has an
 importable example flow (**Import → Examples** in the Node-RED editor).
@@ -187,8 +187,9 @@ on its status). Example: [`Scene.json`](https://github.com/avantics-hq/node-red-
 ### Home theatre equipment
 
 Each controller owns one kind of device. It accepts a generation-scoped intent,
-sends commands for your device transport on output 1, and reports target state
-on output 2. Example: [`Home theatre equipment.json`](https://github.com/avantics-hq/node-red-home-automation/blob/main/examples/Home%20theatre%20equipment.json).
+sends commands for your device transport on output 1 (the display controller:
+its devices on output 3, the projector's IR power on output 1), and reports
+target state on output 2. Example: [`Home theatre equipment.json`](https://github.com/avantics-hq/node-red-home-automation/blob/main/examples/Home%20theatre%20equipment.json).
 
 | Node | Purpose |
 |---|---|
@@ -199,13 +200,14 @@ on output 2. Example: [`Home theatre equipment.json`](https://github.com/avantic
 | `home-z2m-power` | Reads a Zigbee2MQTT plug or meter's power as `msg.power`: the display controller's projector power, or a scene's End below. |
 | `home-sony-bravia` | Reads and sets a Sony Bravia TV's power over its own local REST API, for the display controller: wire the controller's third output into it and its output back. The controller's own TV host is deprecated and removed in 7.0, as is its screen host: its screen is a cover node, such as `home-shelly-cover`, on the same output. |
 | `home-shelly-power` | Reads the power a Shelly Gen2+ switch channel meters (`apower`) as `msg.power`, over the device's own MQTT: the display controller's projector power, or a scene's End below. The controller's own power meter host is deprecated and removed in 7.0. |
-| `home-device-broadlink-ir` | Sends a projector's IR power code from a Broadlink RM4 mini (the only model supported for now) over its own local protocol, for the display controller's power toggle (its output 1): no Home Assistant. Learns a code on request. |
+| `home-device-broadlink-ir` | Sends a projector's IR power code from a Broadlink RM4 mini (the only model supported for now) over its own local protocol, for the display controller's power toggle (its output 1): no Home Assistant. Learns a code on request. The RM4 mini's framing is still to be confirmed on a real blaster. |
 | `home-wled` | Connects a WLED strip to a backlighting controller over WLED's own MQTT: on and off, read back from the brightness WLED reports. |
 
 The display controller reads the projector's power from any meter or adapter:
 send `msg.display = {kind: "observed", device: "projector", power: "on"}`
 (`"on"`, `"standby"` or `"transitioning"`), or `watts` from a meter. Its
-built-in Shelly meter is optional (and deprecated). Output 3 carries the TV's
+built-in Shelly meter host is deprecated (removed in 7.0): use a shelly power or
+zigbee2mqtt power node on output 3. Output 3 carries the TV's
 and the screen's commands and the projector's reading requests: wire it to the
 device nodes (sony bravia, the screen's cover node, and a power meter node:
 zigbee2mqtt power or shelly power), each wired back into the controller, and
@@ -243,15 +245,14 @@ Example: [`Home theatre activity.json`](https://github.com/avantics-hq/node-red-
 | `home-theatre-activity-controller` | Owns latest-request-wins activity state and aggregates target evidence. |
 | `home-activity-lighting-controller` | Applies activity styles to room lights and holds them while the activity is active. |
 
-Pure TypeScript policy modules live in `lib/`; thin Node-RED runtime and editor adapters live in `nodes/`.
-
 Importable example flows for the Node-RED editor live in [`examples/`](https://github.com/avantics-hq/node-red-home-automation/tree/main/examples) (**Import → Examples**). Executable, deployment-neutral contract examples live in [`contract-examples/`](https://github.com/avantics-hq/node-red-home-automation/tree/main/contract-examples) and exercise the same reducers as the runtime adapters.
 
 
 ### Covers
 
-One cover controller owns one position cover: a blind, shutter or curtain motor
-that takes and reports a position from 0 (closed) to 100 (open). Send it
+One cover controller owns one cover: a blind, shutter or curtain motor that
+takes and reports a position from 0 (closed) to 100 (open), or one that only
+opens, closes and stops (**Cover**: *Open, close and stop only*). Send it
 `"open"`, `"close"`, `"stop"`, a position, or the name of a preset such as
 `partial`. It confirms a move from what the cover reports, retries a bounded
 number of times, and leaves a cover a person moved where they put it. A move is
@@ -282,9 +283,10 @@ shape (`set_position`, `stop` or `observe`); the example flow wires them to and
 from a Zigbee2MQTT cover through the Zigbee2MQTT cover adapter (below). Battery
 and charging status are kept as reported facts and never acted on.
 
-Switched on, a cover node publishes its state (and position) under
-`home/<area>/cover/<name>/`, named by its **Name in topics** (no default: give
-each cover in a room its own), and announces a Home Assistant cover entity of that name. Its open,
+With **Publish** set and a **Broker**, a cover node publishes its state (and
+position) under `home/<area>/cover/<name>/`, named by its **Name in topics** (no
+default: give each cover in a room its own); set to *MQTT state and Home
+Assistant discovery*, it also announces a Home Assistant cover entity of that name. Its open,
 close and stop (and, for a position cover, set position) come back to the cover node on its own set topics
 as requests like any other, carried out and confirmed as above; nothing
 commands the device through Home Assistant. A cover group has no entity of its
@@ -303,7 +305,7 @@ itself, and reads the cover each time the broker connects; the controller's
 device commands go to it, and its second output goes back to the controller.
 (Without a Broker, an MQTT in node on `<prefix>/#` feeds it and its first
 output goes to an MQTT out node.) It speaks the device's own MQTT API, never
-Home Assistant: it sends `pos,<0-100>`, `stop`, and `status_update` (for a fresh
+Home Assistant: it sends `pos,<0-100>`, `open`, `close`, `stop`, and `status_update` (for a fresh
 reading) on `<prefix>/command/cover:<id>` (the device's MQTT Control, on by
 default), and turns the device's status and
 change notifications into position and motion readings, and its online topic
@@ -363,7 +365,7 @@ the checksum file to check those. Install a downloaded tarball through
 npm install /path/to/avantics-node-red-home-automation-6.5.0.tgz
 ```
 
-Add the installed nodes from the **home automation** section of the Node-RED palette, then configure the room, device hosts, MQTT topics, source mappings, and timing limits for your deployment.
+Add the installed nodes from the five **home …** sections of the Node-RED palette (home devices, home lighting, home covers, home theatre and home house), then configure the room, device hosts, MQTT topics, source mappings, and timing limits for your deployment.
 
 **Choose a Broker on each node that talks MQTT** (Node-RED's own MQTT broker
 config node, the one MQTT in and out nodes use): the device adapters subscribe
@@ -397,6 +399,16 @@ the controller:
 **Deprecated: the display controller's TV host, screen host and projector meter
 host.** Each still works, but warns once per deploy and says so on its status;
 they're removed in 7.0, along with the TV's pre-shared key on the controller.
+To move off each:
+
+- **TV host:** clear it, wire a sony bravia node, and set the TV's pre-shared
+  key on that node; it isn't carried over.
+- **Screen controller host:** it used the Shelly's HTTP API, and shelly cover
+  uses MQTT: turn on MQTT on the Shelly, note its topic prefix, and wire a
+  shelly cover node.
+- **Projector power meter host:** it read the Shelly's switch 1 over HTTP: wire
+  a shelly power node with **Switch ID** `1`, and turn on MQTT on the Shelly
+  with your broker.
 
 Also fixed:
 
@@ -423,7 +435,10 @@ README and the documentation site list the nodes the same way.
 **Deprecated: the house-wide motion enable.** `global-enabled`, sent to any
 motion lighting policy, still switches motion lighting for every policy, but
 each policy now warns once per deploy. Send `area-enabled` to each motion
-lighting policy instead; `global-enabled` is removed in 7.0.
+lighting policy instead; `global-enabled` is removed in 7.0. A `false` it left
+behind stays in global context, so to move off it: send `area-enabled` to each
+policy, send `global-enabled: true` once (or delete `MOTION_ENABLED_STATE` in
+the Context sidebar's global context), then remove the flow that sent it.
 
 ### 6.3.0
 
@@ -551,7 +566,7 @@ reconnect. An existing startup inject keeps working. From 6.2, choose a
 Status node is no longer needed.
 
 **Room owners hold lights on or off, stack, and give lights back.** An owner,
-such as an activity or the coming scene node, now keeps a light it switches
+such as an activity or the scene node (6.2.0), now keeps a light it switches
 off held off, so motion leaves it alone. Owners stack per light: the newest
 holds a shared light and hands it to the one beneath when it releases. When the
 last owner lets go, a light the room was running is the room's again, a light
@@ -689,7 +704,8 @@ The other changes:
   and deploying it from the editor keeps it invalid rather than dropping the
   old bounds.
 - **`projectorMeterHost` is no longer read.** Set **Projector power meter
-  host** (`projectorPowerMeterHost`). A node that still names only the old key
+  host** (`projectorPowerMeterHost`), itself deprecated in 6.5.0: use a power
+  meter node. A node that still names only the old key
   is an invalid configuration saying so, in the editor and when deployed, until
   the new host is set.
 - **The package's files can no longer be imported directly.** Its exports map
@@ -996,9 +1012,11 @@ wanted values from the activity controller's next refresh, which carries them
 as the intent did, and only reads its device for it: it reports ready when
 the device already matches, and a manual override (reason `adopted-mismatch`)
 when it doesn't, sending no command until the next request.
-Recovery adopts physical state only when fresh
-display, AVR, source, and backlighting evidence matches exactly one configured
-profile. With missing or ambiguous startup evidence the activity is unknown,
+Recovery adopts physical state only when the fresh
+evidence matches exactly one profile on every target that answered, the
+display and AVR among them; a target that didn't answer is `unobserved` until
+it reports. With no match, more than one, or no display or AVR answer, the
+activity is unknown,
 and nothing is commanded until the next request: a redeploy or restart, which
 starts the controller with nothing saved unless a context store is configured,
 never switches a running activity off. While it is unknown, the theatre's
@@ -1058,7 +1076,7 @@ The room lighting controller gives each target one control state:
   on or off; styles and owner-less intents leave it alone until it is released.
 - `manual`: a person changed the light: an intent with `manual: true` (a wall
   switch's double press), or someone else's command with values on its command
-  topic. An intent's values alone don't make a light manual. Switching circadian
+  topic, as its adapter reports it. An intent's values alone don't make a light manual. Switching circadian
   lighting on returns manual lights to `in-control`.
 
 The control states live in the node's context. A room controller that starts
@@ -1073,7 +1091,9 @@ switch), or let motion or a wall switch name it.
 
 Add `owner` to an intent to hold its targets, on or off: an owner's OFF keeps
 the light off, so motion can't switch it back on. With `preserveManual: true`,
-manual lights are skipped:
+manual lights are skipped. With `updateOnOnly: true`, only lights already on are
+changed, and with `updateOffOnly: true`, only lights already off (activity
+lighting styles the lights that are on this way):
 
 ```js
 msg.lighting = {
@@ -1326,10 +1346,14 @@ The repository contains no home-network addresses, deployment coordinates, or li
 
 The sony bravia node (and the display controller's deprecated TV host) stores the TV's pre-shared key as a Node-RED credential. Keep credentials in Node-RED's encrypted credential store rather than flow fields or repository files.
 
+The broadlink ir node controls the blaster over the local network, which the Broadlink app allows only while the device isn't locked: in the app, leave it unlocked.
+
 Report suspected vulnerabilities privately using the process in
 [`SECURITY.md`](https://github.com/avantics-hq/node-red-home-automation/blob/main/SECURITY.md), not through a public issue.
 
 ## Development
+
+Pure TypeScript policy modules live in `lib/`; thin Node-RED runtime and editor adapters live in `nodes/`.
 
 ```sh
 npm ci
@@ -1348,7 +1372,7 @@ Contributions are welcome: see [CONTRIBUTING.md](https://github.com/avantics-hq/
 
 - [Node-RED](https://nodered.org): the platform these nodes run on.
 - [Home Assistant](https://www.home-assistant.io): the nodes publish state and
-  discovery to it as a read-only view.
+  discovery to it, and act on the set messages its controls send.
 - [Zigbee2MQTT](https://www.zigbee2mqtt.io): the light transport the room
   controller and the examples are designed around.
 - [Adaptive Lighting](https://github.com/basnijholt/adaptive-lighting) by

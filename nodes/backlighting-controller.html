@@ -29,4 +29,9 @@
 <script type="text/html" data-help-name="home-backlighting-controller">
   <p>Owns semantic TV backlight power intent with bounded command retries and observation-gated confirmation.</p>
   <p>Input <code>msg.backlighting</code> carries generation-scoped intent, observation, command result, refresh or tick events. Output 1 emits <code>msg.backlightingCommand</code> for the deployment transport. Output 2 emits mandatory theatre <code>target_state</code> evidence. A command acknowledgement never counts as confirmed power.</p>
+  <p>When a theatre activity controller recovers after a restart, it probes this node with a refresh that has no
+    request (the probe): with no request of its own, the node reads its device and answers on output 2 with
+    <code>msg.theatre = {kind: "target_observation", target, observedAt, values}</code>, what the device shows.</p>
+  <p>For a WLED backlight, the <b>wled</b> node is the transport: wire output 1 into it and its output back into
+    this node.</p>
 </script>

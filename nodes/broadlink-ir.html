@@ -48,7 +48,8 @@
 <script type="text/html" data-help-name="home-device-broadlink-ir">
   <p>Sends a projector's IR power code from a Broadlink RM4 mini IR blaster, for a <b>home display mode
     controller</b>, over the blaster's own local protocol: no Home Assistant, no cloud. Only the RM4 mini is
-    supported for now.</p>
+    supported for now. The protocol is this package's own implementation, written from its public description; the
+    RM4 mini's framing, which that description doesn't cover, is still to be confirmed on a real blaster.</p>
   <h3>Wiring</h3>
   <p>The display controller's output 1 (its projector power toggle) into this node. Its output carries the result;
     leave it unwired, or send it to a Debug node.</p>
@@ -66,7 +67,8 @@
   <h3>Outputs</h3>
   <dl class="message-properties">
     <dt>display <span class="property-type">object</span></dt>
-    <dd>After a toggle: <code>{kind: "command_result", generation, ok, reason}</code>; the reason is short, such as
+    <dd>After a toggle: <code>{kind: "command_result", generation, ok, reason}</code>, with <code>msg.payload</code>
+      <code>true</code> or <code>false</code>; the reason is short, such as
       <code>timeout</code>, <code>auth_refused</code> or <code>no_power_code</code>.</dd>
     <dt>broadlink <span class="property-type">object</span></dt>
     <dd>After learning: <code>{kind: "observed", code}</code> (and <code>msg.payload</code> the code), or

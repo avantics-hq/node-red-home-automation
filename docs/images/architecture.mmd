@@ -12,6 +12,7 @@ flowchart TB
     MOT[motion-lighting-policy]
     SW[switch-lighting-policy]
     ROOM[room-lighting-controller]
+    SCENE[scene]
   end
   subgraph Cov[Covers]
     GRP[cover-group]
@@ -30,13 +31,16 @@ flowchart TB
     ZC[z2m-cover]
     SC[shelly-cover]
     WL[wled]
-    ZP[z2m-power]
+    ZP[z2m-power /<br/>shelly-power]
+    TV[sony-bravia]
+    IR[broadlink-ir]
     ZS[z2m-sensor /<br/>ESPHome sensors]
   end
   BROKER[(MQTT broker)]
   HA[Home Assistant: the panel<br/>shows state, sends set messages]
-  DEV[(Devices: Zigbee2MQTT lights, covers and sensors,<br/>Shelly switches and covers,<br/>a WLED TV backlight)]
-  AV[(AV device transports)]
+  DEV[(Devices: Zigbee2MQTT lights, covers, sensors and plugs,<br/>Shelly switches, covers and meters,<br/>a WLED TV backlight)]
+  LAN[(TV and IR blaster,<br/>on their local APIs)]
+  AV[(Your receiver and<br/>source transports)]
 
   SENS --> ZS
   ZS -- motion and presence --> OCC
@@ -47,6 +51,9 @@ flowchart TB
   CIRC -- style --> ROOM
   MOT -- intents --> ROOM
   SW -- intents --> ROOM
+  SCENE -- held-light intents --> ROOM
+  SCENE -. pause .-> MOT
+  ZP -- power: End below --> SCENE
   GRP --> COV
   COV -. moving: pause .-> MOT
 
@@ -63,11 +70,18 @@ flowchart TB
   EQ -. target state .-> ACT
   AL -. target state .-> ACT
   AL -- held-light intents --> ROOM
-  EQ -- device commands --> AV
+  EQ -- receiver and source commands --> AV
   EQ <-- backlight power and readings --> WL
-  ZP -- power readings --> EQ
+  EQ <-- display output 3: TV --> TV
+  EQ <-- screen --> SC
+  EQ <-- projector power --> ZP
+  EQ -- display output 1: projector IR --> IR
+  TV --> LAN
+  IR --> LAN
 
   Adapt <-- subscribe and publish --> BROKER
-  CON <-- requests in, retained state and discovery out --> BROKER
+  Room <-- set topics in, retained state and discovery out --> BROKER
+  Cov <-- set topics in, retained state and discovery out --> BROKER
+  Act <-- requests in, retained state and discovery out --> BROKER
   BROKER <-- device topics --> DEV
   BROKER <-. entity state and set messages .-> HA

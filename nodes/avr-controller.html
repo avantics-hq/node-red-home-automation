@@ -164,12 +164,14 @@
       <code>offline</code> on <code>…/availability</code>.</dd>
     <dt>Publish: MQTT state and Home Assistant discovery</dt><dd>power and source sensors, and a volume number in dB between <b>Minimum volume</b>
       and <b>Maximum volume</b>. It includes the MQTT state, which they read. A volume set there arrives on
-      <code>…/volume/set</code>; wire an MQTT in node on that topic into this node. Sets arriving within 0.3 seconds
+      <code>…/volume/set</code>, which it reads itself with a <b>Broker</b> (without one, wire an MQTT in node on that
+      topic into this node). Sets arriving within 0.3 seconds
       of each other (a slider, repeated taps) are settled to the last one, which becomes an ordinary absolute
       volume request, bounded and confirmed like any other: it waits for a power or source change in progress (such
       as a theatre activity's), and is rejected with <code>receiver-not-ready</code> while the receiver is off.</dd>
   </dl>
-  <p>These go on the third output; wire it to an MQTT out node. The node announces itself once the flows have
+  <p>With a <b>Broker</b>, it publishes these itself. Without one, they go on the third output: wire it to an MQTT
+    out node. The node announces itself once the flows have
     started, and again at <code>kind: "startup"</code>.</p>
   <h3>Broker</h3>
   <p>Choose Node-RED's <b>MQTT broker</b> node, and it publishes and reads its set topic itself: it announces everything each time the
@@ -186,4 +188,7 @@
     start is lost on a first start, a full deploy or a restart. Any other status message is ignored.</p>
   <h3>By wire</h3>
   <p>Send it <code>msg.avr = {kind: "volume", requestId, mode: "absolute", valueDb}</code>: a flow's input is the package's own messages, and its MQTT topics are its Broker's. A set topic sent by wire (as from an MQTT in node) still works in 6.x, but is deprecated: the node acts on it, then warns once per deploy and says so on its status, naming the message to send. From 7.0, a node that talks MQTT requires a Broker and reads its topics only through it; a node that doesn't talk MQTT never needs one. With a Broker, a Status node or a retained set message wired in isn't acted on, and the node says so.</p>
+  <p>When a theatre activity controller recovers after a restart, it probes this node with a refresh that has no
+    request (the probe): with no request of its own, the node reads its device and answers on output 2 with
+    <code>msg.theatre = {kind: "target_observation", target, observedAt, values}</code>, what the device shows.</p>
 </script>

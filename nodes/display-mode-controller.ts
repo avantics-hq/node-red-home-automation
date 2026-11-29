@@ -106,7 +106,8 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
     }
     if (builtInMeter) {
       node.warn("Projector power meter host is deprecated and will be removed in 7.0: clear it, and wire a power meter " +
-        "node, such as shelly power, from output 3 back into this node");
+        "node, such as shelly power, from output 3 back into this node (for the same meter: Switch ID 1, with MQTT " +
+        "turned on on the Shelly)");
     }
     // The screen's last command sent as a cover command, which a cover
     // node's failure answers.

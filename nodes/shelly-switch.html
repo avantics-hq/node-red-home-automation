@@ -125,8 +125,9 @@
     <li>Its readings go to the room on output 3: <code>observed</code> with the relay's output; <code>external</code>
       when the relay changes with no command of this node's pending (a person at a switch the relay follows, the
       Shelly app), or when someone else's <code>on</code>, <code>off</code> or <code>toggle</code> appears on its
-      command topic (its own commands' echoes are recognised as its own); and <code>availability</code>, shown,
-      never acted on.</li>
+      command topic (its own commands' echoes are recognised as its own); <code>sent</code> when it switches the
+      relay for a restyle; <code>skipped</code> for a restyle of a relay already on, which has no style to change;
+      and <code>availability</code>, shown, never acted on.</li>
     <li>The status shows the light's state, such as <i>detached, switch input · hall on</i>.</li>
   </ul>
   <h3>What it does</h3>
@@ -146,11 +147,13 @@
     <li><b>Relay</b> (follow, flip, momentary and the other modes): the relay is the light. Its state becomes
       <code>msg.switchState = {kind: "observed", on, person, observedAt}</code>, with <code>person</code> true when
       the change came from the device's own input; <code>msg.switchCommand = {power: "on" | "off"}</code> switches it.
-      No node of this package reads that state yet.</li>
+      To have the room lighting controller use the relay, set a <b>Target</b> (see <i>As a room light</i>);
+      <code>msg.switchState</code> and <code>msg.switchCommand</code> remain for your own flows.</li>
     <li>Readings are timed when they arrive.</li>
   </ul>
-  <h3>When MQTT out connects</h3>
-  <p>Wire a <b>Status node</b> whose scope is your MQTT out node into this node. Each time MQTT out shows
+  <h3>When MQTT out connects (without a Broker)</h3>
+  <p>With a <b>Broker</b>, it reads the device's configuration each time the broker connects, and a Status node's
+    message isn't acted on. Without one, wire a <b>Status node</b> whose scope is your MQTT out node into this node. Each time MQTT out shows
     "connected", this node takes it as its startup message (<code>msg.shellySwitch = {kind: "startup"}</code>) and reads the device's configuration again:
     Node-RED's MQTT broker node drops what it is given before it connects, so what the node sends as the flows
     start is lost on a first start, a full deploy or a restart. Any other status message is ignored.</p>
