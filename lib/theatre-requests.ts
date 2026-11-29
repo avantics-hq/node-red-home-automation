@@ -28,8 +28,10 @@ export interface TheatreRequestState {
 // same snapshot, but with targets, failure, degraded entries and metrics
 // taken as they arrive rather than in the controller's exact shapes.
 export type TheatreStateSnapshot =
-  Omit<TheatreSnapshot, "availability" | "targets" | "failure" | "degraded" | "metrics"> & {
+  Omit<TheatreSnapshot, "availability" | "targets" | "failure" | "degraded" | "metrics" | "recovered"> & {
     availability: string;
+    // Absent from a controller saved before it existed: not recovered.
+    recovered?: boolean;
     targets: Partial<Record<TheatreTarget, Record<string, unknown> | null>>;
     failure: Record<string, unknown> | null;
     degraded: Array<Record<string, unknown>>;
