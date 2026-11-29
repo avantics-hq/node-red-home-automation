@@ -401,4 +401,6 @@
     "connected", this node takes it as its startup message (<code>msg.lighting = {kind: "startup"}</code>) and announces itself again:
     Node-RED's MQTT broker node drops what it is given before it connects, so what the node sends as the flows
     start is lost on a first start, a full deploy or a restart. Any other status message is ignored.</p>
+  <h3>By wire</h3>
+  <p>With a Broker, a Status node wired in isn't needed (the node announces itself whenever the broker connects): it isn't acted on, and the node says so, on its status and in a warning once per deploy.</p>
 </script>

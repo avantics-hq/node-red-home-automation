@@ -83,6 +83,8 @@ const registerHouseScheduleMqtt: NodeInitializer = (RED) => {
       outputs: 1,
       startupMessage: {lighting: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
+      // What a flow sends instead of a set topic.
+      wiredForm: 'msg.lighting = {kind: "schedule", wakeTime, bedTime}',
       setTopics: [houseCommandTopic(publishing.area, "wake-time"), houseCommandTopic(publishing.area, "bed-time")]
     }, trace, (msg, send) => handle(msg, send));
 
@@ -113,7 +115,7 @@ const registerHouseScheduleMqtt: NodeInitializer = (RED) => {
     onInput(node, (msg, send) => {
       // With a broker, its set topics come from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
-      if (!lifecycle.fromBroker(msg)) handle(msg, send);
+      lifecycle.input(msg, send, handle);
     }, lifecycle.startupOption({lighting: {kind: "startup"}}));
   }
 

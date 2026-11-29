@@ -53,4 +53,6 @@
     MQTT (seen on the firmware we tested).</p>
   <p>A <code>set_power</code> is answered with <code>command_result</code> ok once published, or not ok with reason
     <code>unavailable</code> while WLED is offline.</p>
+  <h3>By wire</h3>
+  <p>A flow sends it this package's own messages (above). With a Broker, it reads its device's topics itself: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way.</p>
 </script>

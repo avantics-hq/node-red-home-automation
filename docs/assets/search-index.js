@@ -780,6 +780,13 @@ window.DOCS_SEARCH = [
   "text": "waiting for the device (or group · waiting for its state ), grey ring, until the first report. group · no state yet: set retain: true for it in Zigbee2MQTT (yellow ring): a group that has had no state 30 seconds after it started. A group can’t be asked for its state, so without Zigbee2MQTT retaining it there is none until it changes, and an activity holding it reports it unobserved . on · 25% 2500K (green) or off (grey) after a report. offline (grey ring) after an availability message saying so."
  },
  {
+  "title": "Zigbee2MQTT light",
+  "section": "By wire",
+  "description": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a dev",
+  "url": "node-z2m-light.html#by-wire",
+  "text": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way."
+ },
+ {
   "title": "Zigbee2MQTT cover",
   "description": "Message shapes, output ports and settings for the adapter between a cover controller and a Zigbee2MQTT blind, shutter or curtain motor.",
   "url": "node-z2m-cover.html",
@@ -842,6 +849,13 @@ window.DOCS_SEARCH = [
   "text": "waiting for the device (grey ring) until the first reading. online (green) or offline (grey ring) after an availability message. After a report: the position, such as 60% , or the end state, or position unknown ; while moving it is prefixed with the motion, such as closing · 60% ."
  },
  {
+  "title": "Zigbee2MQTT cover",
+  "section": "By wire",
+  "description": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a dev",
+  "url": "node-z2m-cover.html#by-wire",
+  "text": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way."
+ },
+ {
   "title": "Zigbee2MQTT sensor",
   "description": "Message shapes, output ports and settings for the adapter between a Zigbee2MQTT motion, presence or light sensor and a room's occupancy fusion and motion lighting policy.",
   "url": "node-z2m-sensor.html",
@@ -883,6 +897,13 @@ window.DOCS_SEARCH = [
   "text": "Occupancy ( occupancy ) is motion, or presence with Occupancy is set so; presence ( presence ) is presence. Light level is illuminance_lux where the device sends it (older devices, beside a raw illuminance ), otherwise illuminance , in lux. Only changes are sent: a report whose values haven’t changed, such as a battery or temperature update, sends nothing. A retained occupancy or presence , with retain set for the device in Zigbee2MQTT, is never acted on: after a restart it is an old reading, and a light switched on from it would be wrong. The next report the sensor sends is passed on, whatever it says. A retained light level is passed on. Availability shows on the status ( offline ); nothing is sent for it. After a restart the room learns the sensor’s state on its next change: Zigbee2MQTT doesn’t retain a device’s state by default, and a battery sensor can’t be asked for a reading."
  },
  {
+  "title": "Zigbee2MQTT sensor",
+  "section": "By wire",
+  "description": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a dev",
+  "url": "node-z2m-sensor.html#by-wire",
+  "text": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way."
+ },
+ {
   "title": "Zigbee2MQTT power",
   "description": "Message shapes, output port and settings for the adapter that reads a Zigbee2MQTT plug or meter's power for a display controller or a scene.",
   "url": "node-z2m-power.html",
@@ -915,6 +936,13 @@ window.DOCS_SEARCH = [
   "description": "Editor settings and exact defaults Setting / property Default Meaning Name name · string Empty Display label. ",
   "url": "node-z2m-power.html#settings",
   "text": "Editor settings and exact defaults Setting / property Default Meaning Name name · string Empty Display label. Broker broker · mqtt-broker None Required. Node-RED’s MQTT broker node, the one Zigbee2MQTT uses. The node subscribes to exactly <base>/<friendly name> and its /availability , and publishes its read requests on /get . Base topic baseTopic · string zigbee2mqtt Zigbee2MQTT’s base topic, unless changed in its settings. It cannot contain + or # . Friendly name friendlyName · string Empty Required. The plug’s friendly name in Zigbee2MQTT. It cannot contain + or # ."
+ },
+ {
+  "title": "Zigbee2MQTT power",
+  "section": "By wire",
+  "description": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a dev",
+  "url": "node-z2m-power.html#by-wire",
+  "text": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way."
  },
  {
   "title": "Shelly switch",
@@ -986,6 +1014,13 @@ window.DOCS_SEARCH = [
   "text": "reading the device’s configuration (grey ring) while the request is out. configuration unreadable: set Mode (red ring). The mode found, such as detached, switch input (green). With Mode set, it reads detached (set) or relay (set) , followed by what the device says, if read. Relay mode adds the relay state: · on or · off ; with a Target, the light’s: · hall on . Detached, without a Target, with the relay off adds · relay off: bulbs unpowered (yellow ring). offline (grey ring)."
  },
  {
+  "title": "Shelly switch",
+  "section": "By wire",
+  "description": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a dev",
+  "url": "node-shelly-switch.html#by-wire",
+  "text": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way."
+ },
+ {
   "title": "Shelly cover",
   "description": "Message shapes, output ports and settings for the adapter between a cover controller and a Shelly Gen2-or-later device in cover mode, over the device’s own MQTT API.",
   "url": "node-shelly-cover.html",
@@ -1048,6 +1083,13 @@ window.DOCS_SEARCH = [
   "text": "waiting for the device (grey ring) until the first status arrives. <state> · <position>% (green), for example stopped · 60% ; ? stands for an unknown position. not calibrated (yellow)."
  },
  {
+  "title": "Shelly cover",
+  "section": "By wire",
+  "description": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a dev",
+  "url": "node-shelly-cover.html#by-wire",
+  "text": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way."
+ },
+ {
   "title": "Shelly power",
   "description": "Message shapes, output port and settings for the adapter that reads the power a Shelly Gen2+ switch channel meters, for a display controller or a scene.",
   "url": "node-shelly-power.html",
@@ -1080,6 +1122,13 @@ window.DOCS_SEARCH = [
   "description": "Editor settings and exact defaults Setting / property Default Meaning Name name · string Empty Display label. ",
   "url": "node-shelly-power.html#settings",
   "text": "Editor settings and exact defaults Setting / property Default Meaning Name name · string Empty Display label. Broker broker · mqtt-broker None Required. Node-RED’s MQTT broker node, the one the device uses. The node subscribes to exactly the switch’s status, the device’s events/rpc and online , and publishes its read requests on the switch’s command topic. MQTT topic prefix topicPrefix · string Empty Required. The device’s MQTT topic prefix: its device ID, such as shellyplus1pm-a8032ab12345 , unless one is set on the device. It cannot contain + or # . Switch ID channel · number 0 The switch channel it meters: 0, or 1 for the second channel."
+ },
+ {
+  "title": "Shelly power",
+  "section": "By wire",
+  "description": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a dev",
+  "url": "node-shelly-power.html#by-wire",
+  "text": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way."
  },
  {
   "title": "WLED",
@@ -1121,6 +1170,13 @@ window.DOCS_SEARCH = [
   "description": "Power comes from the brightness WLED publishes on <device topic>/g after every change: 0 is off, anything else",
   "url": "node-wled.html#readings",
   "text": "Power comes from the brightness WLED publishes on <device topic>/g after every change: 0 is off, anything else on. Whose change isn’t said: WLED reports a change from its own app, a button or another system the same as one from this node. The backlighting controller judges a reading against what it wants, so a change it didn’t make is a manual change. Availability is online or offline on <device topic>/status . WLED’s documentation doesn’t describe this topic. On the firmware we tested, the broker holds a retained online for it, and WLED publishes online again, not retained, with each change. Until it reports, a command is sent; only offline refuses one. After a restart there is no reading until WLED next changes. On the firmware we tested, each change publishes /g , /c , /v and /status , none of them retained, and nothing reads its state on demand over MQTT: {\"v\":true} , or an {\"on\":true} that changes nothing, on <device topic>/api publishes nothing. So after a start with nothing saved, the theatre’s recovery gets no backlighting answer until then."
+ },
+ {
+  "title": "WLED",
+  "section": "By wire",
+  "description": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a dev",
+  "url": "node-wled.html#by-wire",
+  "text": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way."
  },
  {
   "title": "Everything Presence One",
@@ -1178,6 +1234,13 @@ window.DOCS_SEARCH = [
   "text": "ESPHome keeps every state retained, so the broker hands the node the device’s states as it subscribes. While the device’s status is online , they are its current state, and the node passes motion and presence on with baseline: true (presence first): Someone there: occupancy fusion marks the room occupied and sends nothing, so no light is switched on; lights stay as they are, and motion acts from its next change. Room empty: fusion sends occupied: false , so the motion policy starts its vacancy countdown as if the room had just emptied, and the lights go off when it runs out. Device not online: its retained states are ignored. States that arrive before its status are held until it says online ."
  },
  {
+  "title": "Everything Presence One",
+  "section": "By wire",
+  "description": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a dev",
+  "url": "node-everything-presence-one.html#by-wire",
+  "text": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way."
+ },
+ {
   "title": "Apollo R PRO-1",
   "description": "Message shapes, output ports and settings for the adapter between an Apollo R PRO-1 and a room's occupancy fusion and motion lighting policy.",
   "url": "node-apollo-r-pro-1.html",
@@ -1231,6 +1294,13 @@ window.DOCS_SEARCH = [
   "description": "ESPHome keeps every state retained, so the broker hands the node the device’s states as it subscribes. While t",
   "url": "node-apollo-r-pro-1.html#restart",
   "text": "ESPHome keeps every state retained, so the broker hands the node the device’s states as it subscribes. While the device’s status is online , they are its current state, and the node passes motion and presence on with baseline: true (presence first): Someone there: occupancy fusion marks the room occupied and sends nothing, so no light is switched on; lights stay as they are, and motion acts from its next change. Room empty: fusion sends occupied: false , so the motion policy starts its vacancy countdown as if the room had just emptied, and the lights go off when it runs out. Device not online: its retained states are ignored. States that arrive before its status are held until it says online ."
+ },
+ {
+  "title": "Apollo R PRO-1",
+  "section": "By wire",
+  "description": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a dev",
+  "url": "node-apollo-r-pro-1.html#by-wire",
+  "text": "A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way."
  },
  {
   "title": "Sony Bravia",
@@ -1391,6 +1461,13 @@ window.DOCS_SEARCH = [
   "text": "The node status reads styled or unstyled , then how many lights are on, how many are manual, how many are overridden when any are, and how many lights are offline when any are (as their adapters report), for example styled · 2 on · 0 manual · 1 offline . The dot is yellow while any light is manual, green while styled, and grey otherwise."
  },
  {
+  "title": "Room lighting controller",
+  "section": "By wire",
+  "description": "With a Broker, a Status node wired in isn’t needed (the node announces itself whenever the broker connects): i",
+  "url": "node-room-controller.html#by-wire",
+  "text": "With a Broker, a Status node wired in isn’t needed (the node announces itself whenever the broker connects): it isn’t acted on, and the node says so, on its status and in a warning once per deploy."
+ },
+ {
   "title": "Circadian lighting policy",
   "description": "Message shapes, outputs and settings for the node that works out how lights should look over the day and sends it to room lighting controllers as a style.",
   "url": "node-circadian-policy.html",
@@ -1437,6 +1514,13 @@ window.DOCS_SEARCH = [
   "description": "While styling, a green dot shows day or sleep with the current brightness and kelvin, for example day · 100% 6",
   "url": "node-circadian-policy.html#status",
   "text": "While styling, a green dot shows day or sleep with the current brightness and kelvin, for example day · 100% 6500K . With circadian lighting off, a grey dot shows off . When its chosen house schedule is missing, the status adds schedule missing: own times . A refused enable value shows a yellow ring, refused <source> <value>: send true or false , and nothing changes."
+ },
+ {
+  "title": "Circadian lighting policy",
+  "section": "By wire",
+  "description": "Send it msg.lighting = {kind: \"circadian\"} or {kind: \"sleep\"} with enabled , or {kind: \"schedule\", wakeTime, b",
+  "url": "node-circadian-policy.html#by-wire",
+  "text": "Send it msg.lighting = {kind: \"circadian\"} or {kind: \"sleep\"} with enabled , or {kind: \"schedule\", wakeTime, bedTime} : a flow’s input is the package’s own messages, and its MQTT topics are its Broker’s. A set topic sent by wire (as from an MQTT in node) still works in 6.x, but is deprecated: the node acts on it, then warns once per deploy and says so on its status, naming the message to send. From 7.0, a node that talks MQTT requires a Broker and reads its topics only through it; a node that doesn't talk MQTT never needs one. With a Broker, a Status node or a retained set message wired in isn’t acted on, and the node says so."
  },
  {
   "title": "Motion lighting policy",
@@ -1494,6 +1578,13 @@ window.DOCS_SEARCH = [
   "text": "When the node starts with nothing saved (its first deploy, or a redeploy or restart without a context store), it doesn’t know whether the room is occupied, so it counts the room as vacant from then: unless occupancy is reported within Vacancy seconds , it sends its OFF intent. Someone sitting still in a lit room has the lights switched off after the delay unless motion is seen. With a context store, a running off-timer carries on instead."
  },
  {
+  "title": "Motion lighting policy",
+  "section": "By wire",
+  "description": "Send it msg.source = \"area-enabled\" with true or false , or \"delay\" with seconds: a flow’s input is the packag",
+  "url": "node-motion-policy.html#by-wire",
+  "text": "Send it msg.source = \"area-enabled\" with true or false , or \"delay\" with seconds: a flow’s input is the package’s own messages, and its MQTT topics are its Broker’s. A set topic sent by wire (as from an MQTT in node) still works in 6.x, but is deprecated: the node acts on it, then warns once per deploy and says so on its status, naming the message to send. From 7.0, a node that talks MQTT requires a Broker and reads its topics only through it; a node that doesn't talk MQTT never needs one. With a Broker, a Status node or a retained set message wired in isn’t acted on, and the node says so."
+ },
+ {
   "title": "Occupancy fusion",
   "description": "Message shapes, output ports and settings for the node that turns PIR motion, and optionally presence, into one occupancy signal. Motion establishes occupancy; presence can only hold it.",
   "url": "node-occupancy-fusion.html",
@@ -1540,6 +1631,13 @@ window.DOCS_SEARCH = [
   "description": "The node status shows occupied (green) or vacant (grey), followed by pir on or pir off once motion is known, a",
   "url": "node-occupancy-fusion.html#status",
   "text": "The node status shows occupied (green) or vacant (grey), followed by pir on or pir off once motion is known, and presence on or presence off once presence is known and in use."
+ },
+ {
+  "title": "Occupancy fusion",
+  "section": "By wire",
+  "description": "With a Broker, a Status node wired in isn’t needed (the node announces itself whenever the broker connects): i",
+  "url": "node-occupancy-fusion.html#by-wire",
+  "text": "With a Broker, a Status node wired in isn’t needed (the node announces itself whenever the broker connects): it isn’t acted on, and the node says so, on its status and in a warning once per deploy."
  },
  {
   "title": "Switch lighting policy",
@@ -1638,6 +1736,13 @@ window.DOCS_SEARCH = [
   "text": "on · 3h 59m left (green dot) while on, or on with the timer off. off · ended by timer (grey dot), or by request , home-assistant , deleted or what the end gave. off (grey ring) before it has run."
  },
  {
+  "title": "Scene",
+  "section": "By wire",
+  "description": "Send it msg.scene = {kind: \"start\"} or {kind: \"end\"} : a flow’s input is the package’s own messages, and its M",
+  "url": "node-scene.html#by-wire",
+  "text": "Send it msg.scene = {kind: \"start\"} or {kind: \"end\"} : a flow’s input is the package’s own messages, and its MQTT topics are its Broker’s. A set topic sent by wire (as from an MQTT in node) still works in 6.x, but is deprecated: the node acts on it, then warns once per deploy and says so on its status, naming the message to send. From 7.0, a node that talks MQTT requires a Broker and reads its topics only through it; a node that doesn't talk MQTT never needs one. With a Broker, a Status node or a retained set message wired in isn’t acted on, and the node says so."
+ },
+ {
   "title": "Cover controller",
   "description": "Message shapes, output ports and settings for one blind, shutter or curtain. Position-aware confirmation without fighting manual moves.",
   "url": "node-cover-controller.html",
@@ -1684,6 +1789,13 @@ window.DOCS_SEARCH = [
   "description": "For a motor without a reliable position, set Cover to “Open, close and stop only”. Positions and presets are i",
   "url": "node-cover-controller.html#open-close",
   "text": "For a motor without a reliable position, set Cover to “Open, close and stop only”. Positions and presets are ignored. Commands on output 1 become open , close , stop or observe . Report msg.cover = {kind: \"observed\", motion, state, observedAt} . A reported end state ( open or closed ) confirms the move. Otherwise, a move in the requested direction that stops after the full travel time is explicitly judged by travel time . Stopping early or moving the other way is treated as a person’s move. If the motor reports nothing, the result stays unconfirmed and fails with no-reports after the retry limit. Source: cover-controller editor defaults and help; README Covers. The shelly cover wiring is in the cover guide ."
+ },
+ {
+  "title": "Cover controller",
+  "section": "By wire",
+  "description": "Send it msg.payload \"open\" , \"close\" , \"stop\" or a position: a flow’s input is the package’s own messages, and",
+  "url": "node-cover-controller.html#by-wire",
+  "text": "Send it msg.payload \"open\" , \"close\" , \"stop\" or a position: a flow’s input is the package’s own messages, and its MQTT topics are its Broker’s. A set topic sent by wire (as from an MQTT in node) still works in 6.x, but is deprecated: the node acts on it, then warns once per deploy and says so on its status, naming the message to send. From 7.0, a node that talks MQTT requires a Broker and reads its topics only through it; a node that doesn't talk MQTT never needs one. With a Broker, a Status node or a retained set message wired in isn’t acted on, and the node says so."
  },
  {
   "title": "Cover group",
@@ -1806,7 +1918,7 @@ window.DOCS_SEARCH = [
   "section": "Inputs",
   "description": "Three kinds of message share the input. Anything else is ignored. Input messages Message Shape Use Activity re",
   "url": "node-theatre-state-contract.html#inputs",
-  "text": "Three kinds of message share the input. Anything else is ignored. Input messages Message Shape Use Activity request msg.topic = \"<base>/request\" , msg.payload = {requestId, activity} , optional requestedAt From an MQTT in node. activity must be in Activities JSON . A retained request is inert. Only the latest request’s requestId is recognised: sent again, it is passed on unchanged, and reusing it for another activity is an error. An older requestId sent again is a new request with the next generation. Controller state msg.theatre = {kind: \"state\", …} The activity controller’s output 2. A snapshot older than the request in hand is ignored. Startup msg.theatreStateContract = {kind: \"startup\"} Publish (or, with discovery off, clear) the discovery entries and online again. msg.status from a Status node MQTT out’s “connected” Taken as the startup message ( msg.theatreStateContract = {kind: \"startup\"} ), so the node announces itself again once the broker can take it. Wire in a Status node whose scope is your MQTT out node. Any other status message is ignored. A requestId starts with a letter or digit and holds up to 128 letters, digits, . , _ , : or - ."
+  "text": "Three kinds of message share the input. Anything else is ignored. Input messages Message Shape Use Activity request, from a flow msg.theatre = {kind: \"request\", requestId, activity} , optional requestedAt Taken exactly as a request on the topic, below, with no topic. Activity request, from Home Assistant msg.topic = \"<base>/request\" , msg.payload = {requestId, activity} , optional requestedAt Read from its Broker, or from an MQTT in node without one (deprecated by wire: see By wire ). activity must be in Activities JSON . A retained request is inert. Only the latest request’s requestId is recognised: sent again, it is passed on unchanged, and reusing it for another activity is an error. An older requestId sent again is a new request with the next generation. Controller state msg.theatre = {kind: \"state\", …} The activity controller’s output 2. A snapshot older than the request in hand is ignored. Startup msg.theatreStateContract = {kind: \"startup\"} Publish (or, with discovery off, clear) the discovery entries and online again. msg.status from a Status node MQTT out’s “connected” Taken as the startup message ( msg.theatreStateContract = {kind: \"startup\"} ), so the node announces itself again once the broker can take it. Wire in a Status node whose scope is your MQTT out node. Any other status message is ignored. A requestId starts with a letter or digit and holds up to 128 letters, digits, . , _ , : or - ."
  },
  {
   "title": "Theatre state contract",
@@ -1835,6 +1947,13 @@ window.DOCS_SEARCH = [
   "description": "The node status reads <activity> · <generation> for the latest request, or waiting for state before one. It is",
   "url": "node-theatre-state-contract.html#status",
   "text": "The node status reads <activity> · <generation> for the latest request, or waiting for state before one. It is a blue dot after passing on a request, a green dot after publishing, and a grey ring otherwise."
+ },
+ {
+  "title": "Theatre state contract",
+  "section": "By wire",
+  "description": "Send it msg.theatre = {kind: \"request\", requestId, activity} (optionally requestedAt ), the same as the reques",
+  "url": "node-theatre-state-contract.html#by-wire",
+  "text": "Send it msg.theatre = {kind: \"request\", requestId, activity} (optionally requestedAt ), the same as the request topic’s JSON: a flow’s input is the package’s own messages, and its MQTT topics are its Broker’s. A set topic sent by wire (as from an MQTT in node) still works in 6.x, but is deprecated: the node acts on it, then warns once per deploy and says so on its status, naming the message to send. From 7.0, a node that talks MQTT requires a Broker and reads its topics only through it; a node that doesn't talk MQTT never needs one. With a Broker, a Status node or a retained set message wired in isn’t acted on, and the node says so."
  },
  {
   "title": "Display mode controller",
@@ -1959,6 +2078,13 @@ window.DOCS_SEARCH = [
   "description": "The node status shows the controller’s phase and a short text: grey ring while discovering, grey dot when idle",
   "url": "node-avr-controller.html#status",
   "text": "The node status shows the controller’s phase and a short text: grey ring while discovering, grey dot when idle, blue dot while transitioning, green dot when ready, yellow ring for a manual override, red ring when failed. An invalid configuration, such as 0-98 bounds without dB bounds, is shown on the status too."
+ },
+ {
+  "title": "AVR controller",
+  "section": "By wire",
+  "description": "Send it msg.avr = {kind: \"volume\", requestId, mode: \"absolute\", valueDb} : a flow’s input is the package’s own",
+  "url": "node-avr-controller.html#by-wire",
+  "text": "Send it msg.avr = {kind: \"volume\", requestId, mode: \"absolute\", valueDb} : a flow’s input is the package’s own messages, and its MQTT topics are its Broker’s. A set topic sent by wire (as from an MQTT in node) still works in 6.x, but is deprecated: the node acts on it, then warns once per deploy and says so on its status, naming the message to send. From 7.0, a node that talks MQTT requires a Broker and reads its topics only through it; a node that doesn't talk MQTT never needs one. With a Broker, a Status node or a retained set message wired in isn’t acted on, and the node says so."
  },
  {
   "title": "Source capability controller",
@@ -2201,6 +2327,13 @@ window.DOCS_SEARCH = [
   "text": "The node status shows the times in use, wake HH:MM · bed HH:MM (green), and updates at every change."
  },
  {
+  "title": "House schedule MQTT",
+  "section": "By wire",
+  "description": "Send it msg.lighting = {kind: \"schedule\", wakeTime, bedTime} : a flow’s input is the package’s own messages, a",
+  "url": "node-house-schedule-mqtt.html#by-wire",
+  "text": "Send it msg.lighting = {kind: \"schedule\", wakeTime, bedTime} : a flow’s input is the package’s own messages, and its MQTT topics are its Broker’s. A set topic sent by wire (as from an MQTT in node) still works in 6.x, but is deprecated: the node acts on it, then warns once per deploy and says so on its status, naming the message to send. From 7.0, a node that talks MQTT requires a Broker and reads its topics only through it; a node that doesn't talk MQTT never needs one. With a Broker, a Status node or a retained set message wired in isn’t acted on, and the node says so."
+ },
+ {
   "title": "Theatre MQTT contract",
   "description": "The topics, payloads and guarantees of the whole-theatre MQTT contract: one request topic in, retained state topics out, and an optional Home Assistant panel.",
   "url": "contract-theatre-mqtt.html",
@@ -2349,7 +2482,7 @@ window.DOCS_SEARCH = [
   "section": "Version 6",
   "description": "6.0 takes circadian lighting out of the room controller into its own node, the circadian lighting policy , whi",
   "url": "releases.html#v6",
-  "text": "6.0 takes circadian lighting out of the room controller into its own node, the circadian lighting policy , which sends rooms the style to use. The room controller applies whatever style it is sent, and a light can be marked on/off only. The room controller also stops speaking Zigbee2MQTT: it sends each light neutral commands through an adapter, the new zigbee2mqtt light node, whose messages to the light are byte for byte what the room sent before, and passes each light’s readings to activity lighting. 6.0 also gathers every change that asks something of you: it needed Node.js 24 (releases after 6.3.0 run on 22.9 again), takes only true or false on enable inputs, removes what 5.0 deprecated, and no longer lets code import the package’s files. Each of these shows itself, as an invalid node or a warning in the log, rather than failing silently. It also brings what was added since 5.0.0: the zigbee2mqtt cover and shelly switch nodes, discovery announced as the flows start, and a Shelly script that keeps a detached wall switch working without Node-RED. When you upgrade from 5.x Migrate every room lighting controller. A room saved before 6.0 is an invalid configuration, and its lights don’t respond, until you migrate it. In its edit dialog, click Create Zigbee2MQTT light nodes to add and wire a zigbee2mqtt light per light (a light whose topics weren’t Zigbee2MQTT’s is flagged, to set up by hand on the neutral light contract). Add a circadian lighting policy, copy the room’s old circadian, sleep and schedule settings into it (the room’s edit dialog lists them), move any Home Assistant switches, set topics and flows that changed circadian lighting or sleep over to it, then click Done , which keeps only each light’s id in Targets JSON. A room that should stay unstyled needs only the light nodes and that last step. A flow that filtered the room’s output by the old command topics must now take the light nodes’ output. Follow the step-by-step migration in the README . Check your Node.js version before you update the package: 22.9 or newer for releases after 6.3.0, 24 or newer for 6.0.0 to 6.3.0. Send true or false to enable inputs: the motion policy’s area-enabled , global-enabled and pause , and the circadian lighting policy’s circadian and sleep messages. Strings such as \"ON\" are refused with a warning. Home Assistant’s own ON and OFF on the …/set topics still work. Mark a person’s change with manual: true . An intent’s values alone no longer make a light manual. Replace what 5.0 deprecated (see Version 5 ): Zigbee2MQTT’s brightness and color_temp in intents and activity lighting profiles, the receiver’s 0-98 volume, and the display controller’s old projector meter setting. Code that imports the package’s files directly now fails: only the nodes are a public interface. Installing and using the nodes is unchanged. Deprecated, removed in the next major version The house-wide motion enable, global-enabled : a motion lighting policy still obeys it, and the policy that receives it shares it with every other through global context, but each policy now warns once per deploy and says so on its status. Send area-enabled ( true or false ) to each motion lighting policy instead. It is removed in 7.0. The display controller’s own TV connection, its TV host and TV pre-shared key : it still works, but warns once per deploy and says so on its status. Clear TV host and wire a sony bravia node from the controller’s output 3 back into it. It is removed in 7.0. The display controller’s own projector power meter, its Projector power meter host : it still works, but warns once per deploy and says so on its status. Clear it and wire a power meter node, such as shelly power , from the controller’s output 3 back into it. It is removed in 7.0. The display controller’s own screen connection, its Screen controller host : it still works, but warns once per deploy and says so on its status. Clear it and wire a cover node for the screen, such as shelly cover (the screen calibrated for positions), from the controller’s output 3 back into it. It is removed in 7.0. Details: the README’s 6.0.0 notes ."
+  "text": "6.0 takes circadian lighting out of the room controller into its own node, the circadian lighting policy , which sends rooms the style to use. The room controller applies whatever style it is sent, and a light can be marked on/off only. The room controller also stops speaking Zigbee2MQTT: it sends each light neutral commands through an adapter, the new zigbee2mqtt light node, whose messages to the light are byte for byte what the room sent before, and passes each light’s readings to activity lighting. 6.0 also gathers every change that asks something of you: it needed Node.js 24 (releases after 6.3.0 run on 22.9 again), takes only true or false on enable inputs, removes what 5.0 deprecated, and no longer lets code import the package’s files. Each of these shows itself, as an invalid node or a warning in the log, rather than failing silently. It also brings what was added since 5.0.0: the zigbee2mqtt cover and shelly switch nodes, discovery announced as the flows start, and a Shelly script that keeps a detached wall switch working without Node-RED. When you upgrade from 5.x Migrate every room lighting controller. A room saved before 6.0 is an invalid configuration, and its lights don’t respond, until you migrate it. In its edit dialog, click Create Zigbee2MQTT light nodes to add and wire a zigbee2mqtt light per light (a light whose topics weren’t Zigbee2MQTT’s is flagged, to set up by hand on the neutral light contract). Add a circadian lighting policy, copy the room’s old circadian, sleep and schedule settings into it (the room’s edit dialog lists them), move any Home Assistant switches, set topics and flows that changed circadian lighting or sleep over to it, then click Done , which keeps only each light’s id in Targets JSON. A room that should stay unstyled needs only the light nodes and that last step. A flow that filtered the room’s output by the old command topics must now take the light nodes’ output. Follow the step-by-step migration in the README . Check your Node.js version before you update the package: 22.9 or newer for releases after 6.3.0, 24 or newer for 6.0.0 to 6.3.0. Send true or false to enable inputs: the motion policy’s area-enabled , global-enabled and pause , and the circadian lighting policy’s circadian and sleep messages. Strings such as \"ON\" are refused with a warning. Home Assistant’s own ON and OFF on the …/set topics still work. Mark a person’s change with manual: true . An intent’s values alone no longer make a light manual. Replace what 5.0 deprecated (see Version 5 ): Zigbee2MQTT’s brightness and color_temp in intents and activity lighting profiles, the receiver’s 0-98 volume, and the display controller’s old projector meter setting. Code that imports the package’s files directly now fails: only the nodes are a public interface. Installing and using the nodes is unchanged. A 6.2 regression, fixed after 6.5 From 6.2 to 6.5, a node with a Broker silently ignored any message wired into it on one of its MQTT set topics, taking it for an MQTT in node left over from before. So a flow’s own requests to it were lost: a theatre state contract with a Broker took no activity requests from its flow, which had no other way to send one. Wired set-topic messages are acted on again, with a Broker or without, and the theatre contract has its own wired request, msg.theatre = {kind: \"request\", requestId, activity} . A node now says on its status, and in a warning once per deploy, whenever it doesn’t act on a wired message. Deprecated, removed in the next major version MQTT topics sent by wire: a node’s input is the flow’s, this package’s own messages; its MQTT topics are its Broker’s. A set topic sent by wire (as from an MQTT in node) still works, but warns once per deploy and says so on the node’s status, naming the message to send instead. In 7.0, nodes that talk MQTT (device nodes, and publishing nodes when they publish) require a Broker , and read their topics only through it; nodes that don’t talk MQTT never need one. The house-wide motion enable, global-enabled : a motion lighting policy still obeys it, and the policy that receives it shares it with every other through global context, but each policy now warns once per deploy and says so on its status. Send area-enabled ( true or false ) to each motion lighting policy instead. It is removed in 7.0. The display controller’s own TV connection, its TV host and TV pre-shared key : it still works, but warns once per deploy and says so on its status. Clear TV host and wire a sony bravia node from the controller’s output 3 back into it. It is removed in 7.0. The display controller’s own projector power meter, its Projector power meter host : it still works, but warns once per deploy and says so on its status. Clear it and wire a power meter node, such as shelly power , from the controller’s output 3 back into it. It is removed in 7.0. The display controller’s own screen connection, its Screen controller host : it still works, but warns once per deploy and says so on its status. Clear it and wire a cover node for the screen, such as shelly cover (the screen calibrated for positions), from the controller’s output 3 back into it. It is removed in 7.0. Details: the README’s 6.0.0 notes ."
  },
  {
   "title": "Releases and upgrading",

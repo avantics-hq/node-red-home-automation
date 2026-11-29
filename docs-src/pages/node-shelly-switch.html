@@ -48,3 +48,6 @@
 <ul class="rule-list"><li><strong>reading the device’s configuration</strong> (grey ring) while the request is out.</li><li><strong>configuration unreadable: set Mode</strong> (red ring).</li><li>The mode found, such as <code>detached, switch input</code> (green). With Mode set, it reads <code>detached (set)</code> or <code>relay (set)</code>, followed by what the device says, if read.</li><li>Relay mode adds the relay state: <code>· on</code> or <code>· off</code>; with a Target, the light’s: <code>· hall on</code>.</li><li>Detached, without a Target, with the relay off adds <code>· relay off: bulbs unpowered</code> (yellow ring).</li><li><strong>offline</strong> (grey ring).</li></ul>
 </section>
 <p class="caption">Sources: nodes/shelly-switch.html, nodes/shelly-switch.ts, lib/shelly-switch.ts, lib/shelly-relay-light.ts, lib/shelly-gen2.ts, examples/Shelly switch.json.</p>
+<section id="by-wire"><h2>By wire</h2>
+<p>A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way.</p>
+</section>

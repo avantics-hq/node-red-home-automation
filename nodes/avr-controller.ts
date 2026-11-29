@@ -147,6 +147,8 @@ const registerAvrController: NodeInitializer = (RED) => {
       outputs: 3,
       startupMessage: {avr: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
+      // What a flow sends instead of a set topic.
+      wiredForm: 'msg.avr = {kind: "volume", requestId, mode: "absolute", valueDb}',
       setTopics: publishesState(publishing) ? [receiverTopic(publishing.area, "volume/set")] : []
     }, trace, (msg, send) => handle(msg, send));
 
@@ -231,7 +233,7 @@ const registerAvrController: NodeInitializer = (RED) => {
     onInput(node, (msg, send) => {
       // With a broker, its set topic comes from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
-      if (!lifecycle.fromBroker(msg)) handle(msg, send);
+      lifecycle.input(msg, send, handle);
     }, lifecycle.startupOption({avr: {kind: "startup"}}));
 
     node.on("close", (_removed: boolean, done: () => void) => {

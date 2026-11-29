@@ -244,4 +244,6 @@
   <h3>Status</h3>
   <p><b>on · 3h 59m left</b> (green) while on; <b>off · ended by timer</b>, <b>request</b>,
     <b>home-assistant</b> or what the end gave; <b>off</b> before it has run.</p>
+  <h3>By wire</h3>
+  <p>Send it <code>msg.scene = {kind: "start"}</code> or <code>{kind: "end"}</code>: a flow's input is the package's own messages, and its MQTT topics are its Broker's. A set topic sent by wire (as from an MQTT in node) still works in 6.x, but is deprecated: the node acts on it, then warns once per deploy and says so on its status, naming the message to send. From 7.0, a node that talks MQTT requires a Broker and reads its topics only through it; a node that doesn't talk MQTT never needs one. With a Broker, a Status node or a retained set message wired in isn't acted on, and the node says so.</p>
 </script>

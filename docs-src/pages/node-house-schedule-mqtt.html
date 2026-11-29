@@ -19,3 +19,6 @@
 <p>With discovery on, Home Assistant gets two time entities, Wake time and Bed time, reading the state topics and commanding the set topics. They change the schedule, never a device.</p></section>
 <section id="status"><h2>Status</h2><p>The node status shows the times in use, <code>wake HH:MM · bed HH:MM</code> (green), and updates at every change.</p></section>
 <p class="caption">Sources: nodes/house-schedule-mqtt.html, nodes/house-schedule-mqtt.ts, lib/house-schedule-publishing.ts, lib/house-schedule.ts, README “Room lighting”, examples/House schedule.json.</p>
+<section id="by-wire"><h2>By wire</h2>
+<p>Send it <code>msg.lighting = {kind: "schedule", wakeTime, bedTime}</code>: a flow’s input is the package’s own messages, and its MQTT topics are its Broker’s. A set topic sent by wire (as from an MQTT in node) still works in 6.x, but is deprecated: the node acts on it, then warns once per deploy and says so on its status, naming the message to send. From 7.0, a node that talks MQTT requires a Broker and reads its topics only through it; a node that doesn't talk MQTT never needs one. With a Broker, a Status node or a retained set message wired in isn’t acted on, and the node says so.</p>
+</section>

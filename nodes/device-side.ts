@@ -11,8 +11,9 @@
 // - without one, as before 6.2: device messages from an MQTT in node, and
 //   its publications on output 1 for an MQTT out node.
 
+import {inputNotice} from "./input-notice";
 import type {Node} from "node-red";
-import {appendTrace, type TraceMetadata} from "../lib/bounded-trace";
+import type {TraceMetadata} from "../lib/bounded-trace";
 import {objectField, type InputMessage, type Send} from "./adapter";
 import {brokerLink, type BrokerNode} from "./mqtt-broker-link";
 
@@ -66,6 +67,7 @@ export function deviceSide(
     };
   }
   const link = brokerLink(broker, node.id, (error) => node.error(error));
+  const tell = inputNotice(node, trace);
   const subscribe = (topic: string) => {
     link.subscribe(topic, (message) => handle({topic: message.topic, payload: message.payload, retain: message.retain} as InputMessage, node.send.bind(node)));
   };
@@ -79,13 +81,20 @@ export function deviceSide(
       for (const {topic, payload, retain} of publications) link.publish(topic, text(payload), {retain: retain === true});
       return null;
     },
+    // With a Broker, the device's topics are the node's own, read from the
+    // broker: a device message by wire (an MQTT in still wired in) isn't
+    // acted on, as some aren't idempotent (a button press twice), and is
+    // said. A flow sends the node's own messages (msg.light, msg.cover...).
     fromBroker(msg) {
       const status = objectField<{source?: unknown; text?: unknown}>(msg, "status");
-      const statusNode = Boolean(status && status.source && typeof status.source === "object");
+      if (status && status.source && typeof status.source === "object") {
+        tell("status-node", "A Status node wired into this node isn't needed with a Broker set: the node announces itself whenever the broker connects. Remove it", "Status node not needed", {status: String(status.text ?? "")});
+        return true;
+      }
       const device = typeof msg.topic === "string" && (msg.topic === prefix || msg.topic.startsWith(prefix + "/"));
-      if (!statusNode && !device) return false;
-      appendTrace(node.context(), trace, [{event: "input", outcome: "ignored", reason: "has-broker",
-        details: statusNode ? {status: String(status!.text ?? "")} : {topic: msg.topic}}]);
+      if (!device) return false;
+      tell("device-topic-by-wire", `With a Broker set, this node reads ${prefix}/... itself: ${msg.topic} by wire was ignored. ` +
+        "Remove the MQTT in node wired into it", "wired device topic ignored", {topic: msg.topic});
       return true;
     }
   };

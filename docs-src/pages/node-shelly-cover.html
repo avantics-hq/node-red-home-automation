@@ -37,3 +37,6 @@
 <ul class="rule-list"><li><strong>waiting for the device</strong> (grey ring) until the first status arrives.</li><li><strong>&lt;state&gt; · &lt;position&gt;%</strong> (green), for example <code>stopped · 60%</code>; <code>?</code> stands for an unknown position.</li><li><strong>not calibrated</strong> (yellow).</li></ul>
 </section>
 <p class="caption">Sources: nodes/shelly-cover.html, nodes/shelly-cover.ts, lib/shelly-cover.ts, lib/shelly-gen2.ts, examples/Shelly cover.json.</p>
+<section id="by-wire"><h2>By wire</h2>
+<p>A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way.</p>
+</section>

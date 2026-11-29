@@ -133,6 +133,8 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       startupMessage: {lighting: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
       // Following a house, the wake and bed times are the house's to set.
+      // What a flow sends instead of a set topic.
+      wiredForm: 'msg.lighting = {kind: "circadian" or "sleep", enabled} or {kind: "schedule", wakeTime, bedTime}',
       setTopics: publishesState(publishing) ? [
         circadianSwitchTopic(publishing.area, "circadian", "set"),
         circadianSwitchTopic(publishing.area, "sleep", "set"),
@@ -201,7 +203,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
     onInput(node, (msg, send) => {
       // With a broker, its set topics come from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
-      if (!lifecycle.fromBroker(msg)) handle(msg, send);
+      lifecycle.input(msg, send, handle);
     }, lifecycle.startupOption({lighting: {kind: "startup"}}));
 
     tickTimer = setInterval(guarded(node, () => process({kind: "tick"}, node.send.bind(node))), policyConfig.intervalSeconds * 1000);

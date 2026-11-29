@@ -3126,17 +3126,19 @@ test("circadian node: a style once the flows start and every interval, with its 
   assert.ok(startup.some((out) => (out[0] as {lighting?: {kind: string}} | null)?.lighting?.kind === "style"));
 
   // Home Assistant switches it off: rooms are told at once, and the state is published.
+  // (By wire, without a Broker, as an MQTT in: still acted on, and said to be deprecated.)
   const off = await receive<Out>(node, {topic: "home/den/circadian/set", payload: "OFF"});
   // Its daytime style, at its default 100 % and 6500 K (#242).
   const daytime = off.map((out) => (out[0] as {lighting?: {values: {brightnessPct: number; colorTempKelvin: number}}} | null)?.lighting?.values).filter((v) => v !== undefined);
   assert.deepEqual(daytime.map((values) => [values!.brightnessPct, Math.round(values!.colorTempKelvin)]), [[100, 6500]]);
   assert.ok(off.some((out) => Array.isArray(out[1]) && out[1].some(({topic, payload}) => topic === "home/den/circadian/state" && payload === "OFF")));
-  assert.deepEqual(node.statuses.at(-1), {fill: "grey", shape: "dot", text: "off"});
+  assert.deepEqual(node.statuses.at(-1), {fill: "grey", shape: "dot", text: "off · topic by wire is deprecated"});
 
   // A flow's "on" is refused, visibly.
   await receive(node, {lighting: {kind: "circadian", enabled: "on"}});
   assert.match(String(node.warnings.at(-1)), /circadian's enabled takes only true or false: "on" was refused/);
-  assert.deepEqual(node.statuses.at(-1), {fill: "yellow", shape: "ring", text: "refused circadian \"on\": send true or false"});
+  // The deprecation note, from its set topic by wire above, stays for the deploy.
+  assert.deepEqual(node.statuses.at(-1), {fill: "yellow", shape: "ring", text: "refused circadian \"on\": send true or false · topic by wire is deprecated"});
 
   // On again: rooms take back what a person set.
   const on = await receive<Out>(node, {lighting: {kind: "circadian", enabled: true}});
@@ -3302,7 +3304,8 @@ test("scene node: on and off from a flow and from Home Assistant, its switch, it
   ]);
   assert.deepEqual(port(on, 1), [{source: "pause", payload: true, owner: "scene:Exercise mode"}]);
   assert.deepEqual(port(on, 2), [{topic: "home/lounge/scene/exercise_mode/state", payload: "ON", retain: true}]);
-  assert.equal((node.statuses.at(-1) as {text: string}).text, "on · 4h 0m left");
+  // By wire without a Broker, as an MQTT in: acted on, then said to be deprecated.
+  assert.equal((node.statuses.at(-1) as {text: string}).text, "on · 4h 0m left · topic by wire is deprecated");
 
   // A redeploy with a context store: still on, its pause renewed, its lights not asked again.
   await close(node);
@@ -3383,9 +3386,10 @@ test("room with a broker: publishes itself, announcing on every connect; output 
   broker.deliver("homeassistant/status", "online");
   assert.deepEqual(broker.published.at(-1)?.payload, "{\"state\":\"manual\",\"owner\":null}");
 
-  // A Status node from before, still wired: ignored, with a trace.
+  // A Status node from before, still wired: not acted on, and said.
   assert.deepEqual(await receive(node, {status: {fill: "green", shape: "dot", text: "node-red:common.status.connected", source: {id: "o", type: "mqtt out", name: ""}}}), []);
-  assert.equal(traces(node).at(-1)?.reason, "has-broker");
+  assert.equal(traces(node).at(-1)?.reason, "status-node");
+  assert.match(String(node.warnings.at(-1)), /A Status node wired into this node isn't needed with a Broker set/);
 
   // Stopping: offline, then the link deregisters.
   broker.published.length = 0;
@@ -3408,7 +3412,7 @@ const WITH_BROKER: Array<[string, number]> = [
   ["cover controller", 3], ["AVR controller", 2], ["theatre state contract", 1], ["scene", 2]
 ];
 
-test("each publishing node with a broker publishes itself: announced on connect, set topics read from the broker only, output quiet, offline on close", async (t) => {
+test("each publishing node with a broker publishes itself: announced on connect, its set topics from the broker, output quiet, offline on close", async (t) => {
   new (runtime(registerHouse).Constructor)({id: "announcing-house", name: "test", wakeTime: "07:00", bedTime: "23:00"});
   for (const [label, publicationOutput] of WITH_BROKER) {
     const [, register, settings] = ANNOUNCING.find(([name]) => name === label)!;
@@ -3431,21 +3435,111 @@ test("each publishing node with a broker publishes itself: announced on connect,
     const topics = [...broker.subscriptions.keys()];
     assert.ok(topics.includes("homeassistant/status"), label);
     assert.ok(topics.every((topic) => topic === "homeassistant/status" || /\/(set|request)$/.test(topic)), `${label}: ${topics.join(", ")}`);
-    // An MQTT in still wired on a set topic, or a Status node: ignored, with a trace.
+    // A Status node, or a retained set message, wired in: not acted on, and said.
     const setTopic = topics.find((topic) => topic !== "homeassistant/status");
     const before = node.sent.length;
     if (setTopic) {
-      assert.deepEqual(await receive(node, {topic: setTopic, payload: "ON"}), [], `${label}: wired ${setTopic}`);
-      assert.equal(traces(node).at(-1)?.reason, "has-broker", label);
+      assert.deepEqual(await receive(node, {topic: setTopic, payload: "ON", retain: true}), [], `${label}: retained ${setTopic}`);
+      assert.equal(traces(node).at(-1)?.reason, "retained-set", label);
+      assert.match(String(node.warnings.at(-1)), /a retained message was ignored/, label);
     }
     assert.deepEqual(await receive(node, mqttStatus("mqtt out", "green", "node-red:common.status.connected")), [], label);
-    assert.equal(traces(node).at(-1)?.reason, "has-broker", label);
+    assert.equal(traces(node).at(-1)?.reason, "status-node", label);
+    assert.match(String(node.warnings.at(-1)), /A Status node wired into this node isn't needed with a Broker set/, label);
+    assert.match((node.statuses.at(-1) as {text: string}).text, / · Status node not needed$/, label);
     assert.equal(node.sent.length, before, label);
     // Offline as it stops.
     broker.published.length = 0;
     await new Promise<void>((resolve) => node.emit("close", false, resolve));
     assert.ok(broker.published.some(({payload}) => payload === "offline"), `${label}: offline on close`);
   }
+});
+
+test("a set topic sent by wire is acted on, with a Broker or without, and said to be deprecated, naming the message to send (#244)", async (t) => {
+  new (runtime(registerHouse).Constructor)({id: "wired-house", name: "test", wakeTime: "07:00", bedTime: "23:00"});
+  for (const withBroker of [true, false]) {
+    for (const [label] of WITH_BROKER) {
+      const [, register, settings] = ANNOUNCING.find(([name]) => name === label)!;
+      const broker = fakeBroker();
+      const brokerId = `broker-wired-${withBroker}-` + label.replace(/\W+/g, "-");
+      builtNodes.set(brokerId, broker);
+      const node = new (runtime(register).Constructor)({id: "w-" + brokerId, area: "test", name: "", ...settings, homeAssistant: "discovery",
+        ...(withBroker ? {broker: brokerId} : {})});
+      t.after(() => close(node));
+      broker.connect();
+      // The set topics, as the broker side subscribes to them (with a broker; the same ones without).
+      const probe = fakeBroker();
+      builtNodes.set(brokerId + "-probe", probe);
+      const prober = new (runtime(register).Constructor)({id: "p-" + brokerId, area: "test", name: "", ...settings, homeAssistant: "discovery", broker: brokerId + "-probe"});
+      t.after(() => close(prober));
+      probe.connect();
+      for (const topic of [...probe.subscriptions.keys()].filter((name) => name !== "homeassistant/status")) {
+        const payload = topic.endsWith("/request") ? "{\"requestId\":\"wired-1\",\"activity\":\"tv\"}" : "ON";
+        const traced = traces(node)?.length ?? 0;
+        await receive(node, {topic, payload});
+        const added = (traces(node) ?? []).slice(traced);
+        // Handled as the node's own input (nothing ignored), then said: the
+        // note stays on the status.
+        assert.ok(!added.some(({outcome, reason}) => outcome === "ignored" && /broker|by-wire|status-node|retained-set/.test(String(reason))),
+          `${label} ${withBroker}: ${topic}: ${JSON.stringify(added)}`);
+        // The node's own status first, the note after it.
+        const text = (node.statuses.at(-1) as {text: string}).text;
+        assert.ok(text.endsWith(" · topic by wire is deprecated") && text.length > " · topic by wire is deprecated".length, `${label} ${withBroker}: ${topic}: ${text}`);
+      }
+      // Warned once per deploy, naming the message to send.
+      const warnings = node.warnings.filter((warning) => /sent by wire is deprecated: send .+ instead\. From 7\.0, a node that talks MQTT requires a Broker and reads its topics only through it/.test(String(warning)));
+      const hasSetTopics = [...probe.subscriptions.keys()].some((name) => name !== "homeassistant/status");
+      assert.equal(warnings.length, hasSetTopics ? 1 : 0, `${label} ${withBroker}`);
+    }
+  }
+});
+
+test("a theatre request: its own message is acted on with no warning; its topic by wire still works, and is deprecated (#244)", async (t) => {
+  const broker = fakeBroker();
+  builtNodes.set("broker-theatre-wired", broker);
+  const contract = new (runtime(registerTheatreStateContract).Constructor)({id: "contract-wired", area: "test", activities: "[\"off\",\"tv\"]",
+    homeAssistant: "discovery", broker: "broker-theatre-wired"});
+  t.after(() => close(contract));
+  broker.connect();
+  const topic = [...broker.subscriptions.keys()].find((name) => name.endsWith("/request"))!;
+  const intents = (sent: unknown[]) => (sent as SendEnvelope[]).flatMap((envelope) => envelope[0] ?? [])
+    .map((message) => (message as {theatre?: {kind: string; requestId: string; activity: string}}).theatre).filter((theatre) => theatre?.kind === "intent");
+  let sent = await receive(contract, {theatre: {kind: "request", requestId: "flow-1", activity: "tv"}});
+  assert.deepEqual(intents(sent).map((intent) => [intent!.requestId, intent!.activity]), [["flow-1", "tv"]]);
+  assert.deepEqual(contract.warnings, [], "the native message: no warning");
+  // The same again is a duplicate, as by topic.
+  await receive(contract, {theatre: {kind: "request", requestId: "flow-1", activity: "tv"}});
+  assert.equal(traces(contract).at(-1)?.outcome, "duplicate");
+  // By topic, by wire: acted on, and deprecated.
+  sent = await receive(contract, {topic, payload: JSON.stringify({requestId: "flow-2", activity: "off"})});
+  assert.deepEqual(intents(sent).map((intent) => intent!.requestId), ["flow-2"]);
+  assert.match(String(contract.warnings.at(-1)), /sent by wire is deprecated: send msg\.theatre = \{kind: "request", requestId, activity\} instead/);
+  assert.match((contract.statuses.at(-1) as {text: string}).text, /^.+ · topic by wire is deprecated$/);
+  // From Home Assistant, through the broker: no warning.
+  const warned = contract.warnings.length;
+  broker.deliver(topic, JSON.stringify({requestId: "ha-1", activity: "tv"}));
+  assert.deepEqual(intents(contract.sent).map((intent) => intent!.requestId).at(-1), "ha-1");
+  assert.equal(contract.warnings.length, warned);
+});
+
+test("by wire, each publishing node's own message is acted on with no warning, with a Broker set", async (t) => {
+  const broker = fakeBroker();
+  builtNodes.set("broker-native", broker);
+  const scene = new (runtime(registerScene).Constructor)({id: "scene-native", name: "Bath", area: "test", homeAssistant: "state", broker: "broker-native",
+    lights: "[{\"area\":\"test\",\"target\":\"main\",\"state\":\"ON\"}]"});
+  const cover = new (runtime(registerCover).Constructor)({id: "cover-native", area: "test", topicName: "left", homeAssistant: "discovery", broker: "broker-native"});
+  const motion = new (runtime(registerMotion).Constructor)({id: "motion-native", area: "test", onTargets: "[\"main\"]", offTargets: "[\"main\"]",
+    homeAssistant: "state", broker: "broker-native"});
+  for (const node of [scene, cover, motion]) t.after(() => close(node));
+  broker.connect();
+  await receive(scene, {scene: {kind: "start"}});
+  assert.equal((scene.statuses.at(-1) as {text?: string}).text, "on · 4h 0m left");
+  const sent = await receive<SendEnvelope>(cover, {payload: "open"});
+  const commands = sent.flatMap((envelope) => envelope[0] ?? []).map((message) => (message as {cover_command?: {operation: string; position?: number}}).cover_command);
+  assert.deepEqual(commands.map((command) => [command?.operation, command?.position]), [["set_position", 100]]);
+  await receive(motion, {source: "area-enabled", payload: false});
+  assert.equal((motion.context().get("state") as {areaEnabled: boolean}).areaEnabled, false);
+  for (const node of [scene, cover, motion]) assert.deepEqual(node.warnings, []);
 });
 
 test("set topics from the broker are the node's own requests: a scene started and a cover opened from Home Assistant", async (t) => {
@@ -3553,9 +3647,16 @@ test("device adapters with a broker: their device's topics from the broker, comm
   const traced = traces(light).length;
   broker.deliver("z2m/hall-main/spots", "{\"state\":\"ON\"}");
   assert.equal(traces(light).length, traced);
-  // An MQTT in still wired in: ignored, with a trace.
+  // An MQTT in still wired in: its device's topic isn't read by wire with a
+  // Broker (a device message isn't always idempotent), and that's said.
   assert.deepEqual(await receive(light, {topic: "z2m/hall-main", payload: {state: "ON"}}), []);
-  assert.equal(traces(light).at(-1)?.reason, "has-broker");
+  assert.equal(traces(light).at(-1)?.reason, "device-topic-by-wire");
+  assert.match(String(light.warnings.at(-1)), /With a Broker set, this node reads z2m\/hall-main\/\.\.\. itself: z2m\/hall-main by wire was ignored\. Remove the MQTT in node/);
+  // The node's own status stays, with a note after it.
+  assert.match((light.statuses.at(-1) as {text: string}).text, /^.+ · wired device topic ignored$/);
+  const statusesBefore = light.statuses.length;
+  await receive(light, {topic: "z2m/hall-main", payload: {state: "OFF"}});
+  assert.equal(light.statuses.length, statusesBefore, "said once: no flicker on each wired report");
 
   // The covers: their device's reports from the broker become readings.
   z2mCover.sent.length = 0;

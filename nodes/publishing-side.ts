@@ -3,17 +3,23 @@
 // A publishing node's MQTT side, either way it is set up:
 // - with a Broker (Node-RED's mqtt-broker node), it publishes and reads its
 //   set topics itself (home-assistant-discovery.ts over mqtt-broker-link.ts):
-//   its publication output is quiet, and what it now reads from the broker
-//   (a Status node's message, an MQTT in still wired on a set topic) is
-//   ignored with a trace, so nothing is doubled;
+//   its publication output is quiet;
 // - without one, as before 6.2: publications on its output, from the flows
 //   start and its startup message (publishing-lifecycle.ts).
 // The node calls startup and publish the same either way.
+//
+// A node's input is the flow's: the package's own messages (wiredForm).
+// Its topics are its Broker's. A set topic sent by wire is still acted on in
+// 6.x, either way, as every set action is idempotent (an MQTT in still wired
+// in beside the Broker changes nothing by doubling it), but it is
+// deprecated: said, naming the message to send. With a Broker, a Status
+// node's message and a retained set message aren't acted on, and are said.
 
 import type {Node, NodeAPI} from "node-red";
-import {appendTrace, type TraceMetadata} from "../lib/bounded-trace";
+import type {TraceMetadata} from "../lib/bounded-trace";
 import {objectField, type InputMessage, type Send} from "./adapter";
 import {homeAssistantDiscovery} from "./home-assistant-discovery";
+import {inputNotice} from "./input-notice";
 import {brokerLink, type BrokerNode} from "./mqtt-broker-link";
 import {publishingLifecycle, type PublishingLifecycle, type PublishingNode} from "./publishing-lifecycle";
 
@@ -26,13 +32,17 @@ export interface PublishingSideParts extends PublishingNode {
   // node's own input handling, as a Status node's "connected" did before:
   // its announcement, and whatever else its startup does.
   startupMessage: Record<string, unknown>;
+  // The message a flow sends instead of a set topic, as the warning names
+  // it, such as 'msg.scene = {kind: "start"} or {kind: "end"}'.
+  wiredForm: string;
 }
 
 export interface PublishingSide extends PublishingLifecycle {
   broker: boolean;
-  // Whether a message is one it now gets from the broker itself, ignored
-  // with a trace; always false without a broker.
-  fromBroker(msg: InputMessage): boolean;
+  // A wired message: handled, unless it's one the node doesn't act on (said);
+  // a set topic sent by wire is handled, then said to be deprecated, so the
+  // note stays on the status.
+  input(msg: InputMessage, send: Send, handle: (msg: InputMessage, send: Send) => void): void;
   // onInput's startup option: none with a broker, which announces on each
   // connect instead of a Status node's.
   startupOption(message: Record<string, unknown>): {message: Record<string, unknown>; trace: TraceMetadata} | undefined;
@@ -59,12 +69,21 @@ export function publishingSide(
   // connect.
   handle: (msg: InputMessage, send: Send) => void
 ): PublishingSide {
+  const tell = inputNotice(node, trace);
+  const setTopic = (msg: InputMessage) => typeof msg.topic === "string" && parts.setTopics.includes(msg.topic);
+  const deprecatedTopic = (msg: InputMessage) => tell("topic-by-wire",
+    `${msg.topic} sent by wire is deprecated: send ${parts.wiredForm} instead. From 7.0, a node that talks MQTT requires a ` +
+    "Broker and reads its topics only through it", "topic by wire is deprecated", {topic: msg.topic}, false);
+  const handled = (msg: InputMessage, send: Send, handleInput: (msg: InputMessage, send: Send) => void) => {
+    handleInput(msg, send);
+    if (setTopic(msg)) deprecatedTopic(msg);
+  };
   if (!broker) {
     const lifecycle = publishingLifecycle(RED, node, parts);
     return {
       ...lifecycle,
       broker: false,
-      fromBroker: () => false,
+      input: handled,
       startupOption: (message) => ({message, trace})
     };
   }
@@ -86,14 +105,19 @@ export function publishingSide(
     publish(_send, publications) {
       homeAssistant.publish(publications);
     },
-    fromBroker(msg) {
+    input(msg, send, handleInput) {
       const status = objectField<{source?: unknown; text?: unknown}>(msg, "status");
-      const statusNode = Boolean(status && status.source && typeof status.source === "object");
-      const setTopic = typeof msg.topic === "string" && parts.setTopics.includes(msg.topic);
-      if (!statusNode && !setTopic) return false;
-      appendTrace(node.context(), trace, [{event: "input", outcome: "ignored", reason: "has-broker",
-        details: statusNode ? {status: String(status!.text ?? "")} : {topic: msg.topic}}]);
-      return true;
+      if (status && status.source && typeof status.source === "object") {
+        tell("status-node", "A Status node wired into this node isn't needed with a Broker set: the node announces itself " +
+          "whenever the broker connects. Remove it", "Status node not needed", {status: String(status.text ?? "")});
+        return;
+      }
+      if (setTopic(msg) && msg.retain === true) {
+        tell("retained-set", `${msg.topic}: a retained message was ignored, as it would replay on every reconnect`,
+          "retained set ignored", {topic: msg.topic});
+        return;
+      }
+      handled(msg, send, handleInput);
     },
     startupOption: () => undefined
   };
