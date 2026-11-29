@@ -76,6 +76,12 @@
 <li><strong>Set the broker node’s availability messages.</strong><p>Each publishing node sends a retained <code>online</code> each time it connects and <code>offline</code> when it stops. On a full deploy, a restart or a shutdown, Node-RED closes the broker connection at the same moment, so the <code>offline</code> can’t get through. Set the MQTT broker node’s <strong>Birth message</strong> to <code>online</code>, and its <strong>Close message</strong> and <strong>Will message</strong> to <code>offline</code>, all retained, on the same availability topic; with several publishing nodes, the broker can cover one of them.</p></li>
 </ol>
 <aside class="callout neutral"><strong>Removing a node’s entities.</strong><p>Deleting a publishing node clears its Home Assistant entities and retained state only when you deploy with “Modified nodes” or “Modified flows”. After a full deploy, delete the device in Home Assistant instead: Settings → Devices &amp; services → Devices, open the device, then Delete.</p></aside>
+<h3 id="topic-root">Change the topic root</h3>
+<p>The nodes publish and listen under <code>home/&lt;area&gt;/…</code>. To use another root, for a second Node-RED on the same broker or an existing topic scheme, set it once for the whole Node-RED in <code>settings.js</code>, then restart Node-RED:</p>
+<div class="code-block"><div class="code-label"><span>settings.js</span></div><pre><code>homeAutomation: {
+    topicRoot: "upstairs/home"
+},</code></pre></div>
+<p>The root is one or more topic levels, with no <code>+</code>, <code>#</code> or empty level. An unusable value is logged as an error and <code>home</code> is used. Every topic a node names <code>home/&lt;area&gt;/…</code> in these docs then starts with your root instead. Changing it leaves the old retained topics behind, as changing an area does.</p>
 </section>
 <section id="security"><h2>Configuration and security</h2>
 <p>The repository contains no home-network addresses, home coordinates or credentials. Device hosts are settings you provide where a node needs them.</p>

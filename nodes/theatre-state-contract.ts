@@ -1,5 +1,6 @@
 "use strict";
 
+import {configureTopicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {
   normaliseStateContractConfig,
@@ -40,6 +41,8 @@ interface TheatreStateContractNodeConfig extends NodeDef {
 interface TheatreStateContractNode extends Node {}
 
 const registerTheatreStateContract: NodeInitializer = (RED) => {
+  // Its topics' root, from settings.js.
+  configureTopicRoot(RED);
   function HomeTheatreStateContract(this: TheatreStateContractNode, config: TheatreStateContractNodeConfig) {
     RED.nodes.createNode(this, config);
     const node = this;

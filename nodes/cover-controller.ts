@@ -1,5 +1,6 @@
 "use strict";
 
+import {configureTopicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {COVER_TYPES, openCloseCover, positionCover, type CoverModel} from "../lib/cover-models";
 import {
@@ -57,6 +58,8 @@ function coverTopicName(value: unknown): string {
 }
 
 const registerCoverController: NodeInitializer = (RED) => {
+  // Its topics' root, from settings.js.
+  configureTopicRoot(RED);
   function HomeCoverController(this: CoverControllerNode, config: CoverControllerConfig) {
     RED.nodes.createNode(this, config);
     const node = this;

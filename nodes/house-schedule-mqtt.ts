@@ -4,6 +4,7 @@
 // the shared schedule it references: its times as retained state, time
 // entities, and the set topics Home Assistant changes them by.
 
+import {configureTopicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {ID_SCHEMES, discoveryPrefixSetting} from "../lib/ha-discovery";
 import type {SharedSchedule} from "../lib/house-schedule";
@@ -36,6 +37,8 @@ interface HouseScheduleMqttConfig extends NodeDef {
 }
 
 const registerHouseScheduleMqtt: NodeInitializer = (RED) => {
+  // Its topics' root, from settings.js.
+  configureTopicRoot(RED);
   function HomeHouseScheduleMqtt(this: Node, config: HouseScheduleMqttConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
