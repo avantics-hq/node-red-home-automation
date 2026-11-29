@@ -2,7 +2,7 @@
 
 import {configureTopicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
-import {
+import {DEVICE_OCCUPANCY_PAYLOAD, 
   transitionOccupancy,
   type OccupancyConfig,
   type OccupancyInput,
@@ -75,6 +75,10 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
       return;
     }
 
+    // A device's own report as the payload is deprecated (refused from
+    // 7.0): told once per deploy, and on the status.
+    let usedDevicePayload = false;
+
     function updateStatus(status: OccupancyStatus) {
       const details = [status.occupied ? "occupied" : "vacant"];
       if (status.motion !== null) details.push("pir " + (status.motion ? "on" : "off"));
@@ -82,7 +86,7 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
       node.status({
         fill: status.occupied ? "green" : "grey",
         shape: "dot",
-        text: details.join(" · ")
+        text: details.join(" · ") + (usedDevicePayload ? " · device payload is deprecated" : "")
       });
     }
 
@@ -127,6 +131,12 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
       for (const output of result.outputs) {
         send([{...output, payload: output.payload}, null]);
         lifecycle.publish(send, occupancyStateOutputs(publishing, output.payload.occupied));
+      }
+      if (!usedDevicePayload && result.traces.some(({reason}) => reason === DEVICE_OCCUPANCY_PAYLOAD)) {
+        usedDevicePayload = true;
+        node.warn("a device's own report as msg.payload (an object, such as {occupancy: true}) is deprecated and will be " +
+          "refused from 7.0: send true or false, as the sensor nodes do (zigbee2mqtt sensor, Everything Presence One, " +
+          "Apollo R PRO-1)");
       }
       updateStatus(result.status);
     }

@@ -1824,6 +1824,18 @@ test("global-enabled still works but is deprecated: one warning per deploy, and 
   assert.equal(redeployed.warnings.length, 1);
 });
 
+test("occupancy fusion warns once, and notes on its status, when a payload is a device's own report (L5)", async (t) => {
+  const fusion = new (runtime(registerOccupancy).Constructor)({id: "fusion-device", area: "", presenceMode: "none"});
+  t.after(() => close(fusion));
+  assert.deepEqual(fusion.errors, []);
+  await receive(fusion, {source: "motion", payload: true});
+  assert.deepEqual(fusion.warnings, [], "true or false: no warning");
+  await receive(fusion, {source: "motion", payload: {occupancy: false}});
+  await receive(fusion, {source: "motion", payload: {occupancy: true}});
+  assert.equal(fusion.warnings.filter((warning) => /device's own report as msg\.payload .* is deprecated/.test(String(warning))).length, 1);
+  assert.match((fusion.statuses.at(-1) as {text: string}).text, / · device payload is deprecated$/);
+});
+
 test("every adapter shows the same badge for a configuration it cannot use, and logs why", () => {
   // One badge text lets people, and the Node-RED smoke, spot any broken node;
   // the reason goes to node.error.

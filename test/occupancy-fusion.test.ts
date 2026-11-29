@@ -96,3 +96,11 @@ test("a baseline: someone there as Node-RED starts is occupied with nothing sent
   const gone = transitionOccupancy(there.state, {source: "motion", payload: false}, pirOnly);
   assert.deepEqual(occupancy(gone).map(({occupied}) => occupied), [false]);
 });
+
+test("a device's own report as the payload still works, traced as deprecated; true or false is not (L5)", () => {
+  let result = transitionOccupancy(undefined, {source: "motion", payload: {occupancy: true}}, pirOnly);
+  assert.equal(result.state.occupied, true);
+  assert.equal(result.traces.some(({reason}) => reason === "device-occupancy-payload"), true);
+  result = transitionOccupancy(undefined, {source: "motion", payload: true}, pirOnly);
+  assert.equal(result.traces.some(({reason}) => reason === "device-occupancy-payload"), false);
+});

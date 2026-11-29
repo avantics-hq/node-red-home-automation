@@ -43,6 +43,12 @@ export type OccupancyTrace = TraceEntry<{
   sources: {motion: boolean | null; presence: boolean | null};
 }>;
 
+// A device's own report as the payload ({occupancy: true}, a Zigbee2MQTT
+// state, say), rather than true or false: deprecated, refused from 7.0. The
+// sensor nodes (zigbee2mqtt sensor, Everything Presence One, Apollo R
+// PRO-1) send true or false.
+export const DEVICE_OCCUPANCY_PAYLOAD = "device-occupancy-payload";
+
 export function booleanState(value: unknown, source: OccupancySource): boolean | null {
   if (value && typeof value === "object") {
     const record = value as Record<string, unknown>;
@@ -84,6 +90,7 @@ export function transitionOccupancy(
   const active = source === "motion" || source === "presence"
     ? booleanState(input.payload, source)
     : null;
+  const deviceShaped = (source === "motion" || source === "presence") && Boolean(input.payload) && typeof input.payload === "object";
 
   function sources() {
     return {
@@ -95,6 +102,8 @@ export function transitionOccupancy(
   function trace(event: string, outcome: string, reason: string | null = null) {
     traces.push({event, outcome, reason, details: {active, occupied: state.occupied, sources: sources()}});
   }
+  if (deviceShaped) trace(source, "accepted", DEVICE_OCCUPANCY_PAYLOAD);
+
 
   function emit(occupied: boolean, reason: string, trigger: OccupancySource | null = null) {
     state.occupied = occupied;
