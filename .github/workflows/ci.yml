@@ -36,16 +36,27 @@ jobs:
       - name: Build and test
         run: npm test
 
-      - name: Node-RED 5 smoke
+      # The oldest Node-RED 5.x the package claims and the newest: the broker link
+      # rests on the mqtt-broker node's undocumented user API
+      # (nodes/mqtt-broker-link.ts), so both ends of the range are checked.
+      - name: Node-RED 5 smoke (5.0.0 and the newest 5.x)
         shell: bash
         run: |
-          smoke="${RUNNER_TEMP}/node-red-smoke"
-          mkdir -p "${smoke}"
-          npm pack --pack-destination "${smoke}"
-          cd "${smoke}"
-          npm init -y > /dev/null
-          npm install --no-audit --no-fund node-red@5.0.10 ./avantics-node-red-home-automation-*.tgz
-          node "${GITHUB_WORKSPACE}/scripts/node-red-smoke.mjs" "${smoke}"
+          # 5.0.0 pinned; "5" is the newest 5.x, so a breaking release shows
+          # on the next run. The log names the version each resolved to.
+          for version in 5.0.0 5; do
+            smoke="${RUNNER_TEMP}/node-red-smoke-${version}"
+            mkdir -p "${smoke}"
+            npm pack --pack-destination "${smoke}"
+            (
+              cd "${smoke}"
+              npm init -y > /dev/null
+              npm install --no-audit --no-fund "node-red@${version}" ./avantics-node-red-home-automation-*.tgz
+            )
+            resolved=$(node -p "require('${smoke}/node_modules/node-red/package.json').version")
+            echo "Node-RED ${version} (resolved ${resolved}):"
+            node "${GITHUB_WORKSPACE}/scripts/node-red-smoke.mjs" "${smoke}"
+          done
 
       - name: Scan secrets
         shell: bash

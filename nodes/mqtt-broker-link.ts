@@ -20,6 +20,14 @@
 // - publish(msg, done) (:1149) drops anything sent while disconnected, with
 //   no error. So the link never queues: callers announce again in
 //   onConnected, and what is current is what is sent.
+//
+// Because none of it is documented, it is a supported-versions guarantee:
+// CI's smoke runs the oldest Node-RED 5.x the package claims (5.0.0) and
+// the newest 5.x published, and the broker link stays in this one module. If a
+// Node-RED release changes these calls, the package pins its supported
+// range below that release and this module is patched. Only Node-RED's core
+// mqtt-broker config node is supported: a third-party broker config node
+// doesn't offer these calls.
 
 export const MQTT_CONNECTED = "node-red:common.status.connected";
 
