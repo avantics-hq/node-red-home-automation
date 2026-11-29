@@ -30,6 +30,8 @@ export interface TheatreSloSnapshot {
   phase: string;
   transitionStartedAt: string | null;
   transitionCompletedAt: string | null;
+  // A recovered activity (read from the devices, not requested).
+  recovered?: boolean;
   metrics?: {lastTransitionMs?: number | null};
 }
 
@@ -128,7 +130,10 @@ export function evaluateTheatreSlo(
   if (!Number.isFinite(nowMs)) throw new Error("now must be a valid date");
   const state = createState(saved);
 
-  if ((snapshot.phase === "ready" || snapshot.phase === "failed") && snapshot.desiredActivity) {
+  // A recovered activity is no request carried out: it counts towards
+  // neither latency (it was never timed) nor the success rate (it would make
+  // every restart a success) (#247).
+  if ((snapshot.phase === "ready" || snapshot.phase === "failed") && snapshot.desiredActivity && snapshot.recovered !== true) {
     const completedAt = timestamp(snapshot.transitionCompletedAt) || now.toISOString();
     const sample: TheatreSloSample = {
       generation: snapshot.generation,

@@ -29,6 +29,9 @@ export interface TheatreDesired {
   generation: number;
   activity: string;
   requestedAt: string;
+  // Recovered from what the devices showed (after a restart, or a probe),
+  // not requested: not a transition, so never timed or counted by the SLO.
+  recovered?: true;
 }
 
 export interface TargetFailure {
@@ -261,6 +264,8 @@ export interface TheatreSnapshot {
   availability: TheatreAvailability;
   transitionStartedAt: string | null;
   transitionCompletedAt: string | null;
+  // The desired activity was recovered, not requested.
+  recovered: boolean;
   targets: Record<TheatreTarget, TargetState | null>;
   failure: TheatreFailure | null;
   degraded: Array<{target: TheatreTarget; reason: string}>;
@@ -280,6 +285,7 @@ export function theatreSnapshot(state: TheatreState, area: string): TheatreSnaps
     availability: state.availability,
     transitionStartedAt: state.transitionStartedAt,
     transitionCompletedAt: state.transitionCompletedAt,
+    recovered: state.desired?.recovered === true,
     targets: emptyTargets(state.targets),
     failure: state.failure ? {...state.failure} : null,
     degraded: state.degraded.map((entry) => ({...entry})),

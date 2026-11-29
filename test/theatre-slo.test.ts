@@ -123,3 +123,18 @@ test("an untimed transition is no latency sample, not 0 ms, and stays untimed ac
   assert.deepEqual(restored.state.samples.map(({transitionMs}) => transitionMs), [4000, null, 6000]);
   assert.deepEqual([restored.assessment.p50TransitionMs, restored.assessment.p95TransitionMs], [4000, 6000]);
 });
+
+test("a recovered activity counts towards neither latency nor the success rate (#247)", () => {
+  let state: TheatreSloState | undefined;
+  for (let generation = 1; generation <= 4; generation += 1) {
+    state = evaluateTheatreSlo(state, snapshot(generation, "ready", 2000), config, start + generation * 60000).state;
+  }
+  // Recovered after a restart: ready at once, never timed. Not a sample.
+  const recovered = {...snapshot(5, "ready", 0), transitionStartedAt: null, recovered: true, metrics: {lastTransitionMs: null}};
+  const result = evaluateTheatreSlo(state, recovered, config, start + 5 * 60000);
+  assert.deepEqual([result.assessment.sampleCount, result.assessment.p50TransitionMs], [4, 2000]);
+  assert.equal(result.state.samples.some(({generation}) => generation === 5), false);
+  // A requested activity after it is counted as before.
+  const next = evaluateTheatreSlo(result.state, snapshot(6, "ready", 3000), config, start + 6 * 60000);
+  assert.equal(next.assessment.sampleCount, 5);
+});

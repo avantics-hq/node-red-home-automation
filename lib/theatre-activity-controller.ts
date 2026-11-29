@@ -658,7 +658,8 @@ export function transitionTheatre(
         requestId: `recovery-${event.reason}-${nowMs}`,
         generation,
         activity,
-        requestedAt
+        requestedAt,
+        recovered: true
       };
       state.generation = generation;
       state.targets = emptyTargets();
@@ -666,7 +667,9 @@ export function transitionTheatre(
       state.failure = null;
       state.blockedGeneration = null;
       state.degraded = [];
-      state.transitionStartedAt = requestedAt;
+      // Not a transition: nothing was asked of the devices, so it has no
+      // start to time from (#247). It was found complete when recovered.
+      state.transitionStartedAt = null;
       state.transitionCompletedAt = requestedAt;
       resetTransitionMetrics(state.metrics);
       const fresh = answered(event.observations, asOfMs, config.freshnessMs);

@@ -1,6 +1,7 @@
 "use strict";
 
 import assert from "node:assert/strict";
+import {theatreSnapshot} from "../lib/theatre-state";
 import test from "node:test";
 import {evaluateTheatreSlo, type TheatreSloState} from "../lib/theatre-slo";
 import {transitionAvr, type AvrState} from "../lib/avr-controller";
@@ -488,6 +489,17 @@ test("recovery adopts one clean physical profile without issuing commands", () =
   assert.equal(result.state.generation, 1);
   assert.equal(result.state.metrics.recoveriesAdopted, 1);
   assert.equal(result.state.metrics.lastOutcome, "recovery_adopted");
+  // Not a transition (#247): marked recovered, with no start to time from.
+  assert.equal(result.state.desired?.recovered, true);
+  assert.deepEqual([result.state.transitionStartedAt, result.state.transitionCompletedAt], [null, at(1).toISOString()]);
+  assert.equal(result.state.metrics.lastTransitionMs ?? null, null);
+  const snapshot = theatreSnapshot(result.state, "test");
+  assert.equal(snapshot.recovered, true);
+  // A request after it is a transition again, timed, and not recovered.
+  const requested = apply(result.state, {kind: "intent", requestId: "after-recovery", generation: 2, activity: "off"}, 2);
+  assert.equal(requested.state.desired?.recovered, undefined);
+  assert.equal(theatreSnapshot(requested.state, "test").recovered, false);
+  assert.equal(requested.state.transitionStartedAt, at(2).toISOString());
 });
 
 test("ambiguous startup recovery leaves the activity unknown and commands nothing", () => {
