@@ -36,3 +36,6 @@
 <ul class="rule-list"><li><strong>waiting for the device</strong> (grey ring) until the first reading.</li><li><strong>online</strong> (green) or <strong>offline</strong> (grey ring) after an availability message.</li><li>After a report: the position, such as <code>60%</code>, or the end state, or <code>position unknown</code>; while moving it is prefixed with the motion, such as <code>closing · 60%</code>.</li></ul>
 </section>
 <p class="caption">Sources: nodes/z2m-cover.html, nodes/z2m-cover.ts, lib/z2m-cover.ts, examples/Cover control.json.</p>
+<section id="by-wire"><h2>By wire</h2>
+<p>A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way.</p>
+</section>

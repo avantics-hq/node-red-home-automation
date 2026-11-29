@@ -90,6 +90,8 @@ const registerScene: NodeInitializer = (RED) => {
       outputs: 3,
       startupMessage: {scene: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
+      // What a flow sends instead of a set topic.
+      wiredForm: 'msg.scene = {kind: "start"} or {kind: "end"}',
       setTopics: publishesState(publishing) ? [sceneCommandTopic(publishing)] : []
     }, trace, (msg, send) => handle(msg, send));
 
@@ -138,7 +140,7 @@ const registerScene: NodeInitializer = (RED) => {
     onInput(node, (msg, send) => {
       // With a broker, its set topic comes from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
-      if (!lifecycle.fromBroker(msg)) handle(msg, send);
+      lifecycle.input(msg, send, handle);
     }, lifecycle.startupOption({scene: {kind: "startup"}}));
 
     node.on("close", (removed: boolean, done: () => void) => {

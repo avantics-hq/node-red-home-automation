@@ -102,6 +102,8 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
       outputs: 2,
       startupMessage: {source: "startup"},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
+      // What a flow sends instead of a set topic.
+      wiredForm: "its motion and presence messages",
       setTopics: []
     }, trace, (msg, send) => handle(msg, send));
 
@@ -125,7 +127,7 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
     }
     onInput(node, (msg, send) => {
       // With a broker, a Status node still wired in changes nothing.
-      if (!lifecycle.fromBroker(msg)) handle(msg, send);
+      lifecycle.input(msg, send, handle);
     }, lifecycle.startupOption({source: "startup"}));
 
   }

@@ -1,5 +1,6 @@
 "use strict";
 
+import {inputNotice} from "./input-notice";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {
   transitionRoom,
@@ -20,7 +21,6 @@ import {publishRoom, roomAnnouncement, roomRetainedTopics, roomStartingOutputs, 
 import {invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
 import {jsonSetting, numberSetting, optionalBooleanSetting, optionalChoiceSetting} from "../lib/settings";
 import {homeAssistantSetting} from "../lib/home-assistant-setting";
-import {appendTrace} from "../lib/bounded-trace";
 import {brokerLink, type BrokerNode} from "./mqtt-broker-link";
 import {homeAssistantDiscovery, type HomeAssistantDiscovery} from "./home-assistant-discovery";
 import {ID_SCHEMES, discoveryPrefixSetting} from "../lib/ha-discovery";
@@ -211,12 +211,14 @@ const registerRoomController: NodeInitializer = (RED) => {
       return result;
     }
 
+    const tell = inputNotice(node, trace);
     onInput(node, (msg, send) => {
       // With a broker it announces itself on every connect: a Status node
-      // still wired in, from before, changes nothing.
+      // still wired in, from before, isn't acted on, and that's said.
       const status = objectField<{source?: unknown; text?: unknown}>(msg, "status");
       if (homeAssistant && status && status.source && typeof status.source === "object") {
-        appendTrace(node.context(), trace, [{event: "input", outcome: "ignored", reason: "has-broker", details: {status: String(status.text ?? "")}}]);
+        tell("status-node", "A Status node wired into this node isn't needed with a Broker set: the node announces itself " +
+          "whenever the broker connects. Remove it", "Status node not needed", {status: String(status.text ?? "")});
         return;
       }
       // The startup's own announcement comes from publishRoom.

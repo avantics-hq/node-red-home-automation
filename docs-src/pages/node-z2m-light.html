@@ -55,3 +55,6 @@
 <ul class="rule-list"><li><strong>waiting for the device</strong> (or <strong>group · waiting for its state</strong>), grey ring, until the first report.</li><li><strong>group · no state yet: set retain: true for it in Zigbee2MQTT</strong> (yellow ring): a group that has had no state 30 seconds after it started. A group can’t be asked for its state, so without Zigbee2MQTT retaining it there is none until it changes, and an activity holding it reports it <code>unobserved</code>.</li><li><strong>on · 25% 2500K</strong> (green) or <strong>off</strong> (grey) after a report.</li><li><strong>offline</strong> (grey ring) after an availability message saying so.</li></ul>
 </section>
 <p class="caption">Sources: nodes/z2m-light.html, nodes/z2m-light.ts, lib/z2m-light-adapter.ts, lib/light-contract.ts.</p>
+<section id="by-wire"><h2>By wire</h2>
+<p>A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way.</p>
+</section>

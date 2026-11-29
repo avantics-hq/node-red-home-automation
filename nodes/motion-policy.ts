@@ -146,6 +146,8 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
       outputs: 2,
       startupMessage: {source: "startup"},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
+      // What a flow sends instead of a set topic.
+      wiredForm: 'msg.source = "area-enabled" (true or false) or "delay" (seconds)',
       setTopics: publishesState(publishing) ? [motionEnabledTopic(publishing.area, "set"), motionDelayTopic(publishing.area, "set")] : []
     }, trace, (msg, send) => handle(msg, send));
 
@@ -213,7 +215,7 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
     onInput(node, (msg, send) => {
       // With a broker, its set topics come from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
-      if (!lifecycle.fromBroker(msg)) handle(msg, send);
+      lifecycle.input(msg, send, handle);
     }, lifecycle.startupOption({source: "startup"}));
 
     node.on("close", (_removed: boolean, done: () => void) => {

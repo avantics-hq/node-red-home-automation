@@ -123,6 +123,8 @@ const registerCoverController: NodeInitializer = (RED) => {
       outputs: 4,
       startupMessage: {cover: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
+      // What a flow sends instead of a set topic.
+      wiredForm: 'msg.payload = "open", "close", "stop" or a position',
       setTopics: publishesState(publishing)
         ? [coverCommandTopic(publishing), ...(publishing.positions ? [coverSetPositionTopic(publishing)] : [])]
         : []
@@ -183,7 +185,7 @@ const registerCoverController: NodeInitializer = (RED) => {
     onInput(node, (msg, send) => {
       // With a broker, its set topics come from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
-      if (!lifecycle.fromBroker(msg)) handle(msg, send);
+      lifecycle.input(msg, send, handle);
     }, lifecycle.startupOption({cover: {kind: "startup"}}));
 
     function handleRequest(msg: InputMessage, send: Send) {

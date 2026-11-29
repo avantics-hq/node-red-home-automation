@@ -489,7 +489,11 @@ Node-RED's own MQTT broker node. With one, the node talks MQTT itself:
 The MQTT out, the MQTT in for set or device topics, and the Status node around
 that node can then be deleted. A node keeps working through its old wiring
 until you choose a broker: an output it no longer needs goes quiet, and a
-message it now gets from the broker itself is ignored, with a trace. Opening
+message it now gets from the broker itself is ignored, with a trace.
+(Corrected after 6.5: that also dropped a flow's own wired messages on a set
+topic, silently, so a theatre contract with a Broker took no requests from
+its flow. Set topics by wire are acted on again, and deprecated; a node's
+refusals are said on its status. See the releases page.) Opening
 and saving a node offers the first broker in your flows. The examples show the
 new wiring.
 

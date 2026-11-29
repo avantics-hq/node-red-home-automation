@@ -35,3 +35,6 @@
 <p>ESPHome keeps every state retained, so the broker hands the node the device’s states as it subscribes. While the device’s status is <code>online</code>, they are its current state, and the node passes motion and presence on with <code>baseline: true</code> (presence first):</p>
 <ul class="rule-list"><li><strong>Someone there:</strong> occupancy fusion marks the room occupied and sends nothing, so no light is switched on; lights stay as they are, and motion acts from its next change.</li><li><strong>Room empty:</strong> fusion sends <code>occupied: false</code>, so the motion policy starts its vacancy countdown as if the room had just emptied, and the lights go off when it runs out.</li><li><strong>Device not online:</strong> its retained states are ignored. States that arrive before its status are held until it says <code>online</code>.</li></ul>
 </section>
+<section id="by-wire"><h2>By wire</h2>
+<p>A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way.</p>
+</section>

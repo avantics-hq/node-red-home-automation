@@ -28,3 +28,6 @@
 <p>With discovery on, Home Assistant gets an occupancy binary sensor reading that state. The node announces itself once the flows have started, and again when it receives <code>msg.source = "startup"</code>. It is a view only: occupancy never goes to devices through Home Assistant. See <a href="guide-home-assistant.html">Use Home Assistant as the panel</a>.</p></section>
 <section id="status"><h2>Status</h2><p>The node status shows <code>occupied</code> (green) or <code>vacant</code> (grey), followed by <code>pir on</code> or <code>pir off</code> once motion is known, and <code>presence on</code> or <code>presence off</code> once presence is known and in use.</p></section>
 <p class="caption">Sources: nodes/occupancy-fusion.html, nodes/occupancy-fusion.ts, lib/occupancy-fusion.ts, README “Room lighting”, examples/Room lighting.json.</p>
+<section id="by-wire"><h2>By wire</h2>
+<p>With a Broker, a Status node wired in isn’t needed (the node announces itself whenever the broker connects): it isn’t acted on, and the node says so, on its status and in a warning once per deploy.</p>
+</section>

@@ -53,6 +53,10 @@ export interface TheatreStateContractMessage {
   theatreStateContract?: {kind: "startup"};
 }
 
+function isRequest(theatre: unknown): boolean {
+  return Boolean(theatre) && typeof theatre === "object" && (theatre as {kind?: unknown}).kind === "request";
+}
+
 export interface ContractPublication {
   topic: string;
   payload: string;
@@ -306,11 +310,15 @@ export function transitionTheatreStateContract(
     // publishes every state topic again, in case the broker lost them.
     state.published = {};
     trace("startup", "discovery", null, {publications: publications.length});
-  } else if (msg.topic === theatreTopic(config.baseTopic, "request")) {
-    if (msg.retain === true) {
+  } else if (msg.topic === theatreTopic(config.baseTopic, "request") || isRequest(msg.theatre)) {
+    // A flow's request: msg.theatre = {kind: "request", requestId, activity,
+    // requestedAt?}. Home Assistant's, on the request topic (by wire too, in
+    // 6.x, deprecated: publishing-side.ts says so).
+    const native = isRequest(msg.theatre);
+    if (!native && msg.retain === true) {
       trace("request", "ignored", "retained-request");
     } else {
-      const payload = parsePayload(msg.payload);
+      const payload = native ? msg.theatre as Record<string, unknown> : parsePayload(msg.payload);
       const outcome = takeTheatreRequest(state, payload, config.activities, now);
       const request = state.lastRequest!;
       requests.push({theatre: {kind: "intent", ...request}});

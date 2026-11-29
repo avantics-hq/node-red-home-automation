@@ -95,6 +95,8 @@ const registerTheatreStateContract: NodeInitializer = (RED) => {
       outputs: 2,
       startupMessage: {theatreStateContract: {kind: "startup"}},
       statusTopic: controllerConfig.discovery ? controllerConfig.discoveryPrefix + "/status" : null,
+      // What a flow sends instead of a set topic.
+      wiredForm: 'msg.theatre = {kind: "request", requestId, activity}',
       setTopics: [theatreTopic(controllerConfig.baseTopic, "request")]
     }, trace, (msg, send) => handle(msg, send));
 
@@ -134,7 +136,7 @@ const registerTheatreStateContract: NodeInitializer = (RED) => {
     onInput(node, (msg, send) => {
       // With a broker, its requests come from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
-      if (!lifecycle.fromBroker(msg)) handle(msg, send);
+      lifecycle.input(msg, send, handle);
     }, lifecycle.startupOption({theatreStateContract: {kind: "startup"}}));
 
     // Available again as soon as this node runs, as after a redeploy of it
