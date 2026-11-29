@@ -16,11 +16,36 @@ export function areaId(area: string): string {
   return area.toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^[_-]+|[_-]+$/g, "");
 }
 
-// The one place a home/<area ID>/... topic is named, for every node that
+// The root of every <root>/<area ID>/... topic: "home" unless Node-RED's
+// settings.js sets homeAutomation.topicRoot (one per Node-RED instance, so
+// two instances on one broker, or an existing topic scheme, can each have
+// their own). Set once as the package loads (nodes/topic-root.ts).
+export const DEFAULT_TOPIC_ROOT = "home";
+let topicRoot = DEFAULT_TOPIC_ROOT;
+
+// A topic root: one or more levels, with no wildcards and no empty level.
+export function topicRootSetting(value: unknown): string {
+  if (value === undefined || value === null || value === "") return DEFAULT_TOPIC_ROOT;
+  const root = String(value).trim();
+  if (!root || /[+#]/.test(root) || root.split("/").some((level) => level === "")) {
+    throw new Error(`homeAutomation.topicRoot must be MQTT topic levels with no + or # and no empty level, such as "home" or "site-a/house": got ${JSON.stringify(value)}`);
+  }
+  return root;
+}
+
+export function setTopicRoot(value: unknown): void {
+  topicRoot = topicRootSetting(value);
+}
+
+export function currentTopicRoot(): string {
+  return topicRoot;
+}
+
+// The one place a <root>/<area ID>/... topic is named, for every node that
 // publishes under its area (or, for the house schedule, its name): the rest
 // of the path follows as given.
 export function homeTopic(area: string, ...path: string[]): string {
-  return ["home", areaId(area), ...path].join("/");
+  return [topicRoot, areaId(area), ...path].join("/");
 }
 
 // The area of a node that publishes under it, as typed. `needed` says

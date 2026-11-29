@@ -1,5 +1,6 @@
 "use strict";
 
+import {configureTopicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {
   createMotionState,
@@ -56,6 +57,8 @@ type MotionStatus = ReturnType<typeof transitionMotion>["status"];
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 const registerMotionPolicy: NodeInitializer = (RED) => {
+  // Its topics' root, from settings.js.
+  configureTopicRoot(RED);
   function HomeMotionLightingPolicy(this: MotionPolicyNode, config: MotionPolicyConfig) {
     RED.nodes.createNode(this, config);
     const node = this;

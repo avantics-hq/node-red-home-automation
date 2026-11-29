@@ -1,5 +1,6 @@
 "use strict";
 
+import {configureTopicRoot} from "./topic-root";
 import type {
   Node,
   NodeDef,
@@ -70,6 +71,8 @@ function parseSources(value: unknown): unknown {
 }
 
 const registerAvrController: NodeInitializer = (RED) => {
+  // Its topics' root, from settings.js.
+  configureTopicRoot(RED);
   function HomeAvrController(this: AvrControllerNode, config: AvrControllerConfig) {
     RED.nodes.createNode(this, config);
     const node = this;

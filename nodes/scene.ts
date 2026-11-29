@@ -1,5 +1,6 @@
 "use strict";
 
+import {configureTopicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {ID_SCHEMES, discoveryPrefixSetting} from "../lib/ha-discovery";
 import {publishesState} from "../lib/publishing-node";
@@ -39,6 +40,8 @@ interface SceneNodeConfig extends NodeDef {
 }
 
 const registerScene: NodeInitializer = (RED) => {
+  // Its topics' root, from settings.js.
+  configureTopicRoot(RED);
   function HomeScene(this: Node, config: SceneNodeConfig) {
     RED.nodes.createNode(this, config);
     const node = this;

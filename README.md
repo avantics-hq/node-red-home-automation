@@ -1106,6 +1106,23 @@ Without a context store, after a node is redeployed or Node-RED restarts:
   or targets, the old retained topics and Home Assistant entities stay until
   you remove them yourself.
 
+## Topic root
+
+The nodes publish and listen under `home/<area>/…`. To use another root, for a
+second Node-RED on the same broker or an existing topic scheme, set it once in
+Node-RED's `settings.js` and restart Node-RED:
+
+```js
+homeAutomation: {
+    topicRoot: "upstairs/home"
+},
+```
+
+It is one or more topic levels, with no `+`, `#` or empty level; an unusable
+value is logged as an error and `home` is used. Every `home/<area>/…` topic in
+this README then starts with your root. Changing it leaves the old retained
+topics behind, as changing an area does.
+
 ## Room light control
 
 The room lighting controller gives each target one control state:

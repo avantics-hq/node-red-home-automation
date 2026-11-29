@@ -1,5 +1,6 @@
 "use strict";
 
+import {configureTopicRoot} from "./topic-root";
 import {inputNotice} from "./input-notice";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {
@@ -67,6 +68,8 @@ function parseTargets(value: unknown): RoomTarget[] {
 }
 
 const registerRoomController: NodeInitializer = (RED) => {
+  // Its topics' root, from settings.js.
+  configureTopicRoot(RED);
   function HomeRoomLightingController(this: RoomControllerNode, config: RoomControllerConfig) {
     RED.nodes.createNode(this, config);
     const node = this;

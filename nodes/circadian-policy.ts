@@ -1,5 +1,6 @@
 "use strict";
 
+import {configureTopicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {scheduledLighting} from "../lib/circadian";
 import {createCircadianState, styleMessage, transitionCircadian, type CircadianConfig, type CircadianEvent, type CircadianState} from "../lib/circadian-policy";
@@ -51,6 +52,8 @@ interface CircadianPolicyConfig extends NodeDef {
 }
 
 const registerCircadianPolicy: NodeInitializer = (RED) => {
+  // Its topics' root, from settings.js.
+  configureTopicRoot(RED);
   function HomeCircadianLightingPolicy(this: Node, config: CircadianPolicyConfig) {
     RED.nodes.createNode(this, config);
     const node = this;

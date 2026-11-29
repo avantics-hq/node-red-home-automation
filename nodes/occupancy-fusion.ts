@@ -1,5 +1,6 @@
 "use strict";
 
+import {configureTopicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {
   transitionOccupancy,
@@ -42,6 +43,8 @@ type OccupancyStatus = ReturnType<typeof transitionOccupancy>["status"];
 interface OccupancyFusionNode extends Node {}
 
 const registerOccupancyFusion: NodeInitializer = (RED) => {
+  // Its topics' root, from settings.js.
+  configureTopicRoot(RED);
   function HomeOccupancyFusion(this: OccupancyFusionNode, config: OccupancyFusionConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
