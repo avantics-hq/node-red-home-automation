@@ -26,7 +26,7 @@ test("sony bravia: a query reads the TV's power with its pre-shared key", async 
   for (const [status, power] of [["active", "on"], ["standby", "standby"]] as const) {
     const tv = fakeTv(() => json({result: [{status}], id: 50}));
     const answer = await braviaAnswer({device: "tv", operation: "query_power", generation: 4}, config, tv.fetch, at);
-    assert.deepEqual(answer, {display: {kind: "observed", device: "tv", power, source: "bravia", generation: 4, observedAt: "2026-11-28T20:00:00.000Z"}});
+    assert.deepEqual(answer, {display: {kind: "observed", device: "tv", power, source: "device", generation: 4, observedAt: "2026-11-28T20:00:00.000Z"}});
     assert.deepEqual(tv.requests, [{url: "http://tv.test:8080/sony/system", method: "POST", psk: "test-key",
       body: {method: "getPowerStatus", id: 50, params: [], version: "1.0"}}]);
   }

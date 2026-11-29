@@ -45,7 +45,7 @@
   <h3>Outputs</h3>
   <dl class="message-properties">
     <dt>display <span class="property-type">object</span></dt>
-    <dd>For a query: <code>{kind: "observed", device: "tv", power: "on" | "standby", source: "bravia", generation,
+    <dd>For a query: <code>{kind: "observed", device: "tv", power: "on" | "standby", source: "device", generation,
       observedAt}</code>; if the TV can't be reached or refuses, <code>{kind: "transport_failed", device: "tv",
       operation, generation, reason}</code>. A set sends nothing: the controller reads the TV again to confirm.</dd>
     <dt>payload <span class="property-type">string</span></dt>

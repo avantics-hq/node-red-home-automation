@@ -72,7 +72,7 @@ export async function braviaAnswer(command: BraviaCommand, config: BraviaConfig,
   try {
     if (operation === "query_power") {
       const power = await readBraviaPower(config, fetch);
-      return {display: {kind: "observed" as const, device: "tv" as const, power, source: "bravia", generation, observedAt: now().toISOString()}};
+      return {display: {kind: "observed" as const, device: "tv" as const, power, source: "device", generation, observedAt: now().toISOString()}};
     }
     if (operation === "set_power" && (command.power === "on" || command.power === "standby")) {
       await setBraviaPower(config, fetch, command.power);

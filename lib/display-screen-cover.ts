@@ -36,7 +36,7 @@ export function screenFromCover(event: unknown, sent: SentScreenCommand | null):
     const position = event.position;
     const state = event.motion === "opening" || event.motion === "closing" ? event.motion
       : position >= 100 ? "open" : position <= 0 ? "closed" : "stopped";
-    return {display: {kind: "observed", device: "screen", position, state, source: "cover",
+    return {display: {kind: "observed", device: "screen", position, state, source: "device",
       ...(typeof event.observedAt === "string" ? {observedAt: event.observedAt} : {})}};
   }
   if (event.kind === "command_result" && event.ok === false) {
