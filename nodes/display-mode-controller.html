@@ -105,10 +105,12 @@
   <p>The other devices are reached directly over their LAN APIs. The <b>Screen controller host</b> is a Shelly Gen2 cover (its <code>Cover</code> RPC). For
     projector mode it opens the screen to the <b>Screen viewing position</b> (a percentage of its travel) and confirms it
     within the <b>Screen position tolerance</b>; left empty, it uses the screen's own open command and confirms the
-    screen fully open, which also suits a screen that isn't calibrated for positions. Other modes close it with its
-    own close, which runs to the end and restores a position the screen has lost. A viewing position needs a screen
-    that knows where it is: one that doesn't is closed first, and if it still has no position (not calibrated), the
-    request fails with reason <code>screen-not-calibrated</code>; calibrate it, or clear the viewing position. The
+    screen fully open. Other modes close it with its own close, which runs to the end and restores a position the
+    screen has lost. Through a cover node the screen must be calibrated: a screen that isn't fails every request
+    with reason <code>not-calibrated</code>. Only the deprecated <b>Screen controller host</b> drives an
+    uncalibrated screen: a viewing position then needs a screen that knows where it is, and one that doesn't is
+    closed first and, if it still has no position, the request fails with reason <code>screen-not-calibrated</code>;
+    calibrate it, or clear the viewing position. The
     <b>Projector power meter host</b>, if set, is a Shelly Gen2 switch with power metering on the projector's supply
     (switch 1), read against <b>Projector on watts</b> and <b>Projector standby watts</b>. It is <b>deprecated</b>
     and removed in 7.0: leave it empty and wire a <b>shelly power</b> node (or another power meter node) from output 3
@@ -124,10 +126,10 @@
     lamp, so send its power in watts instead. A lamp <code>"transitioning"</code>, or watts between the two, keeps its last
     settled state while it warms or cools. <code>observedAt</code> (an ISO time) and <code>source</code> are optional.</p>
   <p>The node needs a fresh projector reading at every request and while it confirms a change. When it does, it sends
-    <code>msg.payload = "query"</code> on output 3: wire that to whatever makes your meter report, such as a Zigbee2MQTT
-    plug's <code>/get</code> topic. Output 3 can be left unwired only if the meter reports on its own at least once every
-    <b>Query timeout milliseconds</b>, whether or not the power changes; a meter that reports only on a change says
-    nothing while the projector sits steady. A device that hasn't reported within the query timeout is asked again, up to
+    <code>msg.payload = "query"</code> with <code>msg.power = {kind: "read"}</code> on output 3. Output 3 also carries
+    the TV's and the screen's commands. Wire it to the device nodes (sony bravia, the screen's cover node, and a power
+    meter node: zigbee2mqtt power or shelly power), each wired back into this node; not to an MQTT out, which would
+    publish every command. Leave it unwired only when all three deprecated hosts are set. A device that hasn't reported within the query timeout is asked again, up to
     <b>Maximum idempotent attempts</b> in all, and then the request fails with reason <code>no-reading</code>, naming
     the device. This applies to every device, with or without a meter host: keep <b>Transport timeout milliseconds</b>
     below <b>Query timeout milliseconds</b> &times; <b>Maximum idempotent attempts</b>, so a slow device's answer
