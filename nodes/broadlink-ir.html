@@ -67,7 +67,8 @@
   <h3>Outputs</h3>
   <dl class="message-properties">
     <dt>display <span class="property-type">object</span></dt>
-    <dd>After a toggle: <code>{kind: "command_result", generation, ok, reason}</code>; the reason is short, such as
+    <dd>After a toggle: <code>{kind: "command_result", generation, ok, reason}</code>, with <code>msg.payload</code>
+      <code>true</code> or <code>false</code>; the reason is short, such as
       <code>timeout</code>, <code>auth_refused</code> or <code>no_power_code</code>.</dd>
     <dt>broadlink <span class="property-type">object</span></dt>
     <dd>After learning: <code>{kind: "observed", code}</code> (and <code>msg.payload</code> the code), or

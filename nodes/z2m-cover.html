@@ -101,13 +101,13 @@
       for a cover with no position, its state) on <code>…/get</code>, so the answer is fresh. Some devices can't be read
       this way; they still report their position whenever it changes.</li>
     <li>Each state report becomes <code>msg.cover = {kind: "observed", position, motion, observedAt}</code>, with
-      0 closed and 100 open as Zigbee2MQTT reports by default (set <b>invert</b> on the controller, or the device's
+      0 closed and 100 open as Zigbee2MQTT reports by default (set <b>Invert positions</b> on the controller, or the device's
       <code>invert_cover</code> option, if yours runs the other way). Motion comes from <code>motor_state</code> or
       <code>moving</code> where the device reports one; a cover that reports none is confirmed by the controller's
       settle time. <code>observedAt</code> is when the report arrived. Battery and charging status are passed on.</li>
     <li>A cover with no position (open, close and stop only) reports its end state from Zigbee2MQTT's
       <code>OPEN</code> or <code>CLOSE</code> once its motion says it has stopped: before that, the state can show
-      where it is going rather than where it is. Set the cover node's <b>Cover</b> to <i>Open, close and stop only</i>.
+      where it is going rather than where it is. Set the cover controller's <b>Cover</b> to <i>Open, close and stop only</i>.
       Such a cover that reports no motion either can't be confirmed, and the controller says so.</li>
     <li><code>…/availability</code> (<code>{"state": "online"}</code>, or plain <code>online</code>) becomes
       <code>{kind: "availability", online}</code>.</li>

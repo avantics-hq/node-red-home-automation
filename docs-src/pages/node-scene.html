@@ -58,7 +58,7 @@
 <p>With an area and <strong>Publish</strong> set to <em>MQTT state and Home Assistant discovery</em>, Home Assistant gets a switch named after the scene. It shows whether the scene is on, and switching it sends <code>ON</code> or <code>OFF</code> to <code>home/&lt;area&gt;/scene/&lt;name&gt;/set</code>: with a <strong>Broker</strong>, the scene reads it itself; without one, wire an MQTT in node on that topic into the scene. Its availability is <code>home/&lt;area&gt;/scene/&lt;name&gt;/availability</code>; set the MQTT broker node’s Birth, Close and Will messages as for the other publishing nodes (see <a href="guide-home-assistant.html">Home Assistant</a>). <code>&lt;name&gt;</code> in topics is the scene’s name in lower case with other characters as <code>_</code>: <code>exercise_mode</code>.</p>
 </section>
 <section id="status"><h2>Status</h2>
-<ul class="rule-list"><li><strong>on · 3h 59m left</strong> (green dot) while on, or <strong>on</strong> with the timer off.</li><li><strong>off · ended by timer</strong> (grey dot), or by <code>request</code>, <code>home-assistant</code>, <code>deleted</code> or what the end gave.</li><li><strong>off</strong> (grey ring) before it has run.</li></ul>
+<ul class="rule-list"><li><strong>on · 3h 59m left</strong> (green dot) while on, or <strong>on</strong> with the timer off.</li><li><strong>off · ended by timer</strong> (grey dot), or by <code>power</code>, <code>request</code>, <code>home-assistant</code>, <code>deleted</code> or what the end gave.</li><li><strong>off</strong> (grey ring) before it has run.</li></ul>
 </section>
 <p class="caption">Sources: nodes/scene.html, nodes/scene.ts, lib/scene.ts, lib/scene-publishing.ts.</p>
 <section id="by-wire"><h2>By wire</h2>

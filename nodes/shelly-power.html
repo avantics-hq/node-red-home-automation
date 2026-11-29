@@ -45,7 +45,7 @@
     <li>Optional: a display controller's third output (its reading requests) → this node.</li>
   </ol>
   <p>Choose the <b>Broker</b> the device uses, and set its <b>MQTT topic prefix</b> (its device ID unless you set one)
-    and the <b>Switch ID</b> it meters (0, or 1 for the second channel). It subscribes to
+    and the <b>Switch ID</b> it meters (<code>0</code>, or the number of another switch on a device with more than one). It subscribes to
     <code>&lt;prefix&gt;/status/switch:&lt;id&gt;</code>, <code>&lt;prefix&gt;/events/rpc</code> and
     <code>&lt;prefix&gt;/online</code>.</p>
   <h3>Readings</h3>

@@ -196,6 +196,7 @@ msg.display = {kind: "observed", device: "projector", power: "on"};</code></pre>
 <tr><td>Activity status <code>tv: confirming</code> that doesn’t move on</td><td>A required target isn’t reporting. Check that its output 2 is wired back to the activity controller and that its device readings reach it.</td></tr>
 <tr><td>Activity status <code>tv: waiting_for_source</code></td><td>The source hasn’t confirmed the readiness its capabilities ask for. Check the source adapter’s observations.</td></tr>
 <tr><td>Activity status <code>tv: &lt;reason&gt;</code> in red</td><td>The activity failed. See <a href="#fail">how an activity fails</a>.</td></tr>
+<tr><td>Activity status <code>none: recovering</code></td><td>After its startup with nothing saved, it is waiting for the targets’ answers to its recovery probe.</td></tr>
 <tr><td>Activity status <code>none: idle</code></td><td>No request since start, or the activity couldn’t be recovered. Send a request.</td></tr>
 <tr><td>State contract status <code>tv · 1</code></td><td>The last request’s activity and generation. <i>waiting for state</i> means nothing has arrived yet.</td></tr>
 <tr><td>A controller shows <i>invalid configuration</i></td><td>A required setting is missing: the contract’s area, or the sony bravia node’s host and pre-shared key, or the screen’s cover node’s settings. The activity waits for that target.</td></tr>

@@ -245,15 +245,14 @@ Example: [`Home theatre activity.json`](https://github.com/avantics-hq/node-red-
 | `home-theatre-activity-controller` | Owns latest-request-wins activity state and aggregates target evidence. |
 | `home-activity-lighting-controller` | Applies activity styles to room lights and holds them while the activity is active. |
 
-Pure TypeScript policy modules live in `lib/`; thin Node-RED runtime and editor adapters live in `nodes/`.
-
 Importable example flows for the Node-RED editor live in [`examples/`](https://github.com/avantics-hq/node-red-home-automation/tree/main/examples) (**Import → Examples**). Executable, deployment-neutral contract examples live in [`contract-examples/`](https://github.com/avantics-hq/node-red-home-automation/tree/main/contract-examples) and exercise the same reducers as the runtime adapters.
 
 
 ### Covers
 
-One cover controller owns one position cover: a blind, shutter or curtain motor
-that takes and reports a position from 0 (closed) to 100 (open). Send it
+One cover controller owns one cover: a blind, shutter or curtain motor that
+takes and reports a position from 0 (closed) to 100 (open), or one that only
+opens, closes and stops (**Cover**: *Open, close and stop only*). Send it
 `"open"`, `"close"`, `"stop"`, a position, or the name of a preset such as
 `partial`. It confirms a move from what the cover reports, retries a bounded
 number of times, and leaves a cover a person moved where they put it. A move is
@@ -1353,6 +1352,8 @@ Report suspected vulnerabilities privately using the process in
 [`SECURITY.md`](https://github.com/avantics-hq/node-red-home-automation/blob/main/SECURITY.md), not through a public issue.
 
 ## Development
+
+Pure TypeScript policy modules live in `lib/`; thin Node-RED runtime and editor adapters live in `nodes/`.
 
 ```sh
 npm ci

@@ -40,6 +40,7 @@
 <section id="by-wire"><h2>By wire</h2>
 <p>A flow sends it this package’s own messages (above). With a Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way.</p>
 </section>
+<p class="caption">Sources: nodes/z2m-sensor.html, nodes/z2m-sensor.ts, lib/z2m-sensor.ts.</p>
 <nav class="pager" aria-label="Adjacent pages"><a href="node-z2m-cover.html"><small>Previous</small>← Zigbee2MQTT cover</a><a href="node-z2m-power.html"><small>Continue</small>Zigbee2MQTT power →</a></nav>
 <footer class="page-footer"><span>Package 6.5.0 · MIT</span><a href="https://github.com/avantics-hq/node-red-home-automation#readme">Read the README ↗</a></footer>
 </main><aside class="toc" aria-label="On this page"><p>On this page</p><a href="#summary">A sensor’s reports, as the room takes them</a><a href="#inputs">Inputs</a><a href="#outputs">Outputs</a><a href="#settings">Settings</a><a href="#readings">How a report is read</a><a href="#status">Status</a><a href="#by-wire">By wire</a></aside></div>

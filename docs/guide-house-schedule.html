@@ -75,7 +75,7 @@ return msg;</code></pre></div>
 <section id="check"><h2>Check the result</h2>
 <div class="table-wrap" role="region" aria-label="Read the outcome; scroll horizontally on a phone" tabindex="0"><table><caption>Read the outcome</caption><thead><tr><th scope="col">What you see</th><th scope="col">What it means</th></tr></thead><tbody>
 <tr><td>house schedule MQTT status <code>wake 07:00 · bed 23:00</code></td><td>The times the schedule is using now. It updates at every change.</td></tr>
-<tr><td>Policy status <code>day · 80% 4100K</code> or <code>sleep</code></td><td>The policy is styling its rooms by the times in use.</td></tr>
+<tr><td>Policy status <code>day · 80% 4100K</code> or <code>sleep · 1% 2200K</code></td><td>The policy is styling its rooms by the times in use.</td></tr>
 <tr><td>Policy status <code>… schedule missing: own times</code></td><td>The policy names a schedule that is not running, as when it was deleted from the flows file. It keeps its own times until you choose a schedule or none.</td></tr>
 <tr><td>Retained <code>home/&lt;name&gt;/schedule/wake-time/state</code> and <code>bed-time/state</code></td><td>The MQTT node published the times; watch them with an MQTT client.</td></tr>
 </tbody></table></div>

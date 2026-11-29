@@ -76,7 +76,7 @@
 <p>Home Assistant then shows a switch for the scene: on while it is on, off once it ends by any route. Switching it off ends the scene “by home-assistant”.</p>
 </section>
 <section id="restarts"><h2>Restarts and deploys</h2>
-<p>A scene keeps its state in its node context, which lasts across restarts and full deploys only with a context store (see <a href="install.html">Install</a>). With one, a scene that was on is still on, with its timer; if the timer ran out meanwhile, the scene ends as the flows start. Without one, the scene and its rooms both start with nothing saved: the scene is off, and the rooms no longer know it held their lights, so the lights stay as they are until something changes them.</p>
+<p>A scene keeps its state in its node context, which lasts across restarts and full deploys only with a context store (see <a href="install.html#context-store">Install</a>). With one, a scene that was on is still on, with its timer; if the timer ran out meanwhile, the scene ends as the flows start. Without one, the scene and its rooms both start with nothing saved: the scene is off, and the rooms no longer know it held their lights, so the lights stay as they are until something changes them.</p>
 <p>Deleting a scene while it is on lets its lights and motion go, when you deploy with “Modified nodes” or “Modified flows”.</p>
 </section>
 <p class="caption">Sources: nodes/scene.html, lib/scene.ts, lib/scene-publishing.ts, lib/room-holds.ts.</p>
