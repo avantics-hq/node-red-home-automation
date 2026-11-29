@@ -483,8 +483,11 @@ Node-RED's own MQTT broker node. With one, the node talks MQTT itself:
   subscribe to their device's topics and send its commands themselves, and read
   the device each time the broker connects;
 - each time the broker connects, and each time Home Assistant restarts, a node
-  runs its startup and announces everything again, so entities come back by
-  themselves.
+  announces everything again, so entities come back by themselves. Its first
+  connect is its start, and runs its startup; a reconnect never abandons work
+  in flight: the receiver and cover controllers only republish their state
+  and discovery then, and keep a volume change or a move going (corrected
+  after 6.5, when a reconnect failed a volume change with "restart").
 
 The MQTT out, the MQTT in for set or device topics, and the Status node around
 that node can then be deleted. A node keeps working through its old wiring

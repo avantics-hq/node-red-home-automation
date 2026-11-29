@@ -16,7 +16,7 @@
 // node's message and a retained set message aren't acted on, and are said.
 
 import type {Node, NodeAPI} from "node-red";
-import type {TraceMetadata} from "../lib/bounded-trace";
+import {appendTrace, type TraceMetadata} from "../lib/bounded-trace";
 import {objectField, type InputMessage, type Send} from "./adapter";
 import {homeAssistantDiscovery} from "./home-assistant-discovery";
 import {inputNotice} from "./input-notice";
@@ -35,6 +35,13 @@ export interface PublishingSideParts extends PublishingNode {
   // The message a flow sends instead of a set topic, as the warning names
   // it, such as 'msg.scene = {kind: "start"} or {kind: "end"}'.
   wiredForm: string;
+  // What a broker reconnect runs, after the first connect (the node's real
+  // start, which runs its startup message): "startup" again, for a node
+  // whose startup only refreshes (asks its lights, republishes, restyles);
+  // "announce" for one whose startup would abandon work in flight (a move,
+  // a volume change), which only republishes its current state and
+  // discovery, as when Home Assistant restarts.
+  reconnect: "startup" | "announce";
 }
 
 export interface PublishingSide extends PublishingLifecycle {
@@ -45,7 +52,7 @@ export interface PublishingSide extends PublishingLifecycle {
   input(msg: InputMessage, send: Send, handle: (msg: InputMessage, send: Send) => void): void;
   // onInput's startup option: none with a broker, which announces on each
   // connect instead of a Status node's.
-  startupOption(message: Record<string, unknown>): {message: Record<string, unknown>; trace: TraceMetadata} | undefined;
+  startupOption(message: Record<string, unknown>): {message: Record<string, unknown>; trace: TraceMetadata; reconnect?: (send: Send) => void} | undefined;
 }
 
 // The Broker setting: the mqtt-broker node, or null without one (as before
@@ -84,9 +91,14 @@ export function publishingSide(
       ...lifecycle,
       broker: false,
       input: handled,
-      startupOption: (message) => ({message, trace})
+      // Without a broker, a Status node's "connected": the same rule as a
+      // broker's connect, its first the start, a later one a reconnect.
+      startupOption: (message) => ({message, trace,
+        ...(parts.reconnect === "announce" ? {reconnect: (send: Send) => lifecycle.startup(send, parts.starting())} : {})})
     };
   }
+  // The first connect is the node's real start; later ones are reconnects.
+  let started = false;
   const homeAssistant = homeAssistantDiscovery(RED, node, brokerLink(broker, node.id, (error) => node.error(error)), {
     retainedTopics: parts.retainedTopics,
     possible: parts.possible,
@@ -95,7 +107,15 @@ export function publishingSide(
     statusTopic: parts.statusTopic,
     setTopics: parts.setTopics,
     onSet: (message) => handle({topic: message.topic, payload: message.payload, retain: false} as InputMessage, node.send.bind(node)),
-    onConnected: () => handle(structuredClone(parts.startupMessage) as InputMessage, node.send.bind(node))
+    onConnected: () => {
+      if (started && parts.reconnect === "announce") {
+        homeAssistant.publish(parts.starting());
+        appendTrace(node.context(), trace, [{event: "broker", outcome: "reconnected", reason: "announced", details: {}}]);
+        return;
+      }
+      started = true;
+      handle(structuredClone(parts.startupMessage) as InputMessage, node.send.bind(node));
+    }
   }, trace);
   return {
     broker: true,

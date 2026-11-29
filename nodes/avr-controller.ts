@@ -147,6 +147,8 @@ const registerAvrController: NodeInitializer = (RED) => {
       outputs: 3,
       startupMessage: {avr: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
+      // A reconnect: its startup would abandon a request in flight.
+      reconnect: "announce",
       // What a flow sends instead of a set topic.
       wiredForm: 'msg.avr = {kind: "volume", requestId, mode: "absolute", valueDb}',
       setTopics: publishesState(publishing) ? [receiverTopic(publishing.area, "volume/set")] : []

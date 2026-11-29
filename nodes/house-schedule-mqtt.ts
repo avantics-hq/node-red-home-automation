@@ -83,6 +83,8 @@ const registerHouseScheduleMqtt: NodeInitializer = (RED) => {
       outputs: 1,
       startupMessage: {lighting: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
+      // A reconnect: its startup only refreshes.
+      reconnect: "startup",
       // What a flow sends instead of a set topic.
       wiredForm: 'msg.lighting = {kind: "schedule", wakeTime, bedTime}',
       setTopics: [houseCommandTopic(publishing.area, "wake-time"), houseCommandTopic(publishing.area, "bed-time")]
