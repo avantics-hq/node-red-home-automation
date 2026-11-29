@@ -1,0 +1,81 @@
+<script type="text/javascript">
+  RED.nodes.registerType("home-device-broadlink-ir", {
+    category: "home devices",
+    paletteLabel: "broadlink ir",
+    color: "#c7d9f1",
+    defaults: {
+      name: {value: ""},
+      // No default: it names the user's own blaster.
+      host: {value: "", required: true, validate: function (v) {
+        return /^[a-zA-Z0-9.-]+(:[0-9]+)?$/.test(String(v || "").trim());
+      }},
+      // Base64, Broadlink's IR format: one code, or a toggle pair (two,
+      // comma-separated). Empty until learnt.
+      powerCode: {value: "", validate: function (v) {
+        var codes = String(v || "").split(",").map(function (code) { return code.trim(); }).filter(Boolean);
+        return codes.length <= 2 && codes.every(function (code) { return /^[A-Za-z0-9+/]+={0,2}$/.test(code); });
+      }},
+      // Only the RM4 mini for now. Not set means it.
+      model: {value: "rm4-mini"},
+      timeoutMs: {value: 5000, required: true, validate: function (v) {
+        return isFinite(Number(v)) && Number(v) >= 250;
+      }},
+      learnSeconds: {value: 30, required: true, validate: function (v) {
+        return isFinite(Number(v)) && Number(v) >= 5;
+      }}
+    },
+    inputs: 1,
+    outputs: 1,
+    outputLabels: ["results (msg.display command_result) and learnt codes (msg.broadlink)"],
+    icon: "font-awesome/fa-rss",
+    label: function () { return this.name || "broadlink ir"; }
+  });
+</script>
+
+<script type="text/html" data-template-name="home-device-broadlink-ir">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
+  <div class="form-row"><label for="node-input-host">Host</label><input type="text" id="node-input-host" placeholder="the blaster's address"></div>
+  <div class="form-row"><label for="node-input-powerCode">Power code</label><input type="text" id="node-input-powerCode" placeholder="base64; learn it, or copy it from Home Assistant"></div>
+  <div class="form-row"><label for="node-input-model">Model</label><select id="node-input-model">
+    <option value="rm4-mini">RM4 mini</option>
+  </select></div>
+  <div class="form-tips">Only the RM4 mini is supported for now.</div>
+  <div class="form-row"><label for="node-input-timeoutMs">Timeout (ms)</label><input type="number" id="node-input-timeoutMs"></div>
+  <div class="form-row"><label for="node-input-learnSeconds">Learning time (s)</label><input type="number" id="node-input-learnSeconds"></div>
+  <div class="form-tips">In the Broadlink app, the device must not be locked: a locked device refuses local control.</div>
+</script>
+
+<script type="text/html" data-help-name="home-device-broadlink-ir">
+  <p>Sends a projector's IR power code from a Broadlink RM4 mini IR blaster, for a <b>home display mode
+    controller</b>, over the blaster's own local protocol: no Home Assistant, no cloud. Only the RM4 mini is
+    supported for now.</p>
+  <h3>Wiring</h3>
+  <p>The display controller's output 1 (its projector power toggle) into this node. Its output carries the result;
+    leave it unwired, or send it to a Debug node.</p>
+  <h3>Inputs</h3>
+  <dl class="message-properties">
+    <dt>display_command <span class="property-type">object</span></dt>
+    <dd>The display controller's <code>{device: "projector", operation: "power_toggle", generation}</code>, as output 1
+      sends it: the power code is sent.</dd>
+    <dt>display <span class="property-type">object</span></dt>
+    <dd>The same as <code>{kind: "command", device: "projector", operation: "power_toggle", generation}</code>.</dd>
+    <dt>broadlink <span class="property-type">object</span></dt>
+    <dd><code>{learn: true}</code>: the blaster listens for the <b>Learning time</b>; press the remote's button while
+      the status says <i>learning</i>. The captured code comes out, base64, to paste into <b>Power code</b>.</dd>
+  </dl>
+  <h3>Outputs</h3>
+  <dl class="message-properties">
+    <dt>display <span class="property-type">object</span></dt>
+    <dd>After a toggle: <code>{kind: "command_result", generation, ok, reason}</code>; the reason is short, such as
+      <code>timeout</code>, <code>auth_refused</code> or <code>no_power_code</code>.</dd>
+    <dt>broadlink <span class="property-type">object</span></dt>
+    <dd>After learning: <code>{kind: "observed", code}</code> (and <code>msg.payload</code> the code), or
+      <code>{kind: "command_result", operation: "learn", ok: false, reason: "timeout"}</code>.</dd>
+  </dl>
+  <h3>Details</h3>
+  <p>The node finds the blaster at its <b>Host</b> and authorises with it when deployed, and again once if a send
+    fails (as after the blaster restarts); the status shows <i>ready</i>, or why it can't be reached. A
+    <b>Power code</b> can be one code, or a toggle pair (two, comma-separated) sent in turn. Home Assistant's Broadlink
+    integration keeps learnt codes, base64, in <code>.storage/broadlink_remote_&lt;id&gt;_codes</code>: the
+    projector's power is under <code>data</code>, then the device name, then the command name.</p>
+</script>

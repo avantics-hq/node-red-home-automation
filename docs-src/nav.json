@@ -33,7 +33,8 @@
       {"label": "WLED", "href": "node-wled.html"},
       {"label": "Everything Presence One", "href": "node-everything-presence-one.html"},
       {"label": "Apollo R PRO-1", "href": "node-apollo-r-pro-1.html"},
-      {"label": "Sony Bravia", "href": "node-sony-bravia.html"}
+      {"label": "Sony Bravia", "href": "node-sony-bravia.html"},
+      {"label": "Broadlink IR", "href": "node-broadlink-ir.html"}
     ]
   },
   {

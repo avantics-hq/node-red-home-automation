@@ -32,6 +32,9 @@ import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
 import registerEverythingPresenceOne from "../nodes/everything-presence-one";
 import registerScene from "../nodes/scene";
 import registerSonyBravia from "../nodes/sony-bravia";
+import registerBroadlinkIr from "../nodes/broadlink-ir";
+import {broadlinkTransports} from "../lib/broadlink-udp";
+import {fakeBroadlink, irCodeOf} from "./helpers/fake-broadlink";
 import registerShellyPower from "../nodes/shelly-power";
 import {fakeBroker} from "./helpers/fake-broker";
 import type {SharedSchedule} from "../lib/house-schedule";
@@ -941,6 +944,66 @@ test("display node: its own TV host still works but is deprecated: a warning onc
     .filter((msg) => (msg as {display_command?: DisplayCommand}).display_command?.device === "tv");
   assert.deepEqual(tvCommands, [], "its own connection answers the TV's commands");
   assert.equal((savedState(node) as {observed: {tv?: {power: string}}}).observed.tv?.power, "standby");
+});
+
+// A Broadlink node on a blaster in memory, in place of UDP.
+function broadlinkNode(t: {after(fn: () => void): void}, config: Record<string, unknown>, prepare: (device: ReturnType<typeof fakeBroadlink>["device"]) => void = () => undefined) {
+  const fake = fakeBroadlink();
+  prepare(fake.device);
+  const create = broadlinkTransports.create;
+  broadlinkTransports.create = () => fake.transport;
+  const node = new (runtime(registerBroadlinkIr).Constructor)({host: "blaster.invalid", ...config});
+  broadlinkTransports.create = create;
+  t.after(() => close(node));
+  return {node, device: fake.device};
+}
+
+test("broadlink ir node: the display controller's power toggle sends the power code, and the result comes back", async (t) => {
+  const on = irCodeOf([0x01, 0x24, 0x92, 0x12, 0x12]);
+  const off = irCodeOf([0x01, 0x24, 0x92, 0x12, 0x30]);
+  const {node, device} = broadlinkNode(t, {powerCode: `${on.toString("base64")}, ${off.toString("base64")}`});
+  assert.deepEqual(node.errors, []);
+  await wait(10);
+  assert.equal((node.statuses.at(-1) as {text: string}).text, "ready");
+  // As output 1 sends it today.
+  const first = (await receive<Array<Record<string, unknown>>>(node, {payload: "power", display_command: {device: "projector", operation: "power_toggle", generation: 3}}))[0]?.[0];
+  assert.deepEqual(first!.display, {kind: "command_result", generation: 3, ok: true});
+  // The device contract's form; a toggle pair alternates.
+  await receive(node, {display: {kind: "command", device: "projector", operation: "power_toggle", generation: 4}});
+  assert.deepEqual(device.sent, [on, off]);
+  assert.equal((node.statuses.at(-1) as {text: string}).text, "sent");
+  // Other devices' commands and other messages are ignored.
+  assert.deepEqual(await receive(node, {display_command: {device: "tv", operation: "set_power"}}), []);
+  assert.deepEqual(await receive(node, {payload: "anything"}), []);
+});
+
+test("broadlink ir node: no code, or a locked blaster, fails the toggle with the reason", async (t) => {
+  const {node} = broadlinkNode(t, {});
+  const missing = (await receive<Array<Record<string, unknown>>>(node, {display_command: {device: "projector", operation: "power_toggle", generation: 1}}))[0]?.[0];
+  assert.deepEqual(missing!.display, {kind: "command_result", generation: 1, ok: false, reason: "no_power_code"});
+  const locked = broadlinkNode(t, {powerCode: irCodeOf([1, 2]).toString("base64")}, (device) => { device.locked = true; }).node;
+  const refused = (await receive<Array<Record<string, unknown>>>(locked, {display_command: {device: "projector", operation: "power_toggle", generation: 2}}))[0]?.[0];
+  assert.deepEqual(refused!.display, {kind: "command_result", generation: 2, ok: false, reason: "auth_refused"});
+  assert.equal((locked.statuses.at(-1) as {text: string}).text, "refused: unlock it in the Broadlink app");
+});
+
+test("broadlink ir node: learning shows on the status, and the captured code comes out as base64", async (t) => {
+  const code = irCodeOf([0x01, 0x24, 0x92, 0x00, 0x0d, 0x05]);
+  const {node} = broadlinkNode(t, {learnSeconds: 5}, (device) => { device.captured = code; });
+  const learning = receive<Array<Record<string, unknown>>>(node, {broadlink: {learn: true}});
+  assert.equal((node.statuses.at(-1) as {text: string}).text, "learning: press the remote's button");
+  const learnt = (await learning)[0]?.[0];
+  assert.deepEqual(learnt!.broadlink, {kind: "observed", code: code.toString("base64")});
+  assert.equal(learnt!.payload, code.toString("base64"));
+  assert.equal((node.statuses.at(-1) as {text: string}).text, "captured");
+});
+
+test("broadlink ir node: its host is required, with no default; a power code must be Broadlink IR; only the RM4 mini model", () => {
+  for (const [config, reason] of [[{host: ""}, /host is required/], [{host: "b.invalid", powerCode: Buffer.from([0xb2, 0, 0, 0]).toString("base64")}, /IR code/],
+    [{host: "b.invalid", powerCode: "a,b,c"}, /IR code|pair/], [{host: "b.invalid", model: "rm-mini-3"}, /only the RM4 mini is supported for now/]] as const) {
+    const node = new (runtime(registerBroadlinkIr).Constructor)(config);
+    assert.match(String(node.errors[0]), reason);
+  }
 });
 
 test("sony bravia node: an unreachable TV shows on its status and is reported to the controller", async (t) => {

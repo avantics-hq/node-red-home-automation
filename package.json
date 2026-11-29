@@ -20,7 +20,8 @@
     "covers",
     "circadian",
     "sony",
-    "bravia"
+    "bravia",
+    "broadlink"
   ],
   "funding": "https://ko-fi.com/avantics",
   "repository": {
@@ -70,6 +71,7 @@
       "home-everything-presence-one": "dist/nodes/everything-presence-one.js",
       "home-apollo-r-pro-1": "dist/nodes/apollo-r-pro-1.js",
       "home-sony-bravia": "dist/nodes/sony-bravia.js",
+      "home-device-broadlink-ir": "dist/nodes/broadlink-ir.js",
       "home-room-lighting-controller": "dist/nodes/room-controller.js",
       "home-occupancy-fusion": "dist/nodes/occupancy-fusion.js",
       "home-motion-lighting-policy": "dist/nodes/motion-policy.js",
