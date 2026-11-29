@@ -3,6 +3,7 @@
 import {configureTopicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {
+  DEVICE_LIGHT_PAYLOAD,
   createMotionState,
   normaliseMotionConfig,
   transitionMotion,
@@ -23,7 +24,7 @@ import {
 import {ID_SCHEMES, discoveryPrefixSetting} from "../lib/ha-discovery";
 import {optionalBooleanSetting, optionalChoiceSetting} from "../lib/settings";
 import {publishingArea} from "../lib/topic-names";
-import {guarded, invalidConfig, onInput, optionalArea, runReducer, type Send, type InputMessage} from "./adapter";
+import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type Send, type InputMessage} from "./adapter";
 import {publishesState} from "../lib/publishing-node";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
@@ -95,6 +96,8 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
     // deprecated (removed in 7.0): told once per deploy, and on the status
     // from then on. It still works until then.
     let usedGlobalEnabled = false;
+    // A device's own light report on source "light" is deprecated too.
+    let usedDeviceLight = false;
 
     function updateStatus(status: MotionStatus) {
       node.status({
@@ -102,7 +105,8 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
         shape: "dot",
         text: (status.enabled ? "enabled" : status.paused ? "paused" : "disabled") + " · " +
           (status.illuminance === null ? "lux ?" : status.illuminance + " lux") + " · " +
-          status.delaySeconds + "s" + (usedGlobalEnabled ? " · global-enabled is deprecated" : "")
+          status.delaySeconds + "s" + (usedGlobalEnabled ? " · global-enabled is deprecated" : "") +
+          (usedDeviceLight ? " · light payload is deprecated" : "")
       });
     }
 
@@ -190,6 +194,12 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
         lifecycle.publish(send, motionStateOutputs(publishing, result.state));
       }
       updateStatus(result.status);
+      if (!usedDeviceLight && result.traces.some(({reason}) => reason === DEVICE_LIGHT_PAYLOAD)) {
+        usedDeviceLight = true;
+        node.warn("source \"light\" with a device's own state report is deprecated and will be removed in 7.0: wire the " +
+          "light's msg.light reading in instead (from its light node, or the room controller's third output)");
+        updateStatus(result.status);
+      }
       showRefused(result.traces);
       armPauseTimer(result.state);
       return result;
@@ -210,6 +220,12 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
     function handle(msg: InputMessage, send: Send) {
       if (msg.source === "startup") {
         lifecycle.startup(send, motionStartingOutputs(publishing, savedPolicyState()));
+        return;
+      }
+      // A light's neutral reading (a light adapter's or the room's msg.light).
+      const light = objectField<{kind?: unknown; on?: unknown; target?: unknown}>(msg, "light");
+      if (light?.kind === "observed" && typeof light.on === "boolean") {
+        process({source: "light-reading", payload: {target: light.target, on: light.on}}, send);
         return;
       }
       // Home Assistant's set topics become the node's own inputs; anything

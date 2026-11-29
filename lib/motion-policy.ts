@@ -42,7 +42,13 @@ export interface MotionState {
   // when (epoch ms). Motion acts only while nobody is; this is apart from the
   // enables, which are the user's own and are never changed by a pause.
   pausedBy: Array<{owner: string; until: number}>;
+  // Each off target's last neutral reading, true for on: the vacancy timer is
+  // cancelled only once every one of them reads off.
+  offTargetsOn: Record<string, boolean>;
 }
+
+// A light's state as a device's own report, on source "light": deprecated.
+export const DEVICE_LIGHT_PAYLOAD = "device-light-payload";
 
 export interface MotionInput {
   source: string;
@@ -122,7 +128,10 @@ export function createMotionState(
     offTimerGeneration: Number(saved.offTimerGeneration) || 0,
     offTimerDueAt: Number(saved.offTimerDueAt) || null,
     offTimerArmedAt: Number(saved.offTimerArmedAt) || null,
-    vacantSince: Number(saved.vacantSince) || null
+    vacantSince: Number(saved.vacantSince) || null,
+    offTargetsOn: saved.offTargetsOn && typeof saved.offTargetsOn === "object"
+      ? Object.fromEntries(Object.entries(saved.offTargetsOn).filter(([target, on]) => config.offTargets.includes(target) && typeof on === "boolean"))
+      : {}
   };
 }
 
@@ -292,7 +301,29 @@ export function transitionMotion(
         targets: config.offTargets
       });
     }
+  } else if (source === "light-reading") {
+    // A light's neutral reading (msg.light observed, from its adapter or the
+    // room): one of this policy's own lights (its off targets) switched off
+    // cancels the vacancy timer, as someone switched it off. The room's
+    // readings name every light in the room, so another light's is not
+    // this policy's to act on.
+    const reading = payload && typeof payload === "object" ? payload as {target?: unknown; on?: unknown} : {};
+    if (typeof reading.target !== "string" || !config.offTargets.includes(reading.target) || typeof reading.on !== "boolean") {
+      trace("light", "ignored", "not-an-off-target", {target: typeof reading.target === "string" ? reading.target : null});
+    } else {
+      state.offTargetsOn[reading.target] = reading.on;
+      // Only once every off target reads off: one switched off by hand while
+      // another is still on leaves the timer, so motion switches the rest off.
+      if (!reading.on && config.offTargets.every((target) => state.offTargetsOn[target] === false)) {
+        cancelOffTimer("light-observed-off");
+      } else if (!reading.on) {
+        trace("light", "kept", "other-off-targets-on", {target: reading.target});
+      }
+    }
   } else if (source === "light") {
+    // A device's own state report (Zigbee2MQTT's {state: "OFF"}):
+    // deprecated, removed in 7.0; the node warns. Wire msg.light in instead.
+    trace("light", "accepted", DEVICE_LIGHT_PAYLOAD);
     let parsed: Record<string, unknown> = {};
     if (typeof payload === "string") {
       try {

@@ -137,6 +137,12 @@
   <dl class="message-properties">
     <dt>occupancy</dt><dd><code>msg.payload.occupied</code>, from the occupancy fusion node.</dd>
     <dt>illuminance</dt><dd>the light level in lux.</dd>
+    <dt>light</dt><dd>A light's reading, <code>msg.light = {kind: "observed", on}</code>, from its light node or the
+      room controller's third output, read for each of its off targets (the reading's <code>target</code>): once every
+      one reads off, a pending vacancy timer is cancelled; while any is on or unread, it stays. Another light's reading
+      is ignored. A device's own report on
+      <code>msg.source = "light"</code> (a state of OFF) still does, but is deprecated and removed in 7.0, with a warning
+      once per deploy.</dd>
     <dt>area-enabled</dt><dd><code>true</code> or <code>false</code> for this node; <code>global-enabled</code> for every
       motion node (deprecated, removed in 7.0: send <code>area-enabled</code> to each policy instead; it still works
       until then, with a warning once per deploy and a note on the status. A <code>false</code> it left stays in global
