@@ -205,10 +205,12 @@ on output 2. Example: [`Home theatre equipment.json`](https://github.com/avantic
 The display controller reads the projector's power from any meter or adapter:
 send `msg.display = {kind: "observed", device: "projector", power: "on"}`
 (`"on"`, `"standby"` or `"transitioning"`), or `watts` from a meter. Its
-built-in Shelly meter is optional. Without one, it asks for a reading on output
-3 whenever it needs one; wire that to your meter, unless the meter reports on
-its own at least once per query timeout. A device that doesn't report fails
-the request with reason `no-reading`. The node's help has the details.
+built-in Shelly meter is optional (and deprecated). Output 3 carries the TV's
+and the screen's commands and the projector's reading requests: wire it to the
+device nodes (sony bravia, the screen's cover node, and a power meter node:
+zigbee2mqtt power or shelly power), each wired back into the controller, and
+leave it unwired only when all three deprecated hosts are set. A device that
+doesn't report fails the request with reason `no-reading`. The node's help has the details.
 
 For projector mode it opens the screen to its **Screen viewing position**, or,
 left empty (the default for a new node), by the screen's own open command,
@@ -229,7 +231,10 @@ node per target. Every controller reports its progress on output 2 as
 observedAt}`, alongside its own events: wire each controller's output 2 straight
 back to the activity controller. The activity controller refreshes settled
 targets, and each controller answers a refresh from fresh readings. Activity
-lighting feeds the room lighting controller.
+lighting feeds the room lighting controller. Send the activity controller
+`msg.theatre = {kind: "startup"}` once after each deploy (an inject with *Inject
+once after*, as the example does): it re-confirms a saved activity or, with
+nothing saved, recovers it from the devices.
 Example: [`Home theatre activity.json`](https://github.com/avantics-hq/node-red-home-automation/blob/main/examples/Home%20theatre%20activity.json).
 
 | Node | Purpose |
@@ -708,7 +713,7 @@ Also new in 6.0.0, with nothing to change:
   room controller and the theatre state contract, announces its Home Assistant
   entities once the flows start, as well as at its startup message. On a
   first start, a full deploy or a restart that announcement is lost, as
-  Node-RED's MQTT broker node connects only afterwards, so from 6.0.1 wire a
+  Node-RED's MQTT broker node connects only afterwards, so from 6.1.0 wire a
   **Status node** watching your MQTT out node into each publishing node: it
   announces again each time MQTT out connects (see "Send each publishing node
   its startup message" below).
@@ -925,7 +930,7 @@ Version 3.0 changed some behaviour, and later versions added to it. Check these 
   publishing node (room, circadian policy, house schedule MQTT, motion, occupancy, cover controller, AVR controller,
   theatre state contract, Shelly switch, scene). Each time MQTT out shows "connected", including after the broker
   reconnects, the Status node passes it on, and the node takes it as its startup message. Other status messages are
-  ignored, so a Status node watching every node on the flow works too. Since 6.0.1; before
+  ignored, so a Status node watching every node on the flow works too. Since 6.1.0; before
   that, the examples sent the startup message from an inject node 3 seconds after a deploy, which is lost if the
   broker takes longer. A node still takes its own startup message (each node's section gives it). From 6.2, choose a
   **Broker** on the node instead: it runs its startup on every connect itself, with no Status node.
@@ -1022,18 +1027,19 @@ by default, so a change made just before Node-RED stops can still be lost.
 
 Without a context store, after a node is redeployed or Node-RED restarts:
 
-- **A room forgets which lights are held or manual:** every light an activity
-  held, or a person set by hand, is back under the room's control, so the next
-  style restyles an activity's lights and lights a person set.
+- **A room forgets which lights are held or manual:** it leaves every light as
+  it is until an intent or release names it, someone switches it on with a bare
+  ON, or circadian lighting is switched on. From then on it styles it as its
+  own, including a light an activity held or a person set.
 - **Changes made at runtime go back to the node's settings:** for example motion
   lighting's enable, vacancy delay and lux cutoff, a circadian policy's
   circadian lighting, sleep, and wake and bed times, and the house schedule's
   times, set from Home Assistant or a message.
 - **The theatre starts its counts again:** its counters and operational SLO
   samples restart, and the activity controller no longer knows the current
-  activity. It works it out again from what the devices show, when they show
-  exactly one activity; otherwise it is unknown, and the devices are left
-  alone, until the next request.
+  activity. It works it out again from what the devices show, once the flow
+  sends it the startup, when they show exactly one activity; otherwise it is
+  unknown, and the devices are left alone, until the next request.
 - **Work in progress is not recovered:** a motion off-timer that was running,
   or a theatre device change still being confirmed. The node starts afresh
   and goes by what it next observes.

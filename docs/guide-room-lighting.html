@@ -21,7 +21,7 @@
 <ul>
 <li><strong>Lights you reach over MQTT.</strong> A Zigbee2MQTT light or group, reached through a <a href="node-z2m-light.html">zigbee2mqtt light</a> node per light, which speaks Zigbee2MQTT’s messages on <code>zigbee2mqtt/&lt;device&gt;</code> and <code>zigbee2mqtt/&lt;device&gt;/set</code>, where <code>&lt;device&gt;</code> is the light’s name in Zigbee2MQTT. The controller itself speaks only neutral commands and readings, so another kind of light can be wired on the <a href="node-room-controller.html#light-contract">neutral light contract</a>.</li>
 <li><strong>An MQTT broker node in Node-RED</strong> that reaches the same broker as your lights.</li>
-<li><strong>Node-RED 5.0.0 or newer and Node.js 24 or newer.</strong></li>
+<li><strong>Node-RED 5.0.0 or newer and Node.js 22.9 or newer.</strong></li>
 <li><strong>A file context store (recommended).</strong> Without one, a restart or a redeploy makes the room forget which lights a person set, and a motion node counts the room as vacant from then.</li>
 </ul>
 <p>To add the file context store, set this in <code>settings.js</code> in your Node-RED user directory, then restart Node-RED:</p>
@@ -137,7 +137,7 @@ return msg;</code></pre></div>
 <tr><td><code>… 1 manual</code> (yellow dot)</td><td>A person set a light; styles leave it alone.</td></tr>
 <tr><td><code>… 1 overridden</code></td><td>An owner such as an activity holds a light.</td></tr>
 </tbody></table></div>
-<p>Wire a Debug node to a light’s node’s first output, as the example does. Each message has the light’s <code>/set</code> topic and a payload such as <code>{state: "ON", brightness, color_temp, transition}</code>. The controller’s second output shows the same commands as <code>msg.light</code>, naming the target and the source that asked for it.</p>
+<p>Wire a Debug node to the controller’s second output to see each command as <code>msg.light</code>, naming the target and the source that asked for it. With a Broker, the light’s node publishes to <code>&lt;base&gt;/&lt;name&gt;/set</code> itself, with a payload such as <code>{state: "ON", brightness, color_temp, transition}</code>: watch that topic with an MQTT client. Without one, the light’s node’s first output carries those <code>/set</code> messages.</p>
 <aside class="callout neutral"><strong>After a restart without a context store,</strong><p>the room leaves every light as it is: a style restyles a light only once an intent or release names it, someone switches it on with a bare ON, or circadian lighting is switched on. To bring a light that is on back into step, switch circadian lighting on, or let motion or a wall switch name it.</p></aside>
 <p class="caption">Sources: README Room lighting, Room light control and Recommended setup; room lighting controller editor settings and help; examples/Room lighting.json; observation tagging and status text from the room lighting controller source.</p>
 </section>

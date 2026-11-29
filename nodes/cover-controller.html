@@ -197,9 +197,11 @@
     <li>Whether the cover is moving, <code>msg.payload</code> <code>true</code> or <code>false</code> with
       <code>topic</code> <code>moving</code>, sent when it changes: from the cover's own motion reports, or, for a
       device without them, while a move is unconfirmed. Wire it to other policies that should react. To pause
-      motion lighting while a blind moves, send it to the motion policy's <code>pause</code> input (with
-      <code>msg.owner</code>), as the example does, not its enable (<code>area-enabled</code>): that is the
-      user's own switch, and a cover move must not change it.</li>
+      motion lighting while a blind moves, send it to the motion policy through a change or function node that sets
+      <code>msg.source = "pause"</code> and an <code>msg.owner</code> naming the cover, keeping the
+      <code>true</code> or <code>false</code> payload, as the example does; not its enable
+      (<code>area-enabled</code>): that is the user's own switch, and a cover move must not change it. A pause
+      lasts at most the motion policy's <b>Maximum pause</b> unless it is sent again.</li>
     <li>MQTT publications, while it publishes without a <b>Broker</b>: wire it to an MQTT out node.</li>
   </ol>
   <h3>Publishing</h3>

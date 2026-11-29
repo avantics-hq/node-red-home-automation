@@ -9,8 +9,9 @@ export const name = "theatre-activity";
 export function run() {
   const activityProfiles = normaliseActivityProfiles({
     movie_night: {
-      display: {mode: "projection"},
-      avr: {power: "on", input: "media"},
+      display: {mode: "projector"},
+      // The AVR's source is a key in its Sources setting.
+      avr: {power: "on", source: "streamer"},
       source: {action: "activate", sourceId: "streamer", readiness: "required"},
       lighting: {profile: "dim"},
       backlighting: {power: "off"}

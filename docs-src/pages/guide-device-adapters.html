@@ -36,7 +36,7 @@
 <ol class="step-list">
 <li><strong>Prepare the device.</strong><p>Calibrate the cover on the device. Turn MQTT on with <strong>Enable MQTT Control</strong> (the default); without it the device ignores the commands. Keep <strong>RPC status notifications</strong> on (also the default) so each change is reported.</p></li>
 <li><strong>Choose its Broker.</strong><p>It subscribes to <code>&lt;prefix&gt;/#</code> and reads <code>&lt;prefix&gt;/status/cover:&lt;id&gt;</code>, change notifications on <code>&lt;prefix&gt;/events/rpc</code>, and availability on <code>&lt;prefix&gt;/online</code>.</p></li>
-<li><strong>Keep the controller as a position cover.</strong><p>Leave <strong>Cover</strong> as “Takes a position (0 to 100)”. The adapter translates <code>set_position</code>, <code>stop</code> and <code>observe</code>; it does not translate the <code>open</code> and <code>close</code> commands of an <i>Open, close and stop only</i> cover.</p></li>
+<li><strong>Choose the controller’s cover type.</strong><p>A calibrated Shelly cover works with <i>Takes a position (0 to 100)</i> or <i>Open, close and stop only</i>; with the second, <code>open</code> and <code>close</code> are sent as the device’s own commands and confirmed from the end state it reports. A cover known to be uncalibrated refuses them with <code>not-calibrated</code>.</p></li>
 </ol>
 <aside class="callout neutral"><strong>No position, no guess.</strong><p>A cover that is not calibrated, or does not know its position, has no position to report. The controller’s command in hand fails with reason <code>not-calibrated</code> or <code>position-unknown</code>, and no position is sent to an uncalibrated cover.</p></aside>
 </section>
@@ -70,7 +70,7 @@
 <section id="cover-type"><h2>Choose the controller’s cover type</h2>
 <p>The controller’s <strong>Cover</strong> setting must match what the device reports.</p>
 <div class="table-wrap" role="region" aria-label="Which cover type fits; scroll horizontally on a phone" tabindex="0"><table><caption>Which cover type fits</caption><thead><tr><th scope="col">The device</th><th scope="col">Set Cover to</th><th scope="col">How a move is confirmed</th></tr></thead><tbody>
-<tr><td>Reports a position (any shelly cover; a zigbee2mqtt cover that reports <code>position</code>)</td><td>Takes a position (0 to 100)</td><td>A <code>stopped</code> report at the target, or the same position for the settle time.</td></tr>
+<tr><td>Reports a position (a calibrated shelly cover; a zigbee2mqtt cover that reports <code>position</code>)</td><td>Takes a position (0 to 100); a calibrated shelly cover also works with Open, close and stop only</td><td>A <code>stopped</code> report at the target, or the same position for the settle time.</td></tr>
 <tr><td>Reports no position (a zigbee2mqtt cover with only <code>OPEN</code> / <code>CLOSE</code>)</td><td>Open, close and stop only</td><td>A reported end state, or a move that ran for its <strong>Full travel time</strong>. With no motion reports either, it cannot be confirmed, and the controller says so.</td></tr>
 </tbody></table></div>
 <p>If a position cover receives a reading with no position, the controller’s error says: “observed cover reading has no position: for a cover that reports none, set the cover node’s Cover to "Open, close and stop only"”.</p>
@@ -79,8 +79,8 @@
 <p>You send requests such as <code>"open"</code>, <code>60</code> or <code>"stop"</code> to the controller, as in the <a href="guide-covers.html">covers guide</a>. The controller turns them into neutral commands, and the adapter sends these:</p>
 <div class="table-wrap" role="region" aria-label="Neutral command to device message; scroll horizontally on a phone" tabindex="0"><table><caption>Neutral command to device message</caption><thead><tr><th scope="col">Controller command</th><th scope="col">shelly cover, on <code>&lt;prefix&gt;/command/cover:&lt;id&gt;</code></th><th scope="col">zigbee2mqtt cover</th></tr></thead><tbody>
 <tr><td><code>set_position</code></td><td><code>pos,&lt;0-100&gt;</code></td><td><code>{"position": &lt;0-100&gt;}</code> on <code>…/set</code></td></tr>
-<tr><td><code>open</code></td><td>Not translated</td><td><code>{"state": "OPEN"}</code> on <code>…/set</code></td></tr>
-<tr><td><code>close</code></td><td>Not translated</td><td><code>{"state": "CLOSE"}</code> on <code>…/set</code></td></tr>
+<tr><td><code>open</code></td><td><code>open</code></td><td><code>{"state": "OPEN"}</code> on <code>…/set</code></td></tr>
+<tr><td><code>close</code></td><td><code>close</code></td><td><code>{"state": "CLOSE"}</code> on <code>…/set</code></td></tr>
 <tr><td><code>stop</code></td><td><code>stop</code></td><td><code>{"state": "STOP"}</code> on <code>…/set</code></td></tr>
 <tr><td><code>observe</code></td><td><code>status_update</code>: the device reports a fresh status</td><td><code>{"position": ""}</code> on <code>…/get</code>, or <code>{"state": ""}</code> for a cover with no position</td></tr>
 </tbody></table></div>
@@ -130,7 +130,7 @@ return msg;</code></pre></div>
 </section>
 <section id="choose"><h2>Choose an adapter</h2>
 <div class="cards">
-<div class="card"><h3>shelly cover</h3><p>A Gen2-or-later relay device in cover mode, calibrated on the device. Position covers only. It subscribes to <code>&lt;prefix&gt;/#</code>.</p></div>
+<div class="card"><h3>shelly cover</h3><p>A Gen2-or-later relay device in cover mode, calibrated on the device. Position covers, or open, close and stop only (calibrated). It subscribes to <code>&lt;prefix&gt;/#</code>.</p></div>
 <div class="card"><h3>zigbee2mqtt cover</h3><p>A Zigbee cover paired with Zigbee2MQTT. Position covers, or open, close and stop only. It subscribes to the device topic and its availability.</p></div>
 <div class="card"><h3>zigbee2mqtt light</h3><p>A Zigbee light or group paired with Zigbee2MQTT, for a room lighting controller. It subscribes to the light’s state, <code>/set</code> and availability.</p></div>
 <div class="card"><h3>shelly switch</h3><p>A Gen2-or-later relay behind a wall switch: in detached mode, the switch’s presses for the switch policy; otherwise, the relay as the light. It subscribes to <code>&lt;prefix&gt;/#</code>.</p></div>
