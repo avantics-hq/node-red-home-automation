@@ -3,7 +3,7 @@
     "id": "example-scene-comment",
     "type": "comment",
     "name": "Scene example",
-    "info": "Needs: No devices: Debug nodes stand in for your room lighting controller and motion lighting policy.\n\nOne scene, \"Exercise mode\": while it is on, it holds the room's main light off and its tv socket on, and pauses motion lighting. It ends by request, by its safety timer (4 hours), or when a device's power, from a power meter on its plug, has been used and then stays below 20 W for a minute (its End below).\n\nWire output 1 to your room lighting controller, whose Targets JSON names main and tv (mark the socket \"onOffOnly\": true), and set each light's area in the scene's Lights to the room's Area (a room acts only on a scene's lights for its own Area). Wire output 2 to your motion lighting policy. To start and stop it from Home Assistant, give it an area and set Publish to MQTT state and Home Assistant discovery: it reads home/<area>/scene/exercise_mode/set from the broker. Replace the \"a device's power\" inject with a power meter node on the device's plug (such as a zigbee2mqtt power node), wired to the scene; set End below for your device, or clear it for no power end.\n\nWhen it ends, the room gives each light back what it was before the scene, and motion lighting resumes.\n\nBefore deploying, open the \"your MQTT broker\" config node (any node's Broker setting) and set your broker's host: every node here that talks MQTT subscribes and publishes through it, with no MQTT in, MQTT out or status nodes.",
+    "info": "Needs: No devices: Debug nodes stand in for your room lighting controller and motion lighting policy.\n\nOne scene, \"Exercise mode\": while it is on, it holds the room's main light off and its tv socket on, and pauses motion lighting. It ends by request, by its safety timer (4 hours), or when a device's power, from a power meter on its plug, has been used and then stays below 20 W for a minute (its End below).\n\nWire output 1 to your room lighting controller, whose Targets JSON names main and tv (mark the socket \"onOffOnly\": true), and set each light's area in the scene's Lights to the room's Area (a room acts only on a scene's lights for its own Area). Wire output 2 to your motion lighting policy. To start and stop it from Home Assistant, give it an area and set Publish to MQTT state and Home Assistant discovery: it reads home/<area>/scene/exercise_mode/set from the broker. Replace the \"a device's power\" inject with a power meter node on the device's plug (such as a zigbee2mqtt power node), wired to the scene; set End below for your device, or clear it for no power end.\n\nWhen it ends, the room gives each light back what it was before the scene, and motion lighting resumes.\n\nBefore deploying, open the \"your MQTT broker\" config node (any node's Broker setting) and set your broker's host: every node here that talks MQTT subscribes and publishes through it, with no MQTT in, MQTT out or status nodes.\n\nWhat ends it is your flow's choice: a wall switch press (the switch lighting policy's output, through a Change node that sets msg.scene = {kind: \"end\", by: \"wall switch\"}) or the room going vacant (occupancy fusion's output 1, through a Switch node passing only a vacancy, then a Change node, by: \"vacant\"). The injects stand in for those two nodes; wire yours the same way.",
     "x": 150,
     "y": 40,
     "wires": []
@@ -74,6 +74,133 @@
     "topic": "",
     "x": 140,
     "y": 240,
+    "wires": [
+      [
+        "example-scene-scene"
+      ]
+    ]
+  },
+  {
+    "id": "example-scene-wall-press",
+    "type": "inject",
+    "name": "a wall switch press (switch policy output)",
+    "props": [
+      {
+        "p": "lighting",
+        "v": "{\"kind\":\"intent\",\"targets\":[\"main\"],\"state\":\"TOGGLE\",\"source\":\"wall\"}",
+        "vt": "json"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 180,
+    "y": 300,
+    "wires": [
+      [
+        "example-scene-end-by-switch"
+      ]
+    ]
+  },
+  {
+    "id": "example-scene-end-by-switch",
+    "type": "change",
+    "name": "end: wall switch",
+    "rules": [
+      {
+        "t": "set",
+        "p": "scene",
+        "pt": "msg",
+        "to": "{\"kind\":\"end\",\"by\":\"wall switch\"}",
+        "tot": "json"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 470,
+    "y": 300,
+    "wires": [
+      [
+        "example-scene-scene"
+      ]
+    ]
+  },
+  {
+    "id": "example-scene-vacant",
+    "type": "inject",
+    "name": "room vacant (occupancy fusion output 1)",
+    "props": [
+      {
+        "p": "source",
+        "v": "occupancy",
+        "vt": "str"
+      },
+      {
+        "p": "payload",
+        "v": "{\"kind\":\"occupancy\",\"occupied\":false}",
+        "vt": "json"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 180,
+    "y": 360,
+    "wires": [
+      [
+        "example-scene-only-vacant"
+      ]
+    ]
+  },
+  {
+    "id": "example-scene-only-vacant",
+    "type": "switch",
+    "name": "vacant only",
+    "property": "payload.occupied",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "false"
+      }
+    ],
+    "checkall": "true",
+    "repair": false,
+    "outputs": 1,
+    "x": 420,
+    "y": 360,
+    "wires": [
+      [
+        "example-scene-end-by-vacant"
+      ]
+    ]
+  },
+  {
+    "id": "example-scene-end-by-vacant",
+    "type": "change",
+    "name": "end: vacant",
+    "rules": [
+      {
+        "t": "set",
+        "p": "scene",
+        "pt": "msg",
+        "to": "{\"kind\":\"end\",\"by\":\"vacant\"}",
+        "tot": "json"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 590,
+    "y": 360,
     "wires": [
       [
         "example-scene-scene"

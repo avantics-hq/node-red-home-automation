@@ -38,6 +38,11 @@
 <p><strong>On any other condition</strong>, such as the bath lights being switched off or a door opening, the condition lives in your flow: when it is met, send the scene an end, with what ended it.</p>
 <div class="code-block"><div class="code-label"><span>Change node · when your condition is met</span></div><pre><code>msg.scene = {kind: "end", by: "door opened"};</code></pre></div>
 <p>The scene shows <strong>off · ended by door opened</strong>. An end while it is off does nothing, so a condition that stays true can keep sending it.</p>
+<p><strong>From a wall switch.</strong> To have a press of the room’s wall switch end the scene, wire the <a href="node-switch-policy.html">switch lighting policy</a>’s output to the scene too, through a Change node that sets the end. The press still reaches the room controller as before.</p>
+<div class="code-block"><div class="code-label"><span>Switch lighting policy output → Change node → scene</span></div><pre><code>msg.scene = {kind: "end", by: "wall switch"};</code></pre></div>
+<p><strong>When the room goes vacant.</strong> Wire <a href="node-occupancy-fusion.html">occupancy fusion</a>’s output 1 to the scene through a Switch node that passes only a vacancy (<code>msg.payload.occupied</code> is false), then a Change node that sets the end.</p>
+<div class="code-block"><div class="code-label"><span>Occupancy fusion output 1 → Switch node (payload.occupied is false) → Change node → scene</span></div><pre><code>msg.scene = {kind: "end", by: "vacant"};</code></pre></div>
+<p>Why the flow, not the scene: whether a press or a vacancy ends a scene depends on the room. A press that should end a bath scene might, in another room, just be someone dimming a light, and a vacancy ends a cleaning scene but not a film. The scene only knows how to hold its lights and hand them back; your wiring says what ends it. The example flow shows both, with injects standing in for the switch policy and occupancy fusion.</p>
 </section>
 <section id="hand-back"><h2>What happens when it ends</h2>
 <p>Each room gives each light back what it was when the scene took it:</p>
