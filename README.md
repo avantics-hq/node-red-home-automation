@@ -1401,7 +1401,9 @@ npm test
 npm run examples
 ```
 
-The strict TypeScript build, compiled test suite, executable contract examples, dependency audit, public-content scan, and secret scan run in CI. See [CONTRIBUTING.md](https://github.com/avantics-hq/node-red-home-automation/blob/main/CONTRIBUTING.md) for local checks and the optional pre-commit setup.
+The strict TypeScript build, compiled test suite, executable contract examples, dependency audit, public-content scan, and secret scan run in CI, with a Node-RED smoke against Node-RED 5.0.0, the oldest the package supports, and the newest 5.x published.
+
+A node's **Broker** setting uses Node-RED's own MQTT broker config node through calls its MQTT in and out nodes use, which aren't a documented API (`nodes/mqtt-broker-link.ts`). That is why both ends of the supported range are checked: if a Node-RED release changes them, the supported range is pinned below it and the link is patched. Only the core MQTT broker config node is supported, not third-party broker config nodes. See [CONTRIBUTING.md](https://github.com/avantics-hq/node-red-home-automation/blob/main/CONTRIBUTING.md) for local checks and the optional pre-commit setup.
 
 ## Contributing
 
