@@ -69,8 +69,13 @@
   <h3>Inputs</h3>
   <dl class="message-properties">
     <dt>payload</dt><dd>a cover request (<code>"open"</code>, <code>"close"</code>, <code>"stop"</code>, a position or a
-      preset name), with <code>stopIfMoving</code> or <code>respectManual</code> if wanted. Each member gets the same
-      request.</dd>
+      preset name). Each member gets the same request.</dd>
+    <dt class="optional">stopIfMoving <span class="property-type">boolean</span></dt><dd>passed on to each member, as
+      for a cover controller.</dd>
+    <dt class="optional">respectManual <span class="property-type">boolean</span></dt><dd>passed on to each member,
+      as for a cover controller.</dd>
+    <dt class="optional">source <span class="property-type">string</span></dt><dd>who asked: passed on to each
+      member, which reports it in its results' <code>details.source</code>.</dd>
     <dt>theatre</dt><dd>a member's result: wire each member cover node's second output back into the group. Other
       state from a cover node, and its <code>moving</code> signal, are ignored.</dd>
   </dl>

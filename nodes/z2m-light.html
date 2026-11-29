@@ -113,9 +113,12 @@
     after it started shows <i>group · no state yet: set retain: true for it in Zigbee2MQTT</i> on its status.</p>
   <h3>Settings</h3>
   <dl class="message-properties">
+    <dt>Broker</dt><dd>Node-RED's MQTT broker node: with one, it subscribes to its device's topics and publishes on
+      them itself. Without one (as before 6.2), an MQTT in node feeds it and its first output goes to MQTT out.</dd>
     <dt>Target</dt><dd>The light's id in the room controller's Targets JSON.</dd>
     <dt>Base topic</dt><dd>Zigbee2MQTT's base topic, <code>zigbee2mqtt</code> unless you changed it.</dd>
     <dt>Friendly name</dt><dd>The light's or group's name in Zigbee2MQTT.</dd>
+    <dt>Zigbee2MQTT group</dt><dd>On when the friendly name is a Zigbee2MQTT group rather than one light.</dd>
   </dl>
   <p>For a light that isn't Zigbee2MQTT's, see the neutral light contract in the README: any flow that answers the
     room's <code>msg.light</code> commands with <code>msg.light</code> readings works in this node's place.</p>

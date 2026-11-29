@@ -114,7 +114,8 @@
     <b>Projector power meter host</b>, if set, is a Shelly Gen2 switch with power metering on the projector's supply
     (switch 1), read against <b>Projector on watts</b> and <b>Projector standby watts</b>. It is <b>deprecated</b>
     and removed in 7.0: leave it empty and wire a <b>shelly power</b> node (or another power meter node) from output 3
-    back into this node. A node still naming
+    back into this node; for the same meter, set its <b>Switch ID</b> to <code>1</code> and turn on MQTT on the
+    Shelly. A node still naming
     that host <code>projectorMeterHost</code>, as before 5.0, is an invalid configuration, in the editor and when
     deployed: that name was removed in 6.0, so set <b>Projector power meter host</b>.</p>
   <p>Output 1 carries the projector power toggle (<code>msg.payload = "power"</code> with <code>msg.display_command</code>) for your infrared transport, such as a <b>broadlink ir</b> node, commanded directly rather than through Home Assistant. Enable “Projector power is fallback” to include its use in activity metrics. Output 2 emits observed state plus ready, manual-override, failed, rejected and superseded results, and <code>msg.theatre</code> target state for the theatre activity controller: wire it straight back to that controller. Output 3 carries the device commands: the TV's, when there is no TV host; the screen's, when there is no screen host; and the projector's power queries when there is no meter host (below). Each device node acts only on its own commands.</p>

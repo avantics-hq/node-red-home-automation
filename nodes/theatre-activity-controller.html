@@ -34,5 +34,11 @@
     the devices.</p>
   <p>Startup without persisted intent probes physical state: the display, AVR, source and backlighting controllers answer
     with <code>msg.theatre = {kind: "target_observation", target, observedAt, values}</code>, what their devices show, on the
-    wires that carry their target states. One fresh profile match is adopted without commands. With no evidence, or more than one match, the activity is unknown and nothing is commanded until the next request, so a redeploy or restart never switches a running activity off. Manual overrides are held without corrective commands and adopted only when the physical state uniquely matches a profile.</p>
+    wires that carry their target states. It matches the profiles on the targets that answered, the display and AVR
+    among them: one fresh match is adopted without commands, and a target that didn't answer is marked
+    <code>unobserved</code> (the activity degraded) until it reports. With no display or AVR answer, no match, or more
+    than one, the activity is unknown and nothing is commanded until the next request, so a redeploy or restart never
+    switches a running activity off. Manual overrides are held without corrective commands; one is adopted as an
+    activity only on an external <code>msg.theatre = {kind: "recover", reason: "manual_override"}</code> whose
+    physical state uniquely matches a profile.</p>
 </script>

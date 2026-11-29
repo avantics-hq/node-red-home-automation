@@ -130,6 +130,11 @@ The pages in `docs/` are built, not edited by hand. Change the page content in
 `docs-src/pages/` or the menu in `docs-src/nav.json`, then run `npm run docs`
 and commit both. `npm test` fails when `docs/` doesn't match its build.
 
+The architecture diagram's source is `docs/images/architecture.mmd`. After
+changing it, run `npm run diagrams` to redraw `architecture.svg` (it runs
+mermaid-cli, which needs a machine where its Chromium starts), and update the
+diagram's alt text in the README.
+
 ## Public reports and dependency updates
 
 Use the structured bug-report form for reproducible package defects. Security
@@ -192,7 +197,9 @@ placeholder in `.github/ISSUE_TEMPLATE/bug.yml`, and adds the release's notes to
 the README. A major release also adds its section to
 `docs-src/pages/releases.html`: what changed and why, what to do when
 upgrading, and what is deprecated for the next major (a test checks each major
-from 5 has one). Then run `npm run docs`, which writes the new version into every
+from 5 has one). A release that deprecates something, minor or major, adds it to
+the current major's "Deprecated, removed in the next major version" list there.
+Then run `npm run docs`, which writes the new version into every
 documentation page.
 
 ## Repository boundaries

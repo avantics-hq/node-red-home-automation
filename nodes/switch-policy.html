@@ -26,5 +26,38 @@
 </script>
 
 <script type="text/html" data-help-name="home-switch-lighting-policy">
-  <p>Turns raw switch edges or pre-classified single/double actions into <code>msg.lighting</code> intents without occupancy or motion state. Raw wall state preserves a persisted baseline, treats retained observations as inert re-baselines and exposes fresh, stale, unavailable or awaiting-baseline status. Send availability as <code>msg.source = "switch-availability"</code>; mark a polled snapshot with <code>msg.baseline = true</code>.</p>
+  <p>Turns a wall switch's raw edges, or its single and double presses, into <code>msg.lighting</code> intents for a
+    room lighting controller, without occupancy or motion state.</p>
+  <h3>Inputs</h3>
+  <dl class="message-properties">
+    <dt>source <span class="property-type">string</span></dt>
+    <dd><code>"switch"</code>: a raw switch state (its edges). One edge, with no second within
+      <b>Raw-edge window ms</b>, is a single press; a second within it is a double press. A retained message only
+      re-baselines.<br>
+      <code>"switch-action"</code>: a press already classified, <code>msg.payload.action</code> <code>"single"</code>
+      or <code>"double"</code> (as the shelly switch node sends); <code>"long"</code> reaches it and is ignored.<br>
+      <code>"switch-availability"</code>: the switch's availability, <code>"online"</code> or <code>"offline"</code> (or <code>true</code> or <code>false</code>).</dd>
+    <dt class="optional">baseline <span class="property-type">boolean</span></dt>
+    <dd><code>true</code> marks a polled snapshot of the switch: its state, not a press.</dd>
+    <dt class="optional">observedAt <span class="property-type">string</span></dt>
+    <dd>When the switch state was observed (ISO time), for its freshness.</dd>
+  </dl>
+  <h3>Output</h3>
+  <dl class="message-properties">
+    <dt>lighting <span class="property-type">object</span></dt>
+    <dd>An intent for the <b>Targets</b>, with <code>source: "wall"</code> and <code>person: true</code>. A single
+      press sends <code>state: "TOGGLE"</code>; a double press sends <code>state: "ON"</code> with
+      <code>manual: true</code> and <code>values: {brightnessPct: 100}</code>.</dd>
+  </dl>
+  <h3>Settings</h3>
+  <p><b>Targets</b>: a JSON list of the room's light targets. <b>Raw-edge window ms</b> (milliseconds, default
+    <code>500</code>): how long it waits for a second edge. <b>Input freshness seconds</b> (seconds, default
+    <code>3600</code>): how long the switch's last state counts as fresh.</p>
+  <h3>Status</h3>
+  <ul>
+    <li><code>switch fresh · &lt;age&gt;</code> (green dot): its last state is fresh.</li>
+    <li><code>switch stale · &lt;age&gt;</code> (yellow ring): older than <b>Input freshness seconds</b>.</li>
+    <li><code>switch unavailable</code> (red ring): the switch reported itself offline.</li>
+    <li><code>awaiting switch baseline</code> (yellow ring): no state yet.</li>
+  </ul>
 </script>

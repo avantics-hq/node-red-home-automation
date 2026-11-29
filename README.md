@@ -27,7 +27,7 @@ Most home automations translate an event directly into a command. This package a
 - **Scenes that hand everything back:** turn on "Exercise mode" or "Bath" from Home Assistant, and when it ends, by request, a safety timer or a condition in your flow, each light goes back to what it was and motion lighting resumes.
 - **Recoverable automation:** adopt one fresh, uniquely matching physical activity after lost state; otherwise report the activity as unknown and leave the devices alone until the next request.
 
-![Architecture diagram. Motion and presence sensors, through the z2m-sensor adapter for Zigbee2MQTT ones, and illuminance feed occupancy-fusion and motion-lighting-policy; wall switch presses come from the shelly-switch adapter to switch-lighting-policy. Both policies send intents to room-lighting-controller, and circadian-lighting-policy, which follows a house-schedule configuration node without wires, sends it a style. The room sends neutral light commands to each light's adapter (z2m-light) and takes back its readings. A cover-controller, which a cover-group can drive, does the same through the z2m-cover and shelly-cover adapters, and pauses motion lighting while a cover moves. Theatre activities: theatre-state-contract passes activity intents to theatre-activity-controller; your flow routes each theatreCommand by target to the equipment controllers (AVR, display mode, source capability, backlighting), which command the AV devices, or to activity-lighting-controller, which holds room lights; both report target state back. The adapters and the theatre contract use the MQTT broker, which carries device topics to and from the Zigbee2MQTT, Shelly and WLED devices. Home Assistant is only the panel: it shows state and sends set messages over MQTT.](https://avantics-hq.github.io/node-red-home-automation/images/architecture.svg)
+![Architecture diagram. Motion and presence sensors, through the z2m-sensor adapter for Zigbee2MQTT ones, and illuminance feed occupancy-fusion and motion-lighting-policy; a scene holds lights through the room, pauses motion lighting, and can end when a power meter (z2m-power or shelly-power) shows its device switched off; wall switch presses come from the shelly-switch adapter to switch-lighting-policy. Both policies send intents to room-lighting-controller, and circadian-lighting-policy, which follows a house-schedule configuration node without wires, sends it a style. The room sends neutral light commands to each light's adapter (z2m-light) and takes back its readings. A cover-controller, which a cover-group can drive, does the same through the z2m-cover and shelly-cover adapters, and pauses motion lighting while a cover moves. Theatre activities: theatre-state-contract passes activity intents to theatre-activity-controller; your flow routes each theatreCommand by target to the equipment controllers (AVR, display mode, source capability, backlighting), or to activity-lighting-controller, which holds room lights; both report target state back. The display controller reaches the TV through sony-bravia, the screen through shelly-cover and the projector's power through a power meter node on its output 3, and the projector's IR toggle through broadlink-ir on its output 1; the receiver and source go to your own transports, and backlighting to wled. The adapters, and the room, cover and theatre nodes that publish, use the MQTT broker, which carries device topics to and from the Zigbee2MQTT, Shelly and WLED devices. Home Assistant is only the panel: it shows state and sends set messages over MQTT.](https://avantics-hq.github.io/node-red-home-automation/images/architecture.svg)
 
 Each controller keeps the desired and the observed state, sends semantic
 commands, and reports done only when fresh observations confirm them.
@@ -199,7 +199,7 @@ on output 2. Example: [`Home theatre equipment.json`](https://github.com/avantic
 | `home-z2m-power` | Reads a Zigbee2MQTT plug or meter's power as `msg.power`: the display controller's projector power, or a scene's End below. |
 | `home-sony-bravia` | Reads and sets a Sony Bravia TV's power over its own local REST API, for the display controller: wire the controller's third output into it and its output back. The controller's own TV host is deprecated and removed in 7.0, as is its screen host: its screen is a cover node, such as `home-shelly-cover`, on the same output. |
 | `home-shelly-power` | Reads the power a Shelly Gen2+ switch channel meters (`apower`) as `msg.power`, over the device's own MQTT: the display controller's projector power, or a scene's End below. The controller's own power meter host is deprecated and removed in 7.0. |
-| `home-device-broadlink-ir` | Sends a projector's IR power code from a Broadlink RM4 mini (the only model supported for now) over its own local protocol, for the display controller's power toggle (its output 1): no Home Assistant. Learns a code on request. |
+| `home-device-broadlink-ir` | Sends a projector's IR power code from a Broadlink RM4 mini (the only model supported for now) over its own local protocol, for the display controller's power toggle (its output 1): no Home Assistant. Learns a code on request. The RM4 mini's framing is still to be confirmed on a real blaster. |
 | `home-wled` | Connects a WLED strip to a backlighting controller over WLED's own MQTT: on and off, read back from the brightness WLED reports. |
 
 The display controller reads the projector's power from any meter or adapter:
@@ -397,6 +397,16 @@ the controller:
 **Deprecated: the display controller's TV host, screen host and projector meter
 host.** Each still works, but warns once per deploy and says so on its status;
 they're removed in 7.0, along with the TV's pre-shared key on the controller.
+To move off each:
+
+- **TV host:** clear it, wire a sony bravia node, and set the TV's pre-shared
+  key on that node; it isn't carried over.
+- **Screen controller host:** it used the Shelly's HTTP API, and shelly cover
+  uses MQTT: turn on MQTT on the Shelly, note its topic prefix, and wire a
+  shelly cover node.
+- **Projector power meter host:** it read the Shelly's switch 1 over HTTP: wire
+  a shelly power node with **Switch ID** `1`, and turn on MQTT on the Shelly
+  with your broker.
 
 Also fixed:
 
@@ -423,7 +433,10 @@ README and the documentation site list the nodes the same way.
 **Deprecated: the house-wide motion enable.** `global-enabled`, sent to any
 motion lighting policy, still switches motion lighting for every policy, but
 each policy now warns once per deploy. Send `area-enabled` to each motion
-lighting policy instead; `global-enabled` is removed in 7.0.
+lighting policy instead; `global-enabled` is removed in 7.0. A `false` it left
+behind stays in global context, so to move off it: send `area-enabled` to each
+policy, send `global-enabled: true` once (or delete `MOTION_ENABLED_STATE` in
+the Context sidebar's global context), then remove the flow that sent it.
 
 ### 6.3.0
 
@@ -1073,7 +1086,9 @@ switch), or let motion or a wall switch name it.
 
 Add `owner` to an intent to hold its targets, on or off: an owner's OFF keeps
 the light off, so motion can't switch it back on. With `preserveManual: true`,
-manual lights are skipped:
+manual lights are skipped. With `updateOnOnly: true`, only lights already on are
+changed, and with `updateOffOnly: true`, only lights already off (activity
+lighting styles the lights that are on this way):
 
 ```js
 msg.lighting = {
@@ -1325,6 +1340,8 @@ Each example uses synthetic identifiers and configuration, asserts its central i
 The repository contains no home-network addresses, deployment coordinates, or live credentials. Device hosts are required configuration where applicable.
 
 The sony bravia node (and the display controller's deprecated TV host) stores the TV's pre-shared key as a Node-RED credential. Keep credentials in Node-RED's encrypted credential store rather than flow fields or repository files.
+
+The broadlink ir node controls the blaster over the local network, which the Broadlink app allows only while the device isn't locked: in the app, leave it unlocked.
 
 Report suspected vulnerabilities privately using the process in
 [`SECURITY.md`](https://github.com/avantics-hq/node-red-home-automation/blob/main/SECURITY.md), not through a public issue.

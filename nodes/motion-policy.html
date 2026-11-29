@@ -139,7 +139,10 @@
     <dt>illuminance</dt><dd>the light level in lux.</dd>
     <dt>area-enabled</dt><dd><code>true</code> or <code>false</code> for this node; <code>global-enabled</code> for every
       motion node (deprecated, removed in 7.0: send <code>area-enabled</code> to each policy instead; it still works
-      until then, with a warning once per deploy and a note on the status). Any other value, such as <code>"ON"</code> (accepted before 6.0), is refused: nothing changes, the
+      until then, with a warning once per deploy and a note on the status. A <code>false</code> it left stays in global
+      context: to move off it, send <code>area-enabled</code> to each policy, send <code>global-enabled</code>
+      <code>true</code> once (or delete <code>MOTION_ENABLED_STATE</code> in the Context sidebar), then remove the flow
+      that sent it). Any other value, such as <code>"ON"</code> (accepted before 6.0), is refused: nothing changes, the
       node logs a warning once per deploy and shows it on its status.</dd>
     <dt>delay</dt><dd>a new vacancy time, in <b>seconds</b>, the same unit as <b>Vacancy seconds</b>.</dd>
     <dt>illuminance-cut-off</dt><dd>a new lux cutoff.</dd>

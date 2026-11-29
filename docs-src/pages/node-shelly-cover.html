@@ -34,7 +34,7 @@
 <p>The node never makes up a position. A cover that is not calibrated (<code>pos_control</code> false, or no <code>current_pos</code> in a full status) or whose position is unknown (<code>current_pos</code> null) fails the command in hand with <code>{kind: "command_result", ok: false, reason}</code>, reason <code>not-calibrated</code> or <code>position-unknown</code>. A <code>set_position</code> is not sent to an uncalibrated cover, which would refuse it. Reports while the device says <code>calibrating</code> are ignored.</p>
 </section>
 <section id="status"><h2>Status</h2>
-<ul class="rule-list"><li><strong>waiting for the device</strong> (grey ring) until the first status arrives.</li><li><strong>&lt;state&gt; · &lt;position&gt;%</strong> (green), for example <code>stopped · 60%</code>; <code>?</code> stands for an unknown position.</li><li><strong>not calibrated</strong> (yellow).</li></ul>
+<ul class="rule-list"><li><strong>waiting for the device</strong> (grey ring) until the first status arrives.</li><li><strong>&lt;state&gt; · &lt;position&gt;%</strong> (green), for example <code>stopped · 60%</code>; <code>?</code> stands for an unknown position.</li><li><strong>not calibrated</strong> (yellow).</li><li><strong>invalid configuration</strong> (red ring): a setting is missing or unusable, including a Broker that isn’t in the flows; the reason is in the log.</li></ul>
 </section>
 <p class="caption">Sources: nodes/shelly-cover.html, nodes/shelly-cover.ts, lib/shelly-cover.ts, lib/shelly-gen2.ts, examples/Shelly cover.json.</p>
 <section id="by-wire"><h2>By wire</h2>

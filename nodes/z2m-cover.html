@@ -88,6 +88,8 @@
   <p>Availability needs Zigbee2MQTT's <b>availability</b> setting on; without it the cover is taken as available.</p>
   <h3>Settings</h3>
   <dl class="message-properties">
+    <dt>Broker</dt><dd>Node-RED's MQTT broker node: with one, it subscribes to its device's topics and publishes on
+      them itself. Without one (as before 6.2), an MQTT in node feeds it and its first output goes to MQTT out.</dd>
     <dt>Base topic</dt><dd>Zigbee2MQTT's base topic: <code>zigbee2mqtt</code> unless changed in its settings.</dd>
     <dt>Friendly name</dt><dd>the device's friendly name in Zigbee2MQTT (or its IEEE address if it has none).</dd>
   </dl>

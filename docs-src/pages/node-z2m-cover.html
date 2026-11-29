@@ -33,7 +33,7 @@
 <p><code>zigbee2mqtt/&lt;device&gt;/availability</code> becomes <code>msg.cover = {kind: "availability", online}</code> on output 2. It needs Zigbee2MQTT’s <strong>availability</strong> setting on; without it the cover is taken as available.</p>
 </section>
 <section id="status"><h2>Status</h2>
-<ul class="rule-list"><li><strong>waiting for the device</strong> (grey ring) until the first reading.</li><li><strong>online</strong> (green) or <strong>offline</strong> (grey ring) after an availability message.</li><li>After a report: the position, such as <code>60%</code>, or the end state, or <code>position unknown</code>; while moving it is prefixed with the motion, such as <code>closing · 60%</code>.</li></ul>
+<ul class="rule-list"><li><strong>waiting for the device</strong> (grey ring) until the first reading.</li><li><strong>online</strong> (green) or <strong>offline</strong> (grey ring) after an availability message.</li><li>After a report: the position, such as <code>60%</code>, or the end state, or <code>position unknown</code>; while moving it is prefixed with the motion, such as <code>closing · 60%</code>.</li><li><strong>invalid configuration</strong> (red ring): a setting is missing or unusable, including a Broker that isn’t in the flows; the reason is in the log.</li></ul>
 </section>
 <p class="caption">Sources: nodes/z2m-cover.html, nodes/z2m-cover.ts, lib/z2m-cover.ts, examples/Cover control.json.</p>
 <section id="by-wire"><h2>By wire</h2>
