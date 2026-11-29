@@ -41,7 +41,13 @@
       // Required only when the node publishes, and then with a letter or
       // digit, from which its topics and IDs are made.
       area: {value: "", validate: function (v) { return !needsArea(this) || /[a-z0-9]/i.test(String(v || "")); }},
-      sources: {value: "{\"shield\":\"SAT/CBL\",\"playstation\":\"GAME\"}", required: true, validate: function (v) { try { JSON.parse(v); return true; } catch (e) { return false; } }},
+      // A new node: source names, for its receiver's device node (denon avr),
+      // which has their codes. Not set (saved before 6.6): Denon text, with
+      // the codes here, deprecated.
+      receiverCommands: {value: "neutral"},
+      // Neutral: an array of names (or an object, its keys). Denon text: an
+      // object of names to Denon source codes.
+      sources: {value: "[\"shield\",\"playstation\"]", required: true, validate: function (v) { try { var parsed = JSON.parse(v); return Boolean(parsed) && typeof parsed === "object"; } catch (e) { return false; } }},
       retryMs: {value: 2000, required: true, validate: RED.validators.number()},
       maxAttempts: {value: 3, required: true, validate: RED.validators.number()},
       // In dB (the receiver's 80 is 0 dB).
@@ -85,6 +91,11 @@
     },
     oneditprepare: function () {
       $("#node-input-homeAssistant").val(publishChoice(this));
+      // A node saved before the setting existed has none: it still writes
+      // Denon's text, so the dialog shows that.
+      if (this.receiverCommands === undefined || this.receiverCommands === null || this.receiverCommands === "") {
+        $("#node-input-receiverCommands").val("denon");
+      }
       // The broker only while it publishes, the prefix only with discovery.
       var outputBefore = throughOutput(this);
       function publishRows() {
@@ -109,7 +120,7 @@
     },
     inputs: 1,
     outputs: 3,
-    outputLabels: ["Denon commands", "state and results", "MQTT publications"],
+    outputLabels: ["receiver commands (msg.avr_command), to its device node", "state and results", "MQTT publications"],
     icon: "font-awesome/fa-volume-up",
     label: function () { return this.name || (this.area ? this.area + " " : "") + "AVR controller"; }
   });
@@ -119,7 +130,11 @@
 <script type="text/html" data-template-name="home-avr-controller">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
-  <div class="form-row"><label for="node-input-sources">Sources</label><input type="text" id="node-input-sources"></div>
+  <div class="form-row"><label for="node-input-receiverCommands">Receiver commands</label><select id="node-input-receiverCommands">
+    <option value="neutral">Neutral, for its device node (denon avr)</option>
+    <option value="denon">Denon text, for a TCP node (deprecated)</option>
+  </select></div>
+  <div class="form-row"><label for="node-input-sources">Sources</label><input type="text" id="node-input-sources" placeholder='neutral: ["shield", "playstation"]'></div>
   <div class="form-row"><label for="node-input-retryMs">Retry milliseconds</label><input type="number" id="node-input-retryMs"></div>
   <div class="form-row"><label for="node-input-maxAttempts">Maximum attempts</label><input type="number" id="node-input-maxAttempts"></div>
   <div class="form-row"><label for="node-input-minVolumeDb">Minimum volume (dB)</label><input type="number" step="0.5" id="node-input-minVolumeDb"></div>
@@ -141,11 +156,18 @@
 </script>
 
 <script type="text/html" data-help-name="home-avr-controller">
-  <p>Owns explicit power, main-zone, source and bounded volume commands for a Denon AVR.</p>
-  <p>Send protocol observations as <code>msg.avr = {kind: "observed", line: msg.payload}</code>.</p>
+  <p>Owns explicit power, main-zone, source and bounded volume commands for a receiver.</p>
+  <p>With <b>Receiver commands</b> set to neutral (a new node's default), output 1 carries the receiver contract's
+    <code>msg.avr_command = {operation: "query" | "power" | "main_zone" | "source" | "volume", power, mainZone, source,
+    volumeDb, requestId, generation, attempt}</code>, for the receiver's device node, a <b>denon avr</b> node, which
+    speaks its protocol and has its source codes; its readings come back as <code>msg.avr = {kind: "observed", power,
+    mainZone, source, volumeDb}</code>: wire its output back into this node. <b>Sources</b> is then a list of names. A
+    node saved before 6.6 writes Denon's text itself (deprecated, removed in 7.0, with a warning once per deploy and a
+    note on the status): its output 1 goes to a TCP node, and it reads the receiver's lines as
+    <code>msg.avr = {kind: "observed", line: msg.payload}</code>.</p>
   <p>Send activity requests as <code>msg.avr = {kind: "intent", requestId, generation, power: "on", source: "shield"}</code>. Omit <code>source</code> to preserve the current input, or use <code>power: "standby"</code> to stop the AVR.</p>
   <p>Send volume requests as <code>msg.avr = {kind: "volume", requestId, mode: "absolute", valueDb: -50}</code> or use <code>mode: "relative"</code> with a positive or negative change. Volume is in dB, as are the bounds, results and published state; the receiver's 80 is 0 dB. A <code>value</code> in the receiver's own 0-98 was removed in 6.0: such a request is answered <code>volume_rejected</code> with reason <code>removed-volume-value</code>, with a warning in the log. A node saved before 5.0 with only its 0-98 bounds is an invalid configuration until <b>Minimum volume (dB)</b> and <b>Maximum volume (dB)</b> are set. The controller applies configured bounds, accumulates rapid relative requests, confirms fresh <code>MV</code> evidence and releases ownership so external adjustments are preserved.</p>
-  <p>Send <code>kind: "startup"</code> after deployment to discard stale observations and query the receiver; a volume request still pending then is reported as failed with reason <code>restart</code>. Send <code>kind: "refresh"</code> to re-read the receiver without disturbing work in flight. Output 1 connects to a TCP output node; output 2 emits state plus ready, failed, rejected, superseded and volume results.</p>
+  <p>Send <code>kind: "startup"</code> after deployment to discard stale observations and query the receiver; a volume request still pending then is reported as failed with reason <code>restart</code>. Send <code>kind: "refresh"</code> to re-read the receiver without disturbing work in flight. Output 1 connects to a denon avr node (or, with Denon text, a TCP output node); output 2 emits state plus ready, failed, rejected, superseded and volume results.</p>
   <p>While it has a request, output 2 also carries <code>msg.theatre = {kind: "target_state", target: "avr", requestId, generation, status, observedAt, details}</code>, so it can be wired straight back to a theatre activity controller. A ready state is stamped with the oldest receiver reading the request relies on, and a <code>refresh</code> is answered once the receiver reports again.</p>
   <h3>Volume results</h3>
   <dl class="message-properties">

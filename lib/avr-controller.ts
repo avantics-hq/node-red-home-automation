@@ -4,6 +4,7 @@ import {isProbe, targetObservation, type TargetObservationOutput} from "./target
 import {ADOPTED_MISMATCH, adoptableRefresh, readsOnly, savedAdoptedGeneration, adoptionReason, carryOn} from "./adopted-request";
 import type {TraceEntry} from "./bounded-trace";
 import {numberSetting} from "./settings";
+import type {ParsedAvrLine as AvrLineReading} from "./denon-protocol";
 import {asTargetStatus, targetStateEvent, type TargetStateEvent} from "./target-state";
 import {
   formatVolumeCommand,
@@ -34,6 +35,12 @@ export type AvrField = "power" | "mainZone" | "source" | "volume";
 
 export interface AvrConfig {
   area: string;
+  // "neutral": the receiver contract's msg.avr_command and msg.avr readings,
+  // for a receiver's device node (denon avr), which owns its protocol and
+  // source codes; its sources are names. "denon", deprecated (removed in
+  // 7.0): this node writes and reads Denon's text, with Denon source codes.
+  receiverCommands: "neutral" | "denon";
+  // Source names to Denon codes ("denon"), or each name to itself ("neutral").
   sources: Record<string, string>;
   retryMs: number;
   maxAttempts: number;
@@ -125,7 +132,10 @@ export type AvrInputEvent =
   | {kind: "startup"}
   // From the theatre activity controller, with the activity's wanted values.
   | {kind: "refresh"; requestId?: string | null; generation?: number; power?: string; source?: string | null}
-  | {kind: "observed"; line?: unknown}
+  // A Denon line (deprecated), or the neutral reading of a receiver's device
+  // node: any of power, mainZone, source (a name, or null when the device
+  // doesn't know it) and volumeDb.
+  | {kind: "observed"; line?: unknown; power?: unknown; mainZone?: unknown; source?: unknown; volumeDb?: unknown}
   | {
     kind: "intent";
     requestId: string;
@@ -149,7 +159,34 @@ export interface AvrMessage {
   payload?: unknown;
 }
 
+// A receiver's names for its sources, for the neutral contract: an array
+// of names, or a map whose keys are the names (its values, Denon codes in a
+// node saved before, are the device node's business).
+function sourceNames(value: unknown): Record<string, string> {
+  const names = Array.isArray(value) ? value : value && typeof value === "object" ? Object.keys(value) : [];
+  if (names.some((name) => typeof name !== "string" || !name.trim())) throw new Error("sources must be names");
+  return Object.fromEntries((names as string[]).map((name) => [name.trim(), name.trim()]));
+}
+
+// A device node's neutral reading as the fields a Denon line gives: power,
+// main zone, source (by name, matched by name) and volume in dB. Null when
+// the event carries none of them (a Denon line, then).
+function neutralReading(event: {power?: unknown; mainZone?: unknown; source?: unknown; volumeDb?: unknown}): AvrLineReading[] | null {
+  const parsed: AvrLineReading[] = [];
+  if (event.power === "on" || event.power === "standby") parsed.push({field: "power", value: event.power, line: ""});
+  if (event.mainZone === "on" || event.mainZone === "off") parsed.push({field: "mainZone", value: event.mainZone, line: ""});
+  if (event.source === null || typeof event.source === "string") {
+    const name = typeof event.source === "string" && event.source ? event.source : null;
+    parsed.push({field: "source", value: name, sourceCode: name ?? "", line: ""});
+  }
+  if (event.volumeDb === null || (typeof event.volumeDb === "number" && Number.isFinite(event.volumeDb))) {
+    parsed.push({field: "volume", value: event.volumeDb as number | null, line: ""});
+  }
+  return parsed.length ? parsed : null;
+}
+
 export interface AvrCommand {
+  // The Denon text ("denon" only).
   payload: string;
   avrCommand: {
     area: string;
@@ -157,6 +194,11 @@ export interface AvrCommand {
     requestId: string | null;
     generation: number;
     attempt: number;
+    // Neutral ("neutral" only): what the operation asks of the receiver.
+    power?: "on" | "standby";
+    mainZone?: "on";
+    source?: string;
+    volumeDb?: number;
   };
 }
 
@@ -292,7 +334,9 @@ export function normaliseAvrConfig(rawConfig: {[K in keyof AvrConfig]?: unknown}
   return {
     // Optional: an empty area means none.
     area: typeof rawConfig.area === "string" ? rawConfig.area.trim() : "",
-    sources: parseSourceCodes(rawConfig.sources),
+    // Not set (saved before it existed): Denon's text, as before.
+    receiverCommands: rawConfig.receiverCommands === "neutral" ? "neutral" : "denon",
+    sources: rawConfig.receiverCommands === "neutral" ? sourceNames(rawConfig.sources) : parseSourceCodes(rawConfig.sources),
     retryMs: Math.max(250, numberSetting(rawConfig.retryMs, "retry interval", 2000)),
     maxAttempts: Math.max(1, Math.floor(numberSetting(rawConfig.maxAttempts, "max attempts", 3))),
     minVolumeDb: minVolume,
@@ -358,6 +402,16 @@ export function transitionAvr(
     return state.desired?.source ? config.sources[state.desired.source] : null;
   }
 
+  // The neutral command for an operation, from what it is for.
+  function neutral(operation: string) {
+    if (operation === "query" || operation === "volume-query") return {operation: "query"};
+    if (operation === "standby" || operation === "power-on") return {operation: "power", power: operation === "standby" ? "standby" as const : "on" as const};
+    if (operation === "main-zone-on") return {operation: "main_zone", mainZone: "on" as const};
+    if (operation === "source") return {operation: "source", source: state.desired?.source ?? ""};
+    if (operation === "volume") return {operation: "volume", volumeDb: state.volumeRequest?.target ?? undefined};
+    throw new Error(`no neutral receiver command for ${operation}`);
+  }
+
   function targetSatisfied() {
     if (!state.desired || !hasFreshTargetState()) return false;
     if (state.desired.power === "standby") return state.observed.power === "standby";
@@ -390,11 +444,13 @@ export function transitionAvr(
 
   function emitCommand(operation: string, payload: string, attempt: number) {
     const volumeOperation = isVolumeOperation(operation);
+    const neutralCommand = config.receiverCommands === "neutral";
     commands.push({
-      payload,
+      payload: neutralCommand ? "" : payload,
       avrCommand: {
         area: config.area,
         operation,
+        ...(neutralCommand ? neutral(operation) : {}),
         requestId: volumeOperation
           ? state.volumeRequest?.requestId || null
           : state.desired?.requestId || null,
@@ -721,11 +777,13 @@ export function transitionAvr(
     });
     forceStateEvent = true;
   } else if (event.kind === "observed") {
+    // A device node's neutral reading, or Denon lines (deprecated).
+    const reading = neutralReading(event);
     const value = event.line ?? msg.payload;
-    const lines = String(value ?? "").split(/[\r\n]+/).filter(Boolean);
+    const lines = reading ? [] : String(value ?? "").split(/[\r\n]+/).filter(Boolean);
     let recognised = 0;
-    for (const line of lines) {
-      const parsed = parseAvrLine(line, config.sources);
+    const readings: Array<AvrLineReading | null> = reading ?? lines.map((line) => parseAvrLine(line, config.sources));
+    for (const parsed of readings) {
       if (!parsed) continue;
       recognised += 1;
       let previous: string | number | null;

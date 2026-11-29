@@ -31,6 +31,11 @@ import registerZ2mPower from "../nodes/z2m-power";
 import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
 import registerEverythingPresenceOne from "../nodes/everything-presence-one";
 import registerScene from "../nodes/scene";
+import registerDenonAvr from "../nodes/denon-avr";
+import {denonCommand, denonReading, normaliseDenonAvrConfig, type NeutralAvrCommand} from "../lib/denon-avr";
+// The example's receiver, as its denon avr node has it.
+const exampleReceiver = normaliseDenonAvrConfig({host: "avr.example", sources: JSON.stringify({shield: "SAT/CBL", playstation: "GAME"})});
+import {socketFactories, type LineSocket} from "../lib/denon-connection";
 import registerSonyBravia from "../nodes/sony-bravia";
 import registerBroadlinkIr from "../nodes/broadlink-ir";
 import {broadlinkTransports} from "../lib/broadlink-udp";
@@ -1384,10 +1389,16 @@ test("the example theatre flow reaches ready with no translation and stays ready
   function device(name: string, msg: Record<string, unknown>) {
     const now = new Date().toISOString();
     if (name === "avr commands") {
-      for (const query of Buffer.from(msg.payload as Uint8Array).toString("utf8").split("\r").filter(Boolean)) {
+      // Through the denon avr node's own translation: its neutral command
+      // as the receiver's text, and each line back as its neutral reading.
+      const text = msg.avr_command && msg.payload === undefined
+        ? denonCommand(msg.avr_command as NeutralAvrCommand, exampleReceiver)
+        : Buffer.from(msg.payload as Uint8Array).toString("utf8");
+      for (const query of text.split("\r").filter(Boolean)) {
         const code = query.slice(0, 2) as keyof typeof devices.avr;
         if (!query.endsWith("?")) devices.avr[code] = query.slice(2);
-        queue.push([avrId, {avr: {kind: "observed", line: code + devices.avr[code]}}]);
+        const reading = denonReading(code + devices.avr[code], exampleReceiver, new Date());
+        queue.push([avrId, reading ? {avr: reading} : {avr: {kind: "observed", line: code + devices.avr[code]}}]);
       }
     } else if (name === "source commands") {
       const command = msg.sourceCommand as {operation: string; generation: number; sourceId: string};
@@ -1439,6 +1450,9 @@ test("the example theatre flow reaches ready with no translation and stays ready
           route(id, msg);
         } else if (entry.type === "debug") {
           device(String(entry.name), msg);
+        } else if (entry.type === "home-device-denon-avr") {
+          // The receiver, behind the example's denon avr node.
+          device("avr commands", msg);
         } else {
           assert.fail(`unexpected node type ${entry.type}`);
         }
@@ -1598,11 +1612,17 @@ test("the example theatre flow, started with nothing saved while the devices sho
   function device(name: string, msg: Record<string, unknown>) {
     const now = new Date().toISOString();
     if (name === "avr commands") {
-      for (const query of Buffer.from(msg.payload as Uint8Array).toString("utf8").split("\r").filter(Boolean)) {
+      // Through the denon avr node's own translation: its neutral command
+      // as the receiver's text, and each line back as its neutral reading.
+      const text = msg.avr_command && msg.payload === undefined
+        ? denonCommand(msg.avr_command as NeutralAvrCommand, exampleReceiver)
+        : Buffer.from(msg.payload as Uint8Array).toString("utf8");
+      for (const query of text.split("\r").filter(Boolean)) {
         const code = query.slice(0, 2) as keyof typeof devices.avr;
         if (!query.endsWith("?")) changes.push(`avr ${query}`);
         if (!query.endsWith("?")) devices.avr[code] = query.slice(2);
-        queue.push([avrId, {avr: {kind: "observed", line: code + devices.avr[code]}}]);
+        const reading = denonReading(code + devices.avr[code], exampleReceiver, new Date());
+        queue.push([avrId, reading ? {avr: reading} : {avr: {kind: "observed", line: code + devices.avr[code]}}]);
       }
     } else if (name === "source commands") {
       const command = msg.sourceCommand as {operation: string; generation: number; sourceId: string};
@@ -1656,6 +1676,9 @@ test("the example theatre flow, started with nothing saved while the devices sho
           route(id, msg);
         } else if (entry.type === "debug") {
           device(String(entry.name), msg);
+        } else if (entry.type === "home-device-denon-avr") {
+          // The receiver, behind the example's denon avr node.
+          device("avr commands", msg);
         } else {
           assert.fail(`unexpected node type ${entry.type}`);
         }
@@ -2700,6 +2723,53 @@ test("receiver volume number: a set from Home Assistant takes the receiver's own
   assert.ok(rejected.some((avr) => avr?.kind === "volume_rejected" && avr.reason === "receiver-not-ready"), JSON.stringify(rejected));
 });
 
+test("a neutral AVR controller and a denon avr node, over a receiver's telnet port in memory (L1)", async (t) => {
+  // The receiver: it answers a query with its state, and each command with its new state.
+  const sockets: Array<EventEmitter & {written: string[]}> = [];
+  const create = socketFactories.create;
+  socketFactories.create = () => {
+    const socket = Object.assign(new EventEmitter(), {written: [] as string[],
+      write(text: string) { this.written.push(text); },
+      end() {}, destroy() {}});
+    sockets.push(socket);
+    return socket as unknown as LineSocket;
+  };
+  t.after(() => { socketFactories.create = create; });
+  const avrRuntime = runtime(registerAvr);
+  const avr = new avrRuntime.Constructor({id: "avr-neutral", area: "den", receiverCommands: "neutral", sources: "[\"shield\",\"playstation\"]",
+    minVolumeDb: -70, maxVolumeDb: -30});
+  const denon = new (runtime(registerDenonAvr).Constructor)({id: "denon", host: "avr.invalid", sources: "{\"shield\":\"SAT/CBL\",\"playstation\":\"GAME\"}"});
+  for (const node of [avr, denon]) t.after(() => close(node));
+  assert.deepEqual([avr.errors, denon.errors], [[], []]);
+  assert.ok(!avr.warnings.some((warning) => /Denon text/.test(String(warning))), "neutral: not deprecated");
+  sockets[0]!.emit("connect");
+  assert.equal((denon.statuses.at(-1) as {text: string}).text, "connected");
+  // The receiver's state, as its lines, into the controller through the denon node.
+  const forward = async (from: number) => {
+    for (const envelope of (denon.sent as Array<Array<Record<string, unknown>>>).slice(from)) await receive(avr, envelope[0]!);
+  };
+  sockets[0]!.emit("data", "PWSTANDBY\rZMOFF\rSISAT/CBL\rMV30\r");
+  await forward(0);
+  // A request: the controller's neutral commands become the receiver's text.
+  let sent = denon.sent.length;
+  const intent = await receive<SendEnvelope>(avr, {avr: {kind: "intent", requestId: "r-1", generation: 1, power: "on", source: "playstation"}});
+  const commands = intent.flatMap((envelope) => envelope[0] ?? []);
+  assert.deepEqual(commands.map((message) => [message.payload, (message as {avr_command: {operation: string}}).avr_command.operation]), [[undefined, "power"]]);
+  for (const command of commands) await receive(denon, command as Record<string, unknown>);
+  assert.deepEqual(sockets[0]!.written, ["PWON\r"]);
+  sockets[0]!.emit("data", "PWON\rZMON\r");
+  await forward(sent);
+  sent = denon.sent.length;
+  const state = avr.context().get("state") as {observed: {power: string; mainZone: string}};
+  assert.deepEqual([state.observed.power, state.observed.mainZone], ["on", "on"]);
+  // A source with no code in the denon node is an error naming it, not a silent drop.
+  await assert.rejects(receive(denon, {avr_command: {operation: "source", source: "radio"}}), /no Denon source code for "radio"/);
+  // A controller saved before Receiver commands keeps Denon text, deprecated.
+  const saved = new (runtime(registerAvr).Constructor)({id: "avr-saved", area: "den", sources: "{\"shield\":\"SAT/CBL\"}", minVolumeDb: -70, maxVolumeDb: -30});
+  t.after(() => close(saved));
+  assert.equal(saved.warnings.filter((warning) => /^Receiver commands as Denon text .* are deprecated and will be removed in 7\.0/.test(String(warning))).length, 1);
+});
+
 test("receiver node: 0-98 bounds and requests (removed in 6.0) are refused visibly, never read", async (t) => {
   const avrRuntime = runtime(registerAvr);
   // Bounds only in the receiver's own 0-98, as a flow saved before 5.0 has them: invalid, not the default bounds.
@@ -2715,8 +2785,10 @@ test("receiver node: 0-98 bounds and requests (removed in 6.0) are refused visib
   assert.deepEqual(first.flatMap((envelope) => envelope[0] ?? []), [], "nothing sent to the receiver");
   assert.ok(first.flatMap((envelope) => envelope[1] ?? []).some((message) => (message as {avr?: {kind?: string; reason?: string}}).avr?.reason === "removed-volume-value"));
   await send("old-2");
-  assert.equal(node.warnings.length, 1, "once per deploy");
-  assert.match(String(node.warnings[0]), /removed in 6\.0.*valueDb/);
+  // (Saved before Receiver commands, it also warns that Denon text is deprecated.)
+  const removed = node.warnings.filter((warning) => /removed in 6\.0/.test(String(warning)));
+  assert.equal(removed.length, 1, "once per deploy");
+  assert.match(String(removed[0]), /removed in 6\.0.*valueDb/);
 });
 
 test("receiver node: a volume saved before 5.0 by a context store is published in dB as it starts", async (t) => {

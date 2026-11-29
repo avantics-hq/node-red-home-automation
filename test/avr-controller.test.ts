@@ -13,6 +13,7 @@ import {
 } from "../lib/avr-controller";
 
 const config: AvrConfig = {
+  receiverCommands: "denon",
   area: "lounge",
   sources: {shield: "SAT/CBL", playstation: "GAME"},
   retryMs: 1000,

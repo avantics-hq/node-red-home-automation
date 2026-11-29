@@ -25,7 +25,7 @@
 <li>the projector’s power reading: <a href="node-shelly-power.html">shelly power</a> or <a href="node-z2m-power.html">zigbee2mqtt power</a>;</li>
 <li>the projector’s power button: <a href="node-broadlink-ir.html">broadlink ir</a> (an RM4 mini), or your own IR transport;</li>
 <li>a WLED TV backlight: <a href="node-wled.html">wled</a>; another backlight, your own;</li>
-<li>the receiver: a TCP connection; the media source: your own adapter.</li>
+<li>the receiver: a <a href="node-denon-avr.html">denon avr</a> node (it connects to the receiver itself); the media source: your own adapter.</li>
 </ul>
 The display controller reaches the TV, the screen and the projector’s power meter through the device nodes on its output 3, each wired back into it, and sends the projector’s <code>set_power</code> on output 3 to the broadlink ir node.</li>
 <li>A room lighting controller for the lights the activity styles. See <a href="guide-room-lighting.html">Light a room</a>.</li>
@@ -50,7 +50,7 @@ The display controller reaches the TV, the screen and the projector’s power me
 <tr><td>Activity controller output 1</td><td>Switch node on <code>msg.theatreCommand.target</code></td><td>One command per target. See <a href="#routing">route commands by target</a>.</td></tr>
 <tr><td>Activity controller output 2</td><td>State contract input</td><td>Activity events and the complete state snapshot to publish.</td></tr>
 <tr><td>Each change node</td><td>Its equipment controller’s input</td><td>The command, moved onto the property that controller reads.</td></tr>
-<tr><td>Each equipment controller’s output 1</td><td>Its device transport</td><td>Commands for the device. Activity lighting’s output 1 goes to the room lighting controller; the display controller’s output 1 carries the projector’s power toggles only for a node saved before 6.7 (deprecated); a new one sends the projector’s <code>set_power</code> on output 3.</td></tr>
+<tr><td>Each equipment controller’s output 1</td><td>Its device transport</td><td>Commands for the device. The AVR controller’s output 1 goes to a <a href="node-denon-avr.html">denon avr</a> node, wired back into it. Activity lighting’s output 1 goes to the room lighting controller; the display controller’s output 1 carries the projector’s power toggles only for a node saved before 6.7 (deprecated); a new one sends the projector’s <code>set_power</code> on output 3.</td></tr>
 <tr><td>Room lighting controller output 2</td><td>Each light’s adapter (a <a href="node-z2m-light.html">zigbee2mqtt light</a>)</td><td>The light commands; each adapter publishes them through its Broker, and its second output goes back into the room.</td></tr>
 <tr><td>Room lighting controller output 3</td><td>Activity lighting input</td><td>Each light’s reading with whether a person set it, so activity lighting can confirm its lights.</td></tr>
 <tr><td>Each equipment controller’s output 2</td><td>Activity controller input</td><td>Target state as <code>msg.theatre</code>. The controller’s own events on the same wire are ignored by the activity controller.</td></tr>
