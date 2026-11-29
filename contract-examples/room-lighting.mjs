@@ -31,7 +31,8 @@ export function run() {
     transitionSeconds: 30,
     intervalSeconds: 60
   };
-  const style = {lighting: transitionCircadian(undefined, {kind: "tick"}, policy, now).style};
+  const tick = transitionCircadian(undefined, {kind: "tick"}, policy, now);
+  const style = {lighting: tick.style};
   const input = {
     lighting: {
       kind: "intent",
@@ -59,16 +60,28 @@ export function run() {
   assert.equal(outputs[0].payload.state, "ON");
   assert.equal(typeof outputs[0].payload.brightness, "number");
 
+  // Circadian lighting switched off: the policy sends its daytime style, so
+  // the light the room controls, on, settles at daytime rather than staying
+  // at the last circadian level.
+  const later = "2026-03-20T10:01:00Z";
+  const offStyle = {lighting: transitionCircadian(tick.state, {kind: "circadian", enabled: false}, policy, later).style};
+  assert.deepEqual(offStyle.lighting.values, {brightnessPct: 100, colorTempKelvin: 5000});
+  const daytime = transitionRoom(result.state, offStyle, configuration, later);
+  assert.equal(daytime.commands.length, 1);
+  assert.equal(daytime.commands[0].target, "ceiling");
+  assert.equal(daytime.commands[0].brightnessPct, 100);
+  assert.equal(daytime.commands[0].colorTempKelvin, 5000);
+
   return {
     configuration: {
       area: configuration.area,
       targets: configuration.targets.map(({id}) => id),
       schedule
     },
-    inputs: [style, input],
-    commands: result.commands,
+    inputs: [style, input, offStyle],
+    commands: [...result.commands, ...daytime.commands],
     outputs,
-    invariant: "The room controller owns its lights' commands and records the policy source; a style only shapes how its lights look; each light's adapter speaks the device's own messages."
+    invariant: "The room controller owns its lights' commands and records the policy source; a style only shapes how its lights look, and with circadian off it is the policy's daytime look; each light's adapter speaks the device's own messages."
   };
 }
 

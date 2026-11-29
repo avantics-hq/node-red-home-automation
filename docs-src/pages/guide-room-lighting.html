@@ -121,7 +121,7 @@ return msg;</code></pre></div>
 <p>The controller’s status shows whether it has a style and the counts, for example <code>styled · 1 on · 0 manual</code>. The dot is yellow whenever a light is manual; otherwise it is green while it has a style and grey without one. The circadian lighting policy’s own status shows the style it sends, such as <code>day · 80% 4100K</code>, <code>sleep</code> or <code>off</code>.</p>
 <div class="table-wrap" role="region" aria-label="Read the status; scroll horizontally on a phone" tabindex="0"><table><caption>Read the status</caption><thead><tr><th scope="col">What you see</th><th scope="col">What it means</th></tr></thead><tbody>
 <tr><td><code>styled</code></td><td>The room has a style in force from a circadian lighting policy.</td></tr>
-<tr><td><code>unstyled</code></td><td>No style: no policy is wired in, circadian lighting is off, or the last style ran out.</td></tr>
+<tr><td><code>unstyled</code></td><td>No style: no policy is wired in, or the last style ran out. (With circadian lighting off, the policy sends its daytime style.)</td></tr>
 <tr><td><code>invalid configuration</code></td><td>A room saved before 6.0 not yet migrated; see above.</td></tr>
 <tr><td><code>… 1 manual</code> (yellow dot)</td><td>A person set a light; styles leave it alone.</td></tr>
 <tr><td><code>… 1 overridden</code></td><td>An owner such as an activity holds a light.</td></tr>

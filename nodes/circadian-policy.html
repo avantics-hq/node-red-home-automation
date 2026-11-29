@@ -148,7 +148,9 @@
   <p>It sends a style once the flows start, every <b>Restyle interval</b>, at its startup message, and at once when
     circadian lighting, sleep or the times change. Each style lasts three intervals: if the policy stops (deleted,
     disabled, or its flow stopped), rooms stop styling soon after. Deleted with a modified deploy, it tells rooms at
-    once. While circadian lighting is off it sends a style with no values, and rooms style nothing.</p>
+    once. While circadian lighting is off it sends its daytime style (its <b>Daytime brightness</b> and kelvin), so the
+    lights a room controls that are on settle at daytime, and lights switched on later get it; lights a person set or
+    another owner holds, and on/off-only lights, are left as they are.</p>
   <h3>Inputs</h3>
   <dl class="message-properties">
     <dt>lighting.kind = "circadian" or "sleep"</dt>
