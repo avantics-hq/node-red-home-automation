@@ -1857,6 +1857,29 @@ test("occupancy fusion warns once, and notes on its status, when a payload is a 
   assert.match((fusion.statuses.at(-1) as {text: string}).text, / · device payload is deprecated$/);
 });
 
+test("a room warns once per deploy when an intent carries a light field the contract doesn't name (L3)", async (t) => {
+  const node = new (runtime(registerRoom).Constructor)({id: "room-extras", area: "test", targets: "[{\"id\":\"main\"}]"});
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, []);
+  for (const effect of ["blink", "okay"]) {
+    await receive(node, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "scene", values: {effect}}});
+  }
+  const warnings = node.warnings.filter((warning) => /doesn't name were passed to the light as they are: deprecated/.test(String(warning)));
+  assert.equal(warnings.length, 1);
+  assert.match(String(warnings[0]), /colour \{hue, saturation\} and transitionSeconds/);
+});
+
+test("a room refuses an intent's colour with a colour temperature visibly: a warning once, and a note on its status (L3 C1)", async (t) => {
+  const node = new (runtime(registerRoom).Constructor)({id: "room-colour", area: "test", targets: "[{\"id\":\"main\"}]"});
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, []);
+  for (let i = 0; i < 2; i += 1) {
+    await receive(node, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "scene", values: {colour: {hue: 120, saturation: 80}, colorTempKelvin: 3000}}});
+  }
+  assert.equal(node.warnings.filter((warning) => /both colour and colorTempKelvin are left out/.test(String(warning))).length, 1);
+  assert.match((node.statuses.at(-1) as {text: string}).text, / · colour and temperature refused$/);
+});
+
 test("every adapter shows the same badge for a configuration it cannot use, and logs why", () => {
   // One badge text lets people, and the Node-RED smoke, spot any broken node;
   // the reason goes to node.error.

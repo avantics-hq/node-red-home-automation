@@ -27,6 +27,9 @@ test("commands become Zigbee2MQTT's /set payloads, field for field and in the or
   assert.equal(JSON.stringify(z2mLightPayload(command({extra: {transition: 3, effect: "okay"}, colorTempKelvin: 6500, transitionSeconds: 1}).light)),
     '{"state":"ON","transition":3,"effect":"okay","color_temp":154}');
   assert.equal(JSON.stringify(z2mLightPayload(command({state: "OFF", brightnessPct: 50}).light)), '{"state":"OFF"}');
+  // The contract's colour, as Zigbee2MQTT's hue and saturation (L3).
+  assert.equal(JSON.stringify(z2mLightPayload(command({colour: {hue: 210, saturation: 80}, brightnessPct: 40, transitionSeconds: 3}).light)),
+    '{"state":"ON","brightness":102,"color":{"hue":210,"saturation":80},"transition":3}');
   assert.equal(JSON.stringify(z2mLightPayload(command({}).light)), '{"state":"ON"}');
   // 0 % is the dimmest, not off; rounding as before (a mired of exactly n.5 rounds up).
   assert.equal(z2mLightPayload(command({brightnessPct: 0}).light).brightness, 1);
