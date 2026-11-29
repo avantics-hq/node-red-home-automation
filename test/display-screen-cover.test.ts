@@ -22,7 +22,7 @@ test("a cover's readings become the screen's: its position, and open, closed, mo
   const observedAt = "2026-11-28T20:00:00.000Z";
   const read = (position: number, motion?: string) =>
     (screenFromCover({kind: "observed", position, ...(motion ? {motion} : {}), observedAt}, null) as {display: Record<string, unknown>}).display;
-  assert.deepEqual(read(100, "stopped"), {kind: "observed", device: "screen", position: 100, state: "open", source: "cover", observedAt});
+  assert.deepEqual(read(100, "stopped"), {kind: "observed", device: "screen", position: 100, state: "open", source: "device", observedAt});
   assert.deepEqual([read(0).state, read(82, "stopped").state, read(40, "opening").state, read(60, "closing").state],
     ["closed", "stopped", "opening", "closing"]);
 });

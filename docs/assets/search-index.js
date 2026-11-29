@@ -1369,7 +1369,7 @@ window.DOCS_SEARCH = [
   "section": "Output",
   "description": "One output port Port Message Connect to 1 · Readings msg.display = {kind: \"observed\", device: \"tv\", power: \"on",
   "url": "node-sony-bravia.html#outputs",
-  "text": "One output port Port Message Connect to 1 · Readings msg.display = {kind: \"observed\", device: \"tv\", power: \"on\" | \"standby\", source: \"bravia\", generation, observedAt} , and msg.payload the power; or, when the TV can’t be reached or refuses, msg.display = {kind: \"transport_failed\", device: \"tv\", operation, generation, reason} The display controller’s input. The reason is short and safe to show, such as timeout , http_403 or rpc_error ; the status shows it too. The TV pushes nothing, so it is read only when the controller asks."
+  "text": "One output port Port Message Connect to 1 · Readings msg.display = {kind: \"observed\", device: \"tv\", power: \"on\" | \"standby\", source: \"device\", generation, observedAt} , and msg.payload the power; or, when the TV can’t be reached or refuses, msg.display = {kind: \"transport_failed\", device: \"tv\", operation, generation, reason} The display controller’s input. The reason is short and safe to show, such as timeout , http_403 or rpc_error ; the status shows it too. The TV pushes nothing, so it is read only when the controller asks."
  },
  {
   "title": "Sony Bravia",

@@ -874,7 +874,7 @@ test("display node: without a screen host, the screen's commands go out on outpu
   // The cover node's reading, as shelly cover sends it.
   await receive(node, {payload: 0, cover: {kind: "observed", position: 0, motion: "stopped", observedAt: new Date().toISOString()}});
   const screen = (savedState(node) as {observed: {screen: {position: number; state: string; source: string}}}).observed.screen;
-  assert.deepEqual([screen.position, screen.state, screen.source], [0, "closed", "cover"]);
+  assert.deepEqual([screen.position, screen.state, screen.source], [0, "closed", "device"]);
   // Its own screen host, when set, warns once.
   const own = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(displayConfig);
   t.after(() => close(own));
