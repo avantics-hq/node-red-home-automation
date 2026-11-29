@@ -136,7 +136,7 @@
       <code>offline</code> on <code>home/&lt;area&gt;/occupancy/availability</code>.</dd>
     <dt>Publish: MQTT state and Home Assistant discovery</dt><dd>an occupancy binary sensor reading that state. It includes the MQTT state, which it reads.</dd>
   </dl>
-  <p>These go on the second output; wire it to an MQTT out node. The node announces itself once the flows have
+  <p>With a <b>Broker</b>, the node publishes these itself. Without one, they go on the second output: wire it to an MQTT out node. The node announces itself once the flows have
     started, and again when it receives <code>msg.source = "startup"</code>.</p>
   <h3>Outputs</h3>
   <ol class="node-ports">

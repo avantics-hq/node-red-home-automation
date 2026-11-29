@@ -15,9 +15,9 @@
 <div class="table-wrap" role="region" aria-label="Input messages; scroll horizontally on a phone" tabindex="0"><table><caption>Input messages</caption><thead><tr><th scope="col">From</th><th scope="col">Message</th><th scope="col">Effect</th></tr></thead><tbody>
 <tr><td>Room controller, output 2</td><td><code>msg.light = {kind: "command", target, state, brightnessPct?, colorTempKelvin?, transitionSeconds?, extra?, restyle?, source, id}</code></td><td>For its own <strong>Target</strong> only: published on <code>zigbee2mqtt/&lt;device&gt;/set</code>. Others are ignored, so one wire can feed every light’s node.</td></tr>
 <tr><td>Room controller, output 2</td><td><code>msg.light = {kind: "observe", target}</code></td><td>For a light: <code>{"state": ""}</code> on <code>zigbee2mqtt/&lt;device&gt;/get</code>, asking it to report. For a group: nothing, as a group can’t be asked; the room waits for Zigbee2MQTT’s next state for it.</td></tr>
-<tr><td>MQTT in on <code>zigbee2mqtt/&lt;device&gt;/#</code></td><td>The light’s state on <code>zigbee2mqtt/&lt;device&gt;</code></td><td>A reading on output 2.</td></tr>
-<tr><td>MQTT in on <code>zigbee2mqtt/&lt;device&gt;/#</code></td><td>A command on <code>zigbee2mqtt/&lt;device&gt;/set</code></td><td>Its own echo is dropped; someone else’s becomes an <code>external</code> reading. Retained messages are ignored.</td></tr>
-<tr><td>MQTT in on <code>zigbee2mqtt/&lt;device&gt;/#</code></td><td><code>zigbee2mqtt/&lt;device&gt;/availability</code></td><td>An <code>availability</code> reading. Not for a group.</td></tr>
+<tr><td>The broker (or, without one, MQTT in) on <code>zigbee2mqtt/&lt;device&gt;/#</code></td><td>The light’s state on <code>zigbee2mqtt/&lt;device&gt;</code></td><td>A reading on output 2.</td></tr>
+<tr><td>The broker (or, without one, MQTT in) on <code>zigbee2mqtt/&lt;device&gt;/#</code></td><td>A command on <code>zigbee2mqtt/&lt;device&gt;/set</code></td><td>Its own echo is dropped; someone else’s becomes an <code>external</code> reading. Retained messages are ignored.</td></tr>
+<tr><td>The broker (or, without one, MQTT in) on <code>zigbee2mqtt/&lt;device&gt;/#</code></td><td><code>zigbee2mqtt/&lt;device&gt;/availability</code></td><td>An <code>availability</code> reading. Not for a group.</td></tr>
 </tbody></table></div>
 <p>Topics are shown with the default base topic; <code>&lt;device&gt;</code> is the friendly name. Messages on other topics are ignored.</p>
 </section>

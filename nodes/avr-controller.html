@@ -164,12 +164,14 @@
       <code>offline</code> on <code>…/availability</code>.</dd>
     <dt>Publish: MQTT state and Home Assistant discovery</dt><dd>power and source sensors, and a volume number in dB between <b>Minimum volume</b>
       and <b>Maximum volume</b>. It includes the MQTT state, which they read. A volume set there arrives on
-      <code>…/volume/set</code>; wire an MQTT in node on that topic into this node. Sets arriving within 0.3 seconds
+      <code>…/volume/set</code>, which it reads itself with a <b>Broker</b> (without one, wire an MQTT in node on that
+      topic into this node). Sets arriving within 0.3 seconds
       of each other (a slider, repeated taps) are settled to the last one, which becomes an ordinary absolute
       volume request, bounded and confirmed like any other: it waits for a power or source change in progress (such
       as a theatre activity's), and is rejected with <code>receiver-not-ready</code> while the receiver is off.</dd>
   </dl>
-  <p>These go on the third output; wire it to an MQTT out node. The node announces itself once the flows have
+  <p>With a <b>Broker</b>, it publishes these itself. Without one, they go on the third output: wire it to an MQTT
+    out node. The node announces itself once the flows have
     started, and again at <code>kind: "startup"</code>.</p>
   <h3>Broker</h3>
   <p>Choose Node-RED's <b>MQTT broker</b> node, and it publishes and reads its set topic itself: it announces everything each time the

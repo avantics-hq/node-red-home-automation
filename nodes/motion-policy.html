@@ -165,21 +165,21 @@
     motion is seen. After a restart the room controller has also forgotten which lights a person set, so it doesn't
     keep those either. With a context store, a running off-timer carries on instead.</p>
   <h3>Publishing</h3>
-  <p>Off unless switched on, and then named after the <b>Area</b>, which is needed.</p>
+  <p>Off until <b>Publish</b> is set, and then named after the <b>Area</b>, which is needed.</p>
   <dl class="message-properties">
     <dt>Publish: MQTT state</dt><dd>whether this node's motion lighting is enabled, retained <code>ON</code> or
       <code>OFF</code> on <code>home/&lt;area&gt;/motion/enabled/state</code>, and its vacancy delay in seconds on
       <code>home/&lt;area&gt;/motion/delay/state</code>, with <code>online</code> or <code>offline</code> on
       <code>home/&lt;area&gt;/motion/availability</code>. It acts on <code>ON</code>/<code>OFF</code> sent to
       <code>…/enabled/set</code> and a delay of 0 to 86400 seconds sent to <code>…/delay/set</code>, as the
-      <code>area-enabled</code> and <code>delay</code> inputs do; wire an MQTT in node on
-      <code>home/&lt;area&gt;/motion/+/set</code> into this node. The shared <code>global-enabled</code> (deprecated) is
+      <code>area-enabled</code> and <code>delay</code> inputs do (without a Broker, wire an MQTT in node on
+      <code>home/&lt;area&gt;/motion/+/set</code> into this node). The shared <code>global-enabled</code> (deprecated) is
       not published, and the switch shows this node's enable only, so motion can still be off everywhere while it
       shows on.</dd>
     <dt>Publish: MQTT state and Home Assistant discovery</dt><dd>a motion lighting switch and a vacancy delay number (in the device's
       configuration). It includes the MQTT state, which they read.</dd>
   </dl>
-  <p>These go on the second output; wire it to an MQTT out node. The node announces itself once the flows have
+  <p>With a <b>Broker</b>, the node publishes these and reads its set topics itself. Without one, they go on the second output: wire it to an MQTT out node. The node announces itself once the flows have
     started, and again when it receives <code>msg.source = "startup"</code>.</p>
   <h3>Outputs</h3>
   <ol class="node-ports">

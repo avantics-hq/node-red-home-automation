@@ -102,7 +102,7 @@
     <code>msg.cover</code>. The cover must know its position (a Shelly cover calibrated for positions). Set, the
     <b>Screen controller host</b> is this node's own connection to a Shelly Gen2 cover, also <b>deprecated</b> and
     removed in 7.0.</p>
-  <p>The other devices are reached directly over their LAN APIs. The <b>Screen controller host</b> is a Shelly Gen2 cover (its <code>Cover</code> RPC). For
+  <p>With the deprecated hosts set, the node reaches those devices directly over their LAN APIs instead. The <b>Screen controller host</b> is a Shelly Gen2 cover (its <code>Cover</code> RPC). For
     projector mode it opens the screen to the <b>Screen viewing position</b> (a percentage of its travel) and confirms it
     within the <b>Screen position tolerance</b>; left empty, it uses the screen's own open command and confirms the
     screen fully open. Other modes close it with its own close, which runs to the end and restores a position the

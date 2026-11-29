@@ -170,8 +170,9 @@
   <ol>
     <li>Output 1 → each <b>room lighting controller</b> whose lights it sets.</li>
     <li>Output 2 → each <b>motion lighting policy</b> it should pause while on.</li>
-    <li>Output 3 → an <b>MQTT out</b> node, when it publishes its switch for Home Assistant, with an <b>MQTT in</b>
-      node on <code>home/&lt;area&gt;/scene/&lt;name&gt;/set</code> into this node.</li>
+    <li>Output 3: with a <b>Broker</b>, nothing; it publishes its switch for Home Assistant and reads its set topic
+      itself. Without one, an <b>MQTT out</b> node, with an <b>MQTT in</b> node on
+      <code>home/&lt;area&gt;/scene/&lt;name&gt;/set</code> into this node.</li>
   </ol>
   <h3>Inputs</h3>
   <dl class="message-properties">
