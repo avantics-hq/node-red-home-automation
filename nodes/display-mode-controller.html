@@ -44,12 +44,19 @@
       projectorOffWatts: {value: 10, required: true, validate: RED.validators.number()},
       projectorPowerFallback: {value: false},
       // A new node: set_power, for a broadlink ir node on output 3. Not set
-      // (saved before 6.6): the toggles on output 1, deprecated.
+      // (saved before 6.7): the toggles on output 1, deprecated.
       projectorPower: {value: "set-power"},
       transportTimeoutMs: {value: 5000, required: true, validate: RED.validators.number()}
     },
     credentials: {tvPsk: {type: "password"}},
     // Once the new host is set, the removed name goes.
+    // A node saved before the setting existed has none: it still sends the
+    // toggles, so the dialog shows that, rather than a blank choice.
+    oneditprepare: function () {
+      if (this.projectorPower === undefined || this.projectorPower === null || this.projectorPower === "") {
+        $("#node-input-projectorPower").val("toggle");
+      }
+    },
     oneditsave: function () {
       if (String($("#node-input-projectorPowerMeterHost").val() || "").trim() !== "") this.projectorMeterHost = "";
     },
@@ -125,7 +132,7 @@
     Shelly. A node still naming
     that host <code>projectorMeterHost</code>, as before 5.0, is an invalid configuration, in the editor and when
     deployed: that name was removed in 6.0, so set <b>Projector power meter host</b>.</p>
-  <p>The projector's power goes out on output 3 as <code>msg.display_command = {device: "projector", operation: "set_power", power: "on" | "standby"}</code>, with <b>Projector power</b> set to set_power (a new node's default), for a <b>broadlink ir</b> node, which presses the projector's button and its confirm press: this node judges by the projector's power reading and sends it only when the reading differs. A node saved before 6.6 sends power toggles on output 1 instead (<code>msg.payload = "power"</code> with <code>msg.display_command</code>), and its own confirm press: deprecated, removed in 7.0, with a warning once per deploy and a note on the status. Enable “Projector power is fallback” to include its use in activity metrics. Output 2 emits observed state plus ready, manual-override, failed, rejected and superseded results, and <code>msg.theatre</code> target state for the theatre activity controller: wire it straight back to that controller. Output 3 carries the device commands: the TV's, when there is no TV host; the screen's, when there is no screen host; and the projector's power queries when there is no meter host (below). Each device node acts only on its own commands.</p>
+  <p>The projector's power goes out on output 3 as <code>msg.display_command = {device: "projector", operation: "set_power", power: "on" | "standby"}</code>, with <b>Projector power</b> set to set_power (a new node's default), for a <b>broadlink ir</b> node, which presses the projector's button and its confirm press: this node judges by the projector's power reading and sends it only when the reading differs. A node saved before 6.7 sends power toggles on output 1 instead (<code>msg.payload = "power"</code> with <code>msg.display_command</code>), and its own confirm press: deprecated, removed in 7.0, with a warning once per deploy and a note on the status. Enable “Projector power is fallback” to include its use in activity metrics. Output 2 emits observed state plus ready, manual-override, failed, rejected and superseded results, and <code>msg.theatre</code> target state for the theatre activity controller: wire it straight back to that controller. Output 3 carries the device commands: the TV's, when there is no TV host; the screen's, when there is no screen host; and the projector's power queries when there is no meter host (below). Each device node acts only on its own commands.</p>
   <h3>Projector power from your own flow</h3>
   <p>Leave <b>Projector power meter host</b> empty to report the projector's power from any meter or adapter: send
     <code>msg.display = {kind: "observed", device: "projector", power: "on"}</code> (<code>"on"</code>,

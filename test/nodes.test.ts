@@ -1291,6 +1291,19 @@ test("the circadian lighting policy rejects an unusable wake and bed schedule at
   }
 });
 
+test("every example display controller on set_power wires its broadlink ir node from output 3, not output 1", () => {
+  for (const name of ["Home theatre activity.json", "Home theatre equipment.json"]) {
+    const flow = JSON.parse(readFileSync(resolve(__dirname, "../../examples", name), "utf8")) as
+      Array<{id: string; type: string; projectorPower?: string; wires?: string[][]}>;
+    const blasters = new Set(flow.filter((node) => node.type === "home-device-broadlink-ir").map((node) => node.id));
+    for (const display of flow.filter((node) => node.type === "home-display-mode-controller")) {
+      assert.equal(display.projectorPower, "set-power", name);
+      assert.deepEqual((display.wires?.[0] ?? []).filter((id) => blasters.has(id)), [], `${name}: no blaster on output 1`);
+      assert.equal((display.wires?.[2] ?? []).filter((id) => blasters.has(id)).length, 1, `${name}: the blaster on output 3`);
+    }
+  }
+});
+
 test("the example theatre flow reaches ready with no translation and stays ready through refreshes", async (t) => {
   t.mock.timers.enable({apis: ["setTimeout", "setInterval", "Date"], now: Date.parse("2026-11-23T20:00:00Z")});
   const flow = JSON.parse(readFileSync(resolve(__dirname, "../../examples/Home theatre activity.json"), "utf8")) as

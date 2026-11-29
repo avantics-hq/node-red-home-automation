@@ -584,3 +584,18 @@ test("a 5.x room's topic targets survive an editor deploy (Targets JSON is one s
   assert.equal(loaded.targets, targets);
   assert.deepEqual(targetsWithTopics(loaded.targets), ["ceiling"]);
 });
+
+test("a display node saved before Projector power shows the toggles it still sends, not a blank choice (L2 P1)", () => {
+  const $ = dialog();
+  const definition = editorDefinition("display-mode-controller.html", $);
+  // Loaded as the editor loads a saved node: no defaults filled in.
+  const saved = asLoaded(definition, {type: "home-display-mode-controller"});
+  assert.equal(saved.projectorPower, undefined);
+  definition.oneditprepare!.call(saved);
+  assert.equal($.values["#node-input-projectorPower"], "toggle");
+  // A node with the setting keeps what it has.
+  const $2 = dialog({"#node-input-projectorPower": "set-power"});
+  const fresh = editorDefinition("display-mode-controller.html", $2);
+  fresh.oneditprepare!.call({projectorPower: "set-power"});
+  assert.equal($2.values["#node-input-projectorPower"], "set-power");
+});

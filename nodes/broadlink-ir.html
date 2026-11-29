@@ -58,7 +58,7 @@
     RM4 mini's framing, which that description doesn't cover, is still to be confirmed on a real blaster.</p>
   <h3>Wiring</h3>
   <p>The display controller's output 3 (with its <b>Projector power</b> set to set_power) into this node. Its
-    output carries the result; leave it unwired, or send it to a Debug node. A display controller saved before 6.6
+    output carries the result; leave it unwired, or send it to a Debug node. A display controller saved before 6.7
     sends power toggles on output 1 instead (deprecated): wire that in until you switch it.</p>
   <h3>Inputs</h3>
   <dl class="message-properties">
@@ -66,7 +66,7 @@
     <dd>The display controller's <code>{device: "projector", operation: "set_power", power: "on" | "standby",
       generation}</code> from output 3: on is one press of the power code; standby is a press, and, with
       <b>Confirm press after</b> set, a second press that long after (for a projector that asks to confirm). Or, from a
-      controller saved before 6.6 (deprecated), its <code>power_toggle</code> from output 1: one press.</dd>
+      controller saved before 6.7 (deprecated), its <code>power_toggle</code> from output 1: one press.</dd>
     <dt>display <span class="property-type">object</span></dt>
     <dd>The same as <code>{kind: "command", device: "projector", operation: "power_toggle", generation}</code>.</dd>
     <dt>broadlink <span class="property-type">object</span></dt>
