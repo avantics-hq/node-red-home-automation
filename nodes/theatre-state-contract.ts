@@ -95,6 +95,8 @@ const registerTheatreStateContract: NodeInitializer = (RED) => {
       outputs: 2,
       startupMessage: {theatreStateContract: {kind: "startup"}},
       statusTopic: controllerConfig.discovery ? controllerConfig.discoveryPrefix + "/status" : null,
+      // A reconnect: its startup only refreshes.
+      reconnect: "startup",
       // What a flow sends instead of a set topic.
       wiredForm: 'msg.theatre = {kind: "request", requestId, activity}',
       setTopics: [theatreTopic(controllerConfig.baseTopic, "request")]

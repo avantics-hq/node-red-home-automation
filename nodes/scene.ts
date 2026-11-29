@@ -90,6 +90,8 @@ const registerScene: NodeInitializer = (RED) => {
       outputs: 3,
       startupMessage: {scene: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
+      // A reconnect: its startup only refreshes.
+      reconnect: "startup",
       // What a flow sends instead of a set topic.
       wiredForm: 'msg.scene = {kind: "start"} or {kind: "end"}',
       setTopics: publishesState(publishing) ? [sceneCommandTopic(publishing)] : []

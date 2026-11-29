@@ -40,18 +40,28 @@ export function mqttConnected(msg: InputMessage): boolean {
 // Handle each input; an error is reported against the message and ends it.
 // With a startup message, a node that announces itself takes a Status
 // node's "MQTT out connected" as that startup message, so it announces again
-// once the broker can take it; any other Status node message is ignored, and
-// traced. Any other message is handled as it is.
+// once the broker can take it. The first per deploy is its start; a later
+// one is a reconnect, which runs `reconnect` when given (an announcement
+// only, so work in flight carries on) and the startup message otherwise.
+// Any other Status node message is ignored, and traced. Any other message
+// is handled as it is.
 export function onInput(
   node: Node,
   handle: (msg: InputMessage, send: Send) => void,
-  startup?: {message: Record<string, unknown>; trace: TraceMetadata}
+  startup?: {message: Record<string, unknown>; trace: TraceMetadata; reconnect?: (send: Send) => void}
 ): void {
+  let connectedBefore = false;
   node.on("input", (msg, send, done) => {
     try {
       const input = msg as InputMessage;
       if (startup && mqttConnected(input)) {
-        handle(structuredClone(startup.message) as InputMessage, send);
+        if (connectedBefore && startup.reconnect) {
+          startup.reconnect(send);
+          appendTrace(node.context(), startup.trace, [{event: "broker", outcome: "reconnected", reason: "announced", details: {}}]);
+        } else {
+          connectedBefore = true;
+          handle(structuredClone(startup.message) as InputMessage, send);
+        }
       } else if (startup && fromStatusNode(input)) {
         const status = input.status as {text?: unknown; source: {type?: unknown}};
         appendTrace(node.context(), startup.trace, [{event: "input", outcome: "ignored", reason: "status-message",

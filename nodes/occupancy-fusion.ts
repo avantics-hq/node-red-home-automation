@@ -102,6 +102,8 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
       outputs: 2,
       startupMessage: {source: "startup"},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
+      // A reconnect: its startup only refreshes.
+      reconnect: "startup",
       // What a flow sends instead of a set topic.
       wiredForm: "its motion and presence messages",
       setTopics: []

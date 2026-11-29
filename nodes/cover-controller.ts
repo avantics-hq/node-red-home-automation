@@ -123,6 +123,8 @@ const registerCoverController: NodeInitializer = (RED) => {
       outputs: 4,
       startupMessage: {cover: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
+      // A reconnect: its startup would abandon a request in flight.
+      reconnect: "announce",
       // What a flow sends instead of a set topic.
       wiredForm: 'msg.payload = "open", "close", "stop" or a position',
       setTopics: publishesState(publishing)

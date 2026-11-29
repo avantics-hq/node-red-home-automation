@@ -133,6 +133,8 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       startupMessage: {lighting: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
       // Following a house, the wake and bed times are the house's to set.
+      // A reconnect: its startup only refreshes.
+      reconnect: "startup",
       // What a flow sends instead of a set topic.
       wiredForm: 'msg.lighting = {kind: "circadian" or "sleep", enabled} or {kind: "schedule", wakeTime, bedTime}',
       setTopics: publishesState(publishing) ? [

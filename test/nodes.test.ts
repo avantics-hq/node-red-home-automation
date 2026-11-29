@@ -3565,6 +3565,90 @@ test("set topics from the broker are the node's own requests: a scene started an
   assert.deepEqual(commands.map((command) => [command?.operation, command?.position]), [["set_position", 100]]);
 });
 
+test("a broker reconnect keeps a receiver's volume change in flight, and republishes its state (#248)", async (t) => {
+  const broker = fakeBroker();
+  builtNodes.set("broker-avr-reconnect", broker);
+  const node = new (runtime(registerAvr).Constructor)({id: "avr-reconnect", area: "den", sources: JSON.stringify({shield: "SAT/CBL"}),
+    minVolumeDb: -70, maxVolumeDb: -30, homeAssistant: "discovery", broker: "broker-avr-reconnect"});
+  t.after(() => close(node));
+  broker.connect();
+  await receive(node, {avr: {kind: "observed", line: "PWON\rZMON\rSISAT/CBL\rMV31\r"}});
+  const requested = await receive<SendEnvelope>(node, {avr: {kind: "volume", requestId: "vol-1", mode: "absolute", valueDb: -45}});
+  const commands = requested.flatMap((envelope) => envelope[0] ?? []).map(({payload}) => String(payload));
+  assert.deepEqual(commands, ["MV35\r"]);
+  // The broker drops and comes back: only Home Assistant's side reconnected.
+  broker.disconnect();
+  broker.published.length = 0;
+  const sentBefore = node.sent.length;
+  broker.connect();
+  const after = (node.sent.slice(sentBefore) as SendEnvelope[]).flatMap((envelope) => [...(envelope[0] ?? []), ...(envelope[1] ?? [])]);
+  assert.ok(!after.some((message) => (message as {avr?: {kind: string}}).avr?.kind === "volume_failed"), JSON.stringify(after));
+  assert.equal((node.context().get("state") as {volumeRequest: {requestId: string} | null}).volumeRequest?.requestId, "vol-1", "still in flight");
+  assert.ok(broker.published.some(({topic}) => topic === "home/den/receiver/volume/state"), "its state republished");
+  assert.equal(traces(node).at(-1)?.reason, "announced");
+  // And it completes as before.
+  const confirmed = await receive<SendEnvelope>(node, {avr: {kind: "observed", line: "MV35\r"}});
+  assert.ok(confirmed.flatMap((envelope) => envelope[1] ?? []).some((message) => (message as {avr?: {kind: string; requestId?: string}}).avr?.kind === "volume_ready"));
+});
+
+test("a broker reconnect keeps a cover's move in flight, and republishes its state (#248)", async (t) => {
+  const broker = fakeBroker();
+  builtNodes.set("broker-cover-reconnect", broker);
+  const cover = new (runtime(registerCover).Constructor)({id: "cover-reconnect", area: "test", topicName: "left", homeAssistant: "discovery", broker: "broker-cover-reconnect"});
+  t.after(() => close(cover));
+  broker.connect();
+  await receive(cover, {cover: {kind: "observed", position: 0, observedAt: new Date().toISOString()}});
+  const moving = await receive<SendEnvelope>(cover, {payload: "open"});
+  assert.deepEqual(moving.flatMap((envelope) => envelope[0] ?? []).map((message) => (message as {cover_command?: {operation: string}}).cover_command?.operation), ["set_position"]);
+  broker.disconnect();
+  broker.published.length = 0;
+  const sentBefore = cover.sent.length;
+  broker.connect();
+  const commands = (cover.sent.slice(sentBefore) as SendEnvelope[]).flatMap((envelope) => envelope[0] ?? [])
+    .map((message) => (message as {cover_command?: {operation: string}}).cover_command?.operation);
+  assert.deepEqual(commands, [], "no re-observe replacing the move");
+  assert.equal((cover.context().get("state") as {pending: {operation: string} | null}).pending?.operation, "set_position", "still moving");
+  assert.ok(broker.published.some(({topic}) => topic.startsWith("home/test/cover/left")), "its state republished");
+  // A real start (a new deploy of the node) still starts afresh: its first connect runs its startup.
+  const fresh = fakeBroker();
+  builtNodes.set("broker-cover-fresh", fresh);
+  const restarted = new (runtime(registerCover).Constructor)({id: "cover-fresh", area: "test", topicName: "right", homeAssistant: "discovery", broker: "broker-cover-fresh"});
+  t.after(() => close(restarted));
+  fresh.connect();
+  assert.equal(traces(restarted).some(({event}) => event === "startup"), true);
+});
+
+test("without a broker, a Status node's later 'connected' keeps a receiver's volume change and a cover's move in flight (#248)", async (t) => {
+  const connected = () => mqttStatus("mqtt out", "green", "node-red:common.status.connected");
+  const avrRuntime = runtime(registerAvr);
+  const avr = new avrRuntime.Constructor({id: "avr-status", area: "den", sources: JSON.stringify({shield: "SAT/CBL"}),
+    minVolumeDb: -70, maxVolumeDb: -30, homeAssistant: "discovery"});
+  t.after(() => close(avr));
+  avrRuntime.events.emit("flows:started");
+  await receive(avr, connected());
+  await receive(avr, {avr: {kind: "observed", line: "PWON\rZMON\rSISAT/CBL\rMV31\r"}});
+  const requested = await receive<SendEnvelope>(avr, {avr: {kind: "volume", requestId: "vol-2", mode: "absolute", valueDb: -45}});
+  assert.deepEqual(requested.flatMap((envelope) => envelope[0] ?? []).map(({payload}) => String(payload)), ["MV35\r"]);
+  // MQTT out reconnects: its Status node says connected again.
+  const again = await receive<SendEnvelope>(avr, connected());
+  assert.ok(!again.flatMap((envelope) => envelope[1] ?? []).some((message) => (message as {avr?: {kind: string}}).avr?.kind === "volume_failed"));
+  assert.equal((avr.context().get("state") as {volumeRequest: {requestId: string} | null}).volumeRequest?.requestId, "vol-2");
+  assert.ok(again.flatMap((envelope) => envelope[2] ?? []).some(({topic}) => topic === "home/den/receiver/volume/state"), "its state republished");
+  assert.equal(traces(avr).at(-1)?.reason, "announced");
+
+  const coverRuntime = runtime(registerCover);
+  const cover = new coverRuntime.Constructor({id: "cover-status", area: "test", topicName: "left", homeAssistant: "discovery"});
+  t.after(() => close(cover));
+  coverRuntime.events.emit("flows:started");
+  await receive(cover, connected());
+  await receive(cover, {cover: {kind: "observed", position: 0, observedAt: new Date().toISOString()}});
+  await receive(cover, {payload: "open"});
+  const reconnected = await receive<SendEnvelope>(cover, connected());
+  assert.deepEqual(reconnected.flatMap((envelope) => envelope[0] ?? []), [], "no re-observe replacing the move");
+  assert.equal((cover.context().get("state") as {pending: {operation: string} | null}).pending?.operation, "set_position");
+  assert.ok(reconnected.flatMap((envelope) => envelope[3] ?? []).length > 0, "its state republished");
+});
+
 test("with a broker, each connect runs a node's own startup, not just its announcement (#202)", async (t) => {
   type Envelope = Array<Array<Record<string, unknown>> | Record<string, unknown> | null>;
   const port = (sent: unknown[], index: number) => sent.flatMap((envelope) => {
