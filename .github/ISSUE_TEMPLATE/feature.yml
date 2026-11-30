@@ -2,7 +2,7 @@
 name: Feature request
 description: Suggest new or changed package behavior
 title: "[Feature]: "
-labels: []
+labels: [enhancement]
 body:
   - type: markdown
     attributes:
