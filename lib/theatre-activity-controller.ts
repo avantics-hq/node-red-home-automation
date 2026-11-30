@@ -325,7 +325,10 @@ export function transitionTheatre(
       if (!optional) continue;
       const targetState = state.targets[target];
       if (!targetState) {
-        state.degraded.push({target, reason: state.unobserved.includes(target) ? "unobserved" : "unconfirmed"});
+        // Never answered this request: unobserved after a recovery, not
+        // responding once its refreshes ran out (#266), unconfirmed until then.
+        state.degraded.push({target, reason: state.unobserved.includes(target) ? "unobserved"
+          : state.refreshPending[target]?.exhausted ? "no-response" : "unconfirmed"});
       } else if (!isFresh(targetState, nowMs, config.freshnessMs)) {
         state.degraded.push({target, reason: "stale"});
       } else if (targetState.status !== "ready") {
@@ -444,7 +447,8 @@ export function transitionTheatre(
   // Send the refreshes planned for this moment (see theatre-refresh).
   function tickRefreshes() {
     const plan = planRefreshes(state.refreshPending, (target) => observationTime(state.targets[target]),
-      state.desired !== null, config.freshnessMs, nowMs);
+      state.desired !== null, config.freshnessMs, nowMs,
+      state.desired ? observationTime({observedAt: state.desired.requestedAt}) : null);
     state.refreshPending = plan.pending;
     for (const action of plan.actions) {
       if (action.kind === "give-up") {

@@ -431,8 +431,9 @@ test("a stale target while ready is refreshed without leaving ready", () => {
 
   assert.equal(result.state.phase, "ready");
   assert.equal(result.state.currentActivity, "projector_shield");
+  // Lighting, which hasn't answered this request at all, is asked too (#266).
   assert.deepEqual(result.commands.map((command) => command.target).sort(), [
-    "avr", "backlighting", "display", "source"
+    "avr", "backlighting", "display", "lighting", "source"
   ]);
   assert.deepEqual(result.state.degraded.filter(({reason}) => reason === "stale").map(({target}) => target).sort(), [
     "avr", "backlighting", "display", "source"
@@ -641,12 +642,13 @@ test("an unanswered refresh is retried a bounded number of times, then reported"
     reported.push(result.traces.filter((entry) => entry.event === "refresh" && entry.outcome === "no-response").length);
   }
   // First refresh, two retries, then each target is reported once and asked
-  // again a freshness window later.
-  assert.deepEqual(sent, [4, 4, 4, 0, 0, 4]);
-  assert.deepEqual(reported, [0, 0, 0, 4, 0, 0]);
+  // again a freshness window later. Lighting, which never answered this
+  // request, is asked and reported with them (#266).
+  assert.deepEqual(sent, [5, 5, 5, 0, 0, 5]);
+  assert.deepEqual(reported, [0, 0, 0, 5, 0, 0]);
   assert.equal(result.state.phase, "ready");
   assert.deepEqual(Object.fromEntries(result.state.degraded.map(({target: name, reason}) => [name, reason])), {
-    lighting: "unconfirmed", display: "no-response", avr: "no-response", backlighting: "no-response", source: "no-response"
+    lighting: "no-response", display: "no-response", avr: "no-response", backlighting: "no-response", source: "no-response"
   });
   assert.equal(result.state.metrics.targets.avr.availability, "unavailable");
   const assessment = evaluateTheatreSlo(undefined, sloSnapshot(result.state), {}, at(32));
@@ -1082,4 +1084,52 @@ test("after a start with nothing saved, two activities that differ only in the s
   for (let seconds = 5; seconds <= 120 && result.state.phase === "recovering"; seconds += 5) result = run(result.state, {kind: "tick"}, seconds);
   assert.deepEqual([result.state.phase, result.state.currentActivity], ["idle", "unknown"]);
   assert.equal(result.traces.find((entry) => entry.event === "recovery" && entry.outcome === "unknown")?.reason, "ambiguous");
+});
+
+test("a required target silent for the request is refreshed after a wait, then fails the activity naming it, not confirming for ever (#266)", () => {
+  let result = request(undefined, "tv_shield", 1);
+  // Everything but the receiver answers.
+  result = target(result.state, "display", "ready", 1, 1);
+  result = target(result.state, "backlighting", "ready", 1, 1.1);
+  result = target(result.state, "source", "ready", 1, 1.2);
+  assert.equal(result.state.phase, "confirming");
+  // Before half a freshness window, nothing is asked.
+  result = apply(result.state, {kind: "tick", generation: 1}, 4);
+  assert.equal(result.commands.some((command) => command.target === "avr"), false);
+  // Then the silent receiver is refreshed, with the request's wanted values, and retried.
+  const asked: number[] = [];
+  for (const seconds of [5, 10, 15]) {
+    result = apply(result.state, {kind: "tick", generation: 1}, seconds);
+    const refresh = result.commands.filter((command) => command.target === "avr");
+    asked.push(refresh.length);
+    if (refresh.length) assert.equal(refresh[0]!.kind, "refresh");
+  }
+  assert.deepEqual(asked, [1, 1, 1]);
+  // Still silent: it fails, naming the receiver.
+  result = apply(result.state, {kind: "tick", generation: 1}, 20);
+  assert.equal(result.state.phase, "failed");
+  assert.equal(result.state.failure?.reason, "no-response");
+  assert.equal(result.state.targets.avr?.status, "unavailable");
+  assert.equal(result.traces.some((entry) => entry.event === "refresh" && entry.outcome === "no-response" &&
+    (entry.details as {target?: string}).target === "avr"), true);
+});
+
+test("a target that answers the refresh completes the activity (#266)", () => {
+  let result = request(undefined, "tv_shield", 1);
+  result = target(result.state, "display", "ready", 1, 1);
+  result = target(result.state, "backlighting", "ready", 1, 1.1);
+  result = target(result.state, "source", "ready", 1, 1.2);
+  result = apply(result.state, {kind: "tick", generation: 1}, 5);
+  assert.equal(result.commands.some((command) => command.target === "avr"), true);
+  result = target(result.state, "avr", "ready", 1, 5.5);
+  assert.equal(result.state.phase, "ready");
+});
+
+test("an optional target silent for the request is asked, then shown as not responding, without holding ready back (#266)", () => {
+  let result = confirmActivity("tv_shield", 1);
+  assert.equal(result.state.phase, "ready");
+  assert.equal(result.state.degraded.find(({target: name}) => name === "lighting")?.reason, "unconfirmed");
+  for (const seconds of [5, 10, 15, 20]) result = apply(result.state, {kind: "tick", generation: 1}, seconds);
+  assert.equal(result.state.phase, "ready");
+  assert.equal(result.state.degraded.find(({target: name}) => name === "lighting")?.reason, "no-response");
 });
