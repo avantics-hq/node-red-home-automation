@@ -73,6 +73,8 @@ Home Assistant. A light that only switches on and off can be marked
 `"onOffOnly": true` in the room's targets: it is never sent brightness, colour
 or a transition.
 Example: [`Room lighting.json`](https://github.com/avantics-hq/node-red-home-automation/blob/main/examples/Room%20lighting.json).
+The sensor and button nodes: [`Presence and motion.json`](https://github.com/avantics-hq/node-red-home-automation/blob/main/examples/Presence%20and%20motion.json)
+and [`Wall buttons.json`](https://github.com/avantics-hq/node-red-home-automation/blob/main/examples/Wall%20buttons.json).
 
 The room controller reaches each light through an adapter: a **zigbee2mqtt
 light** node per Zigbee2MQTT light or group. Wire the room's second output into

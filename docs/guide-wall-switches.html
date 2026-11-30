@@ -47,6 +47,7 @@ return msg;</code></pre></div>
 <li><strong>Match the targets.</strong><p>Set the policy’s <strong>Targets</strong> to the ids of the room controller targets the switch controls. The default is <code>["main"]</code>.</p></li>
 <li><strong>Keep the window short.</strong><p>Leave <strong>Raw-edge window ms</strong> at <code>500</code> unless two quick flips are not being seen as a double press.</p></li>
 <li><strong>Try it without a switch.</strong><p>The <a href="https://github.com/avantics-hq/node-red-home-automation/blob/main/examples/Room%20lighting.json">Room lighting example</a> has a “wall switch edge” Inject node that sends <code>msg.source = "switch"</code> with <code>{"state":true}</code> into a switch policy wired to a room controller.</p></li>
+<li><strong>Zigbee2MQTT buttons.</strong><p>The <a href="https://github.com/avantics-hq/node-red-home-automation/blob/main/examples/Wall%20buttons.json">Wall buttons example</a> wires a zigbee2mqtt button node per supported model (SONOFF SNZB-01, IKEA RODRET, Philips Hue tap dial) into the switch policy and a room.</p></li>
 </ol>
 </section>
 <section id="shelly-relay"><h2>Wire a Shelly relay behind a wall switch</h2>

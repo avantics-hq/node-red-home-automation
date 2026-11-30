@@ -1,0 +1,155 @@
+[
+  {
+    "id": "example-presence-motion-comment",
+    "type": "comment",
+    "name": "Presence and motion example",
+    "info": "Needs: a motion or presence sensor on your broker: a Zigbee2MQTT motion sensor, an Everything Presence One or an Apollo R PRO-1 (ESPHome, with MQTT on). Keep the ones you have and delete the rest.\n\nEach sensor node sends its motion and presence (output 1) to occupancy fusion, and its light level (output 2) to the motion lighting policy, as true or false and lux: no function nodes. Occupancy fusion's Presence sensor is set to hold, so a presence sensor (mmWave radar) keeps a room occupied that motion made occupied while someone sits still. The motion lighting policy turns occupancy and the light level into lighting intents for the room lighting controller.\n\nSet each sensor's friendly name (Zigbee2MQTT) or device name (ESPHome), and wire the motion policy's output to your room lighting controller. As Node-RED starts, the ESPHome sensors' retained states give the room as it is, so an empty room starts its vacancy and an occupied one switches nothing on.\n\nBefore deploying, open the \"your MQTT broker\" config node (any node's Broker setting) and set your broker's host: every node here that talks MQTT subscribes and publishes through it, with no MQTT in, MQTT out or status nodes.",
+    "x": 240,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "example-presence-motion-z2m-sensor",
+    "type": "home-z2m-sensor",
+    "name": "",
+    "broker": "example-mqtt-broker",
+    "baseTopic": "zigbee2mqtt",
+    "friendlyName": "your/motion-sensor",
+    "occupancyIs": "motion",
+    "x": 200,
+    "y": 120,
+    "wires": [
+      [
+        "example-presence-motion-fusion"
+      ],
+      [
+        "example-presence-motion-motion"
+      ]
+    ]
+  },
+  {
+    "id": "example-presence-motion-ep1",
+    "type": "home-everything-presence-one",
+    "name": "",
+    "broker": "example-mqtt-broker",
+    "device": "your-everything-presence-one",
+    "discoveryPrefix": "homeassistant",
+    "x": 220,
+    "y": 200,
+    "wires": [
+      [
+        "example-presence-motion-fusion"
+      ],
+      [
+        "example-presence-motion-motion"
+      ]
+    ]
+  },
+  {
+    "id": "example-presence-motion-apollo",
+    "type": "home-apollo-r-pro-1",
+    "name": "",
+    "broker": "example-mqtt-broker",
+    "device": "your-apollo-r-pro-1",
+    "discoveryPrefix": "homeassistant",
+    "x": 210,
+    "y": 280,
+    "wires": [
+      [
+        "example-presence-motion-fusion"
+      ],
+      [
+        "example-presence-motion-motion"
+      ]
+    ]
+  },
+  {
+    "id": "example-presence-motion-fusion",
+    "type": "home-occupancy-fusion",
+    "name": "",
+    "area": "",
+    "presenceMode": "hold",
+    "homeAssistant": "off",
+    "broker": "example-mqtt-broker",
+    "discoveryPrefix": "homeassistant",
+    "idScheme": "node",
+    "x": 480,
+    "y": 160,
+    "wires": [
+      [
+        "example-presence-motion-motion"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "example-presence-motion-motion",
+    "type": "home-motion-lighting-policy",
+    "name": "",
+    "area": "",
+    "onTargets": "[\"main\"]",
+    "offTargets": "[\"main\"]",
+    "defaultDelaySeconds": 120,
+    "defaultIlluminanceCutoff": 10,
+    "maxPauseSeconds": 600,
+    "homeAssistant": "off",
+    "broker": "example-mqtt-broker",
+    "discoveryPrefix": "homeassistant",
+    "idScheme": "node",
+    "x": 720,
+    "y": 200,
+    "wires": [
+      [
+        "example-presence-motion-intents"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "example-presence-motion-intents",
+    "type": "debug",
+    "name": "to your room lighting controller",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 990,
+    "y": 200,
+    "wires": []
+  },
+  {
+    "id": "example-mqtt-broker",
+    "type": "mqtt-broker",
+    "name": "your MQTT broker",
+    "broker": "your-mqtt-broker",
+    "port": 1883,
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": 4,
+    "keepalive": 60,
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  }
+]

@@ -7,6 +7,7 @@
 // <dir> holds node-red and the packed package in node_modules and is used as
 // the Node-RED userDir.
 import {createRequire} from "node:module";
+import {EventEmitter} from "node:events";
 import {readdirSync, readFileSync} from "node:fs";
 import {dirname, join, resolve} from "node:path";
 
@@ -89,6 +90,15 @@ async function checkExamples() {
   const examplesDir = join(dirname(require.resolve(`${packageName}/package.json`)), "examples");
   const statuses = new Map();
   RED.events.on("node-status", (event) => statuses.set(event.id, event.status));
+  // A node's warning that a setting or wiring is on its way out (a
+  // deprecation, a Broker 7.0 requires, a renamed type): an example must
+  // show the current way, so none may say one.
+  const outgoing = [];
+  const handler = new EventEmitter();
+  handler.on("log", (entry) => {
+    if (entry.level === RED.log.WARN && entry.id && /deprecated|7\.0|renamed/i.test(String(entry.msg))) outgoing.push(entry);
+  });
+  RED.log.addHandler(handler);
   const problems = [];
   for (const file of readdirSync(examplesDir).filter((name) => name.endsWith(".json")).sort()) {
     // The example's broker never connects (no network here): its nodes
@@ -97,12 +107,20 @@ async function checkExamples() {
       .map((node) => (node.type === "mqtt-broker" ? {...node, autoConnect: false} : node));
     const tab = {id: "smoke0example0tab", type: "tab", label: file};
     statuses.clear();
+    outgoing.length = 0;
     // Config nodes have no tab.
     await RED.runtime.flows.setFlows({flows: {flows: [tab, ...flow.map((node) => (node.type === "mqtt-broker" ? node : {...node, z: tab.id}))]}, deploymentType: "full"});
     await new Promise((done) => setTimeout(done, 200));
+    // Each inject fired once, so what it sends is what the example teaches:
+    // none of it may be a shape on its way out.
+    for (const inject of flow.filter((node) => node.type === "inject")) RED.nodes.getNode(inject.id)?.receive({});
+    await new Promise((done) => setTimeout(done, 300));
     const notCreated = flow.filter((node) => !RED.nodes.getNode(node.id)).map((node) => node.type);
     const invalid = flow.filter((node) => statuses.get(node.id)?.text === "invalid configuration").map((node) => node.type);
-    console.log(JSON.stringify({example: file, nodes: flow.length, notCreated, invalidConfiguration: invalid}));
+    const ids = new Set(flow.map((node) => node.id));
+    const warned = outgoing.filter((entry) => ids.has(entry.id)).map((entry) => `${entry.type}: ${entry.msg}`);
+    console.log(JSON.stringify({example: file, nodes: flow.length, notCreated, invalidConfiguration: invalid, outgoingWarnings: warned}));
+    if (warned.length) problems.push(`${file}: warns of something on its way out: ${warned.join(" | ")}`);
     if (notCreated.length) problems.push(`${file}: not created: ${notCreated.join(", ")}`);
     const unexpected = invalid.filter((type) => !expectedInvalid.has(type));
     if (unexpected.length) problems.push(`${file}: invalid configuration: ${unexpected.join(", ")}`);
