@@ -3,12 +3,14 @@
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {wallInputStatus, type WallInputStatus} from "../lib/wall-input";
 import {
+  DEVICE_ACTION_PAYLOAD,
   transitionSwitchPolicy,
   type SwitchPolicyConfig,
   type SwitchPolicyInput,
   type SwitchPolicyState
 } from "../lib/switch-policy";
 import {guarded, invalidConfig, onInput, optionalArea, runReducer, type Send} from "./adapter";
+import {inputNotice} from "./input-notice";
 import {jsonSetting, numberSetting} from "../lib/settings";
 
 interface SwitchLightingPolicyConfig extends NodeDef {
@@ -62,6 +64,10 @@ const registerSwitchPolicy: NodeInitializer = (RED) => {
       return;
     }
 
+    // A device's own report as the action is deprecated: said once per
+    // deploy, and on the status.
+    const tell = inputNotice(node, {area: policyConfig.area, component: "switch-policy"});
+
     function updateStatus(status: WallInputStatus) {
       if (status.phase === "fresh") {
         node.status({fill: "green", shape: "dot", text: `switch fresh · ${ageText(status.ageMs)}`});
@@ -98,6 +104,19 @@ const registerSwitchPolicy: NodeInitializer = (RED) => {
         }
       }
       updateStatus(result.status);
+      // A press it has no use for (long, so far): said once per deploy, and
+      // on the status, never ignored in silence.
+      for (const entry of result.traces.filter(({reason}) => reason === "unsupported-action")) {
+        const action = String(entry.details.action ?? "") || "an empty action";
+        tell(`unsupported-action:${action}`, `a ${action} press isn't used by the switch policy: it acts on single (toggle) ` +
+          "and double (on, full brightness) only, so nothing was done. Wire the same button to your own flow if you want it " +
+          "to do something", `${action} press not used by the switch policy`, {action}, false);
+      }
+      if (result.traces.some((entry) => entry.reason === DEVICE_ACTION_PAYLOAD)) {
+        tell(DEVICE_ACTION_PAYLOAD, "a device's own report as a switch-action payload (an object beside its action, such as " +
+          "a Zigbee2MQTT state) is deprecated and will be refused from 7.0: wire a zigbee2mqtt button node, which sends " +
+          "{action} alone", "device report is deprecated", {}, false);
+      }
       return result;
     }
 

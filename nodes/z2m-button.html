@@ -1,0 +1,129 @@
+<script type="text/javascript">
+  (function () {
+    // The models and their buttons, as lib/z2m-button.ts lists them (a test
+    // keeps the two the same).
+    var MODELS = {
+      "snzb-01": {label: "SONOFF SNZB-01", buttons: null},
+      "snzb-01p": {label: "SONOFF SNZB-01P", buttons: null},
+      "ikea-e2201": {label: "IKEA E2201 (RODRET)", buttons: ["on", "off"]},
+      "ikea-e2490": {label: "IKEA E2490 (BILRESA)", buttons: null},
+      "hue-tap-dial": {label: "Philips Hue tap dial switch (8719514440937/8719514440999)", buttons: ["1", "2", "3", "4"]}
+    };
+
+    RED.nodes.registerType("home-device-z2m-button", {
+      category: "home devices",
+      color: "#e2d96e",
+      defaults: {
+        name: {value: ""},
+        // Node-RED's MQTT broker node, through which it subscribes to its
+        // device's topics. The editor offers the first broker when the dialog
+        // is opened and saved.
+        broker: {value: "", type: "mqtt-broker", required: true},
+        baseTopic: {value: "zigbee2mqtt", required: true, validate: function (v) {
+          var base = String(v || "").trim().replace(/^\/+|\/+$/g, "");
+          return base !== "" && !/[+#]/.test(base);
+        }},
+        // No default: it names the user's own device.
+        friendlyName: {value: "", required: true, validate: function (v) {
+          var name = String(v || "").trim().replace(/^\/+|\/+$/g, "");
+          return name !== "" && !/[+#]/.test(name);
+        }},
+        // No default: the user's own model.
+        model: {value: "", required: true, validate: function (v) { return Object.prototype.hasOwnProperty.call(MODELS, v); }},
+        // For a model with several buttons, the one this node is.
+        button: {value: "", validate: function (v) {
+          var model = MODELS[$("#node-input-model").length ? $("#node-input-model").val() : this.model];
+          return !model || !model.buttons || model.buttons.indexOf(String(v || "")) !== -1;
+        }}
+      },
+      inputs: 1,
+      outputs: 1,
+      outputLabels: ["presses and availability, to the switch policy"],
+      icon: "font-awesome/fa-hand-pointer-o",
+      label: function () {
+        return this.name || ((this.friendlyName || "zigbee2mqtt button") + (this.button ? " · " + this.button : ""));
+      },
+      paletteLabel: "zigbee2mqtt button",
+      oneditprepare: function () {
+        var model = $("#node-input-model");
+        var button = $("#node-input-button");
+        var saved = this.button || "";
+        model.empty().append($("<option>").val("").text("choose the device's model"));
+        Object.keys(MODELS).forEach(function (key) { model.append($("<option>").val(key).text(MODELS[key].label)); });
+        model.val(this.model || "");
+        function buttons() {
+          var chosen = MODELS[model.val()];
+          button.empty();
+          if (!chosen || !chosen.buttons) {
+            $("#z2m-button-row").hide();
+            button.append($("<option>").val("").text(""));
+            button.val("");
+            return;
+          }
+          $("#z2m-button-row").show();
+          chosen.buttons.forEach(function (name) { button.append($("<option>").val(name).text(name)); });
+          button.val(chosen.buttons.indexOf(saved) !== -1 ? saved : chosen.buttons[0]);
+        }
+        model.on("change", buttons);
+        buttons();
+      }
+    });
+  })();
+</script>
+
+<script type="text/html" data-template-name="home-device-z2m-button">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
+  <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
+  <div class="form-row"><label for="node-input-baseTopic">Base topic</label><input type="text" id="node-input-baseTopic"></div>
+  <div class="form-row"><label for="node-input-friendlyName">Friendly name</label><input type="text" id="node-input-friendlyName" placeholder="the device's name in Zigbee2MQTT"></div>
+  <div class="form-row"><label for="node-input-model">Model</label><select id="node-input-model"></select></div>
+  <div class="form-row" id="z2m-button-row"><label for="node-input-button">Button</label><select id="node-input-button"></select></div>
+  <div class="form-tips">It subscribes to the device's topic and its availability itself: no MQTT in or change nodes.
+    One node is one button: for a remote with several, add a node per button.</div>
+</script>
+
+<script type="text/html" data-help-name="home-device-z2m-button">
+  <p>Connects one button of a Zigbee2MQTT button or remote to a <b>home switch lighting policy</b>: its presses become
+    the policy's gestures, over Zigbee2MQTT's MQTT messages: no function or change nodes, and never Home Assistant.</p>
+  <p>The devices: <a href="https://www.zigbee2mqtt.io/supported-devices/" target="_blank">Zigbee2MQTT's supported devices</a>.</p>
+  <h3>Wiring</h3>
+  <p>This node's output → the switch policy. Choose the <b>Broker</b> Zigbee2MQTT uses, set the <b>Friendly name</b>
+    (and the <b>Base topic</b> if you changed Zigbee2MQTT's), and pick the <b>Model</b>, and for a remote with several
+    buttons the <b>Button</b> this node is. It subscribes to <code>&lt;base&gt;/&lt;friendly name&gt;</code> and its
+    <code>/availability</code>.</p>
+  <h3>Output</h3>
+  <dl class="message-properties">
+    <dt>source = "switch-action"</dt>
+    <dd><code>msg.payload = {action: "single" | "double" | "long"}</code> and <code>msg.observedAt</code>, for each press
+      of its button. The switch policy toggles on single, switches on at full brightness on double, and does nothing on long (saying so once).</dd>
+    <dt>source = "switch-availability"</dt>
+    <dd><code>msg.payload</code> <code>"online"</code> or <code>"offline"</code>, from Zigbee2MQTT's availability.</dd>
+  </dl>
+  <h3>Models</h3>
+  <p>Each model's actions are fixed, from its Zigbee2MQTT device page: an action outside the list is never guessed.</p>
+  <ul>
+    <li><b>SONOFF SNZB-01</b>, <b>SNZB-01P</b>: <code>single</code>, <code>double</code>, <code>long</code>.</li>
+    <li><b>IKEA E2201 (RODRET)</b>: Button <code>on</code> or <code>off</code>; a press of it is single. A double press
+      isn't supported (the remote sends two presses, with no double of its own), and neither is a long press (its hold
+      dims: <code>brightness_move_up</code>/<code>down</code> and <code>brightness_stop</code>, not a press).</li>
+    <li><b>IKEA E2490 (BILRESA)</b>: a wheel press (<code>on</code> or <code>off</code>, in turn) is single,
+      <code>on_double</code> double; a triple press (<code>off_double</code>) and a turn
+      (<code>brightness_move_to_level</code>) aren't presses. Zigbee2MQTT's support for it is unofficial.</li>
+    <li><b>Philips Hue tap dial switch</b>: Button <code>1</code> to <code>4</code>; a press
+      (<code>button_N_press_release</code>) is single, a hold (<code>button_N_hold_release</code>) long. The dial and
+      its brightness steps aren't presses. It has no double.</li>
+  </ul>
+  <p>An action that isn't a press, or that the model doesn't list, isn't sent, and is said once per deploy: in a warning
+    and a note on the status (<i>not a press</i>, <i>unknown action</i>). Another button's actions are left to that
+    button's node. A retained action is an old one, and is never sent.</p>
+  <h3>Status</h3>
+  <ul>
+    <li><i>waiting for the device</i> until its first report; then its last gesture, <i>single</i>, <i>double</i> or
+      <i>long</i>; <i>offline</i> when Zigbee2MQTT says so.</li>
+    <li><i>unsupported model &lt;model&gt;</i>, or <i>invalid configuration</i>, with the reason in the log.</li>
+  </ul>
+  <h3>By wire</h3>
+  <p>A flow sends it this package's own messages: none, as it only reports. With its Broker, it reads its device's
+    topics itself: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, and the node says so, on
+    its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way.</p>
+</script>

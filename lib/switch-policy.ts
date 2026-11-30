@@ -81,6 +81,11 @@ function intent(
   };
 }
 
+// A device's own report as a switch-action payload (a Zigbee2MQTT state with
+// its action beside battery, link quality and so on): still read, deprecated,
+// refused from 7.0. The zigbee2mqtt button node sends {action} alone.
+export const DEVICE_ACTION_PAYLOAD = "device-action-payload";
+
 export function transitionSwitchPolicy(
   saved: Partial<SwitchPolicyState> | undefined,
   input: SwitchPolicyInput,
@@ -150,6 +155,9 @@ export function transitionSwitchPolicy(
       emit(intent(config.targets, "ON", true), "switch");
     }
   } else if (input.source === "switch-action") {
+    if (input.payload && typeof input.payload === "object" && Object.keys(input.payload).some((key) => key !== "action")) {
+      trace("switch-action", "accepted", DEVICE_ACTION_PAYLOAD, {keys: Object.keys(input.payload)});
+    }
     const action = String(
       input.payload && typeof input.payload === "object"
         ? (input.payload as Record<string, unknown>).action ?? ""
