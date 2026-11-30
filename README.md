@@ -376,8 +376,10 @@ their state and Home Assistant discovery and read their set topics, each by
 itself. No MQTT in, MQTT out or Status nodes are needed around them, and each
 announces itself again every time the broker connects. A node's edit dialog
 offers the first broker in your flows. Nodes saved before 6.2 keep working
-through their MQTT in and out nodes until you choose one; the example flows
-use one broker node, "your MQTT broker", whose host you set.
+through their MQTT in and out nodes until you choose one, but say once per
+deploy, in a warning and a note on their status, to choose a Broker before
+upgrading to 7.0, which requires one;
+the example flows use one broker node, "your MQTT broker", whose host you set.
 
 ### 6.7.0
 

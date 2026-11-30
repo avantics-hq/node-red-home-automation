@@ -11,7 +11,7 @@
 // - without one, as before 6.2: device messages from an MQTT in node, and
 //   its publications on output 1 for an MQTT out node.
 
-import {inputNotice} from "./input-notice";
+import {NO_BROKER, NO_BROKER_NOTE, inputNotice, noBrokerWarning} from "./input-notice";
 import type {Node} from "node-red";
 import type {TraceMetadata} from "../lib/bounded-trace";
 import {objectField, type InputMessage, type Send} from "./adapter";
@@ -59,6 +59,9 @@ export function deviceSide(
   onConnected?: () => void
 ): DeviceSide {
   if (!broker) {
+    // Its device's topics through MQTT in and out (a node saved before 6.2),
+    // which 7.0 removes (D13): said once.
+    inputNotice(node, trace)(NO_BROKER, noBrokerWarning("It reaches its device through MQTT in and out nodes"), NO_BROKER_NOTE, {}, false, true);
     return {
       broker: false,
       publish: (publications) => publications.length ? publications.map((publication) => ({...publication})) : null,

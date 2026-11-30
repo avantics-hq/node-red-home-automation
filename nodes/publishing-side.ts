@@ -19,7 +19,7 @@ import type {Node, NodeAPI} from "node-red";
 import {appendTrace, type TraceMetadata} from "../lib/bounded-trace";
 import {objectField, type InputMessage, type Send} from "./adapter";
 import {homeAssistantDiscovery} from "./home-assistant-discovery";
-import {inputNotice} from "./input-notice";
+import {NO_BROKER, NO_BROKER_NOTE, STATUS_NODE_STARTUP, STATUS_NODE_STARTUP_WARNING, inputNotice, noBrokerWarning} from "./input-notice";
 import {brokerLink, type BrokerNode} from "./mqtt-broker-link";
 import {publishingLifecycle, type PublishingLifecycle, type PublishingNode} from "./publishing-lifecycle";
 
@@ -87,6 +87,12 @@ export function publishingSide(
   };
   if (!broker) {
     const lifecycle = publishingLifecycle(RED, node, parts);
+    // Publishing through its output, which 7.0 removes (D12): said once.
+    // Whether it publishes: its own Publish setting, or, for a node that has
+    // no choice (the theatre contract), whether it has topics at all.
+    const owner = parts.possible?.owner as {publishState?: unknown; discovery?: unknown} | undefined;
+    const publishes = owner ? owner.publishState === true || owner.discovery === true : parts.retainedTopics().length > 0;
+    if (publishes) tell(NO_BROKER, noBrokerWarning("It publishes through its output"), NO_BROKER_NOTE, {}, false, true);
     return {
       ...lifecycle,
       broker: false,
@@ -94,6 +100,7 @@ export function publishingSide(
       // Without a broker, a Status node's "connected": the same rule as a
       // broker's connect, its first the start, a later one a reconnect.
       startupOption: (message) => ({message, trace,
+        viaStatusNode: () => tell(STATUS_NODE_STARTUP, STATUS_NODE_STARTUP_WARNING, NO_BROKER_NOTE, {}, false),
         ...(parts.reconnect === "announce" ? {reconnect: (send: Send) => lifecycle.startup(send, parts.starting())} : {})})
     };
   }

@@ -1,7 +1,7 @@
 "use strict";
 
 import {configureTopicRoot} from "./topic-root";
-import {inputNotice} from "./input-notice";
+import {NO_BROKER, NO_BROKER_NOTE, STATUS_NODE_STARTUP, STATUS_NODE_STARTUP_WARNING, inputNotice, noBrokerWarning} from "./input-notice";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {
   transitionRoom,
@@ -231,6 +231,10 @@ const registerRoomController: NodeInitializer = (RED) => {
     }
 
     const tell = inputNotice(node, trace);
+    // Publishing through output 1, which 7.0 removes (D12): said once.
+    if (!broker && (controllerConfig.publishState || controllerConfig.discovery)) {
+      tell(NO_BROKER, noBrokerWarning("It publishes through its output"), NO_BROKER_NOTE, {}, false, true);
+    }
     onInput(node, (msg, send) => {
       // With a broker it announces itself on every connect: a Status node
       // still wired in, from before, isn't acted on, and that's said.
@@ -249,7 +253,8 @@ const registerRoomController: NodeInitializer = (RED) => {
         payload: msg.payload,
         retain: msg.retain === true
       }, send);
-    }, broker ? undefined : {message: {lighting: {kind: "startup"}}, trace});
+    }, broker ? undefined : {message: {lighting: {kind: "startup"}}, trace,
+      viaStatusNode: () => tell(STATUS_NODE_STARTUP, STATUS_NODE_STARTUP_WARNING, NO_BROKER_NOTE, {}, false)});
   }
 
   RED.nodes.registerType("home-room-lighting-controller", HomeRoomLightingController);
