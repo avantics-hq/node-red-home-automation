@@ -366,7 +366,7 @@ the checksum file to check those. Install a downloaded tarball through
 **Manage palette → Install → Upload module**, or with:
 
 ```sh
-npm install /path/to/avantics-node-red-home-automation-6.8.0.tgz
+npm install /path/to/avantics-node-red-home-automation-6.8.1.tgz
 ```
 
 Add the installed nodes from the five **home …** sections of the Node-RED palette (home devices, home lighting, home covers, home theatre and home house), then configure the room, device hosts, MQTT topics, source mappings, and timing limits for your deployment.
@@ -382,6 +382,20 @@ through their MQTT in and out nodes until you choose one, but say once per
 deploy, in a warning and a note on their status, to choose a Broker before
 upgrading to 7.0, which requires one;
 the example flows use one broker node, "your MQTT broker", whose host you set.
+
+### 6.8.1
+
+Nothing to migrate from 6.8.0. Every node now has an example flow, so the
+Flow Library's "Nodes have examples" check passes:
+
+- **Presence and motion:** the zigbee2mqtt sensor, Everything Presence One and
+  Apollo R PRO-1 nodes into occupancy fusion and the motion policy.
+- **Wall buttons:** a zigbee2mqtt button per supported model, into the switch
+  policy and a room.
+- **Home theatre equipment** drives a wled light as the TV backlight, and
+  **Scene** adds a zigbee2mqtt power plug.
+- **Room lighting's** motion inject sends `true` or `false`, not the
+  deprecated object payload.
 
 ### 6.8.0
 
