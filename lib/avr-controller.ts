@@ -362,6 +362,8 @@ export function transitionAvr(
   const traces: TraceEntry[] = [];
   const event: AvrInputEvent | {kind: "unknown"} = msg.avr || {kind: "unknown"};
   const previousPhase = state.phase;
+  // The request in hand before this event: one that differs is new here.
+  const previousGeneration = state.desired?.generation ?? null;
   // Fields the receiver reported in this event.
   const reportedFields = new Set<AvrField>();
   const before = JSON.stringify({
@@ -1066,6 +1068,17 @@ export function transitionAvr(
     trace("command", "withheld", ADOPTED_MISMATCH);
   }
 
+  // A new request the receiver already satisfies is ready at once, stamped
+  // with the readings it needs; a field it needs that has never been read (as
+  // in a state saved before readings were timed) can't stamp it, so the
+  // receiver is read instead, and its answer reports ready.
+  const newRequest = state.desired !== null && state.desired.generation !== previousGeneration;
+  if (newRequest && state.phase === "ready" && !state.pending &&
+      requiredFields().some((field) => state.fieldObservedAt[field] === null)) {
+    emitCommand("query", QUERY_COMMAND, 1);
+    trace("intent", "query", "field-never-read");
+  }
+
   const after = JSON.stringify({
     observed: state.observed,
     seen: state.seen,
@@ -1132,7 +1145,8 @@ export function transitionAvr(
   // The theatre activity controller's view of this target. Ready is stamped
   // with the oldest report among the fields the request needs, so it is only
   // as fresh as its least recent confirmation, and is re-sent only when the
-  // receiver reports one of those fields.
+  // receiver reports one of those fields, or for a new request (one the
+  // receiver already satisfies is otherwise never answered).
   if (state.desired && !replacedRequest) {
     const fields = requiredFields();
     const status = state.phase === "manual_override"
@@ -1144,7 +1158,7 @@ export function transitionAvr(
         at === null || oldest === null ? null : Date.parse(at) < Date.parse(oldest) ? at : oldest,
       now.toISOString());
     const reported = fields.some((field) => reportedFields.has(field));
-    if (status !== "ready" || ((previousPhase !== "ready" || reported) && confirmedAt !== null)) {
+    if (status !== "ready" || ((previousPhase !== "ready" || reported || newRequest) && confirmedAt !== null)) {
       const theatre: AvrTargetState = targetStateEvent({
         target: "avr",
         requestId: state.desired.requestId,

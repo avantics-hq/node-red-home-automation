@@ -880,3 +880,23 @@ test("with Projector power set_power, the projector gets a neutral set_power: on
   result = seen(result.state, "projector", {watts: 2.1}, 14, 2);
   assert.ok(command(result, "screen", "close"));
 });
+
+test("a new request for the mode the devices already show reports ready for its own generation (#265)", () => {
+  let result = discover("tv", 1, [
+    [0.1, "tv", {power: "on"}],
+    [0.2, "screen", {position: 0, state: "closed"}],
+    [0.3, "projector", {watts: 2.1}]
+  ]);
+  assert.equal(result.state.phase, "ready");
+  // Another activity wanting TV mode too: the display reads its devices again and reports ready for it.
+  result = apply(result.state, {kind: "intent", requestId: "tv-2", generation: 2, mode: "tv"}, 10);
+  let state = result.state;
+  const statuses: Array<[string, number]> = result.targetStates.map((entry) => [entry.theatre.status, entry.theatre.generation]);
+  for (const [offset, device, values] of [[0.1, "tv", {power: "on"}], [0.2, "screen", {position: 0, state: "closed"}], [0.3, "projector", {watts: 2.1}]] as Observation[]) {
+    result = observe(state, device, values, 10 + offset, 2);
+    state = result.state;
+    statuses.push(...result.targetStates.map((entry): [string, number] => [entry.theatre.status, entry.theatre.generation]));
+  }
+  assert.equal(state.phase, "ready");
+  assert.deepEqual(statuses.at(-1), ["ready", 2]);
+});
