@@ -450,6 +450,45 @@ test("a confirmed request reports ready target state for the theatre activity co
   assert.deepEqual(theatre.details.recovery, {power: "on", source: "shield"});
 });
 
+test("a new request the receiver already satisfies reports ready for its own generation; a repeat doesn't (#265)", () => {
+  // Activity A (TV · Shield), then B (Projector · Shield): the receiver's request is the same, and it shows it.
+  const a = intent(readyState(), 5);
+  assert.deepEqual(a.targetStates.map((entry) => [entry.theatre.status, entry.theatre.generation]), [["ready", 1]]);
+  const b = transitionAvr(a.state, {
+    avr: {kind: "intent", requestId: "projector-2", generation: 2, power: "on", source: "shield"}
+  }, config, at(20));
+  assert.deepEqual(b.commands, [], "nothing to send: it is already there");
+  assert.deepEqual(b.targetStates.map((entry) => [entry.theatre.status, entry.theatre.requestId, entry.theatre.generation]),
+    [["ready", "projector-2", 2]]);
+  // Stamped with the readings it relies on, from 0 s, not the intent's time.
+  assert.equal(b.targetStates[0]!.theatre.observedAt, at(0).toISOString());
+  // The same request again changes nothing and isn't re-sent.
+  const repeat = transitionAvr(b.state, {
+    avr: {kind: "intent", requestId: "projector-2", generation: 2, power: "on", source: "shield"}
+  }, config, at(25));
+  assert.deepEqual(repeat.targetStates, []);
+});
+
+test("a new request it satisfies, with a field never read, reads the receiver and reports ready from the answer (#265)", () => {
+  const settled = intent(readyState(), 5).state;
+  // As a state saved before readings were timed: seen, but no time.
+  const untimed = {...settled, fieldObservedAt: {...settled.fieldObservedAt, source: null}};
+  const b = transitionAvr(untimed, {
+    avr: {kind: "intent", requestId: "projector-2", generation: 2, power: "on", source: "shield"}
+  }, config, at(20));
+  assert.deepEqual(b.commands.map((command) => command.payload), [QUERY_COMMAND]);
+  assert.equal(b.targetStates.some((entry) => entry.theatre.status === "ready"), false, "not ready on an untimed field");
+  let state = b.state;
+  let last: ReturnType<typeof observed> | undefined;
+  for (const [index, line] of ["PWON", "ZMON", "SISAT/CBL"].entries()) {
+    last = observed(state, line, 21 + index);
+    state = last.state;
+  }
+  const ready = last!.targetStates.map((entry) => entry.theatre);
+  assert.deepEqual(ready.map((entry) => [entry.status, entry.generation]), [["ready", 2]]);
+  assert.equal(ready[0]!.observedAt, at(21).toISOString());
+});
+
 test("a refresh is answered with target state stamped by the receiver's new readings", () => {
   const settled = intent(readyState(), 5).state;
   const refresh = transitionAvr(settled, {avr: {kind: "refresh"}}, config, at(60));
