@@ -1804,6 +1804,27 @@ test("a zigbee2mqtt power node through a broker reads its plug on connect, and a
   assert.match(String(lonely.errors[0]), /choose its MQTT broker/);
 });
 
+test("the motion policy reads a light's msg.light reading; a device's own report on source light warns once (L4)", async (t) => {
+  const motionRuntime = runtime(registerMotion);
+  const motion = new motionRuntime.Constructor({id: "motion-light", area: "", onTargets: "[\"main\"]", offTargets: "[\"main\"]"});
+  t.after(() => close(motion));
+  assert.deepEqual(motion.errors, []);
+  await receive(motion, {source: "illuminance", payload: 10});
+  await receive(motion, {source: "occupancy", payload: {occupied: true}});
+  await receive(motion, {source: "occupancy", payload: {occupied: false}});
+  assert.ok((motion.context().get("state") as {offTimerDueAt: number | null}).offTimerDueAt !== null);
+  // The room's readings name every light: another's off changes nothing (M1).
+  await receive(motion, {light: {kind: "observed", target: "corner", on: false, fields: [], showsLast: true, observedAt: new Date().toISOString()}});
+  assert.ok((motion.context().get("state") as {offTimerDueAt: number | null}).offTimerDueAt !== null);
+  await receive(motion, {light: {kind: "observed", target: "main", on: false, fields: [], showsLast: true, observedAt: new Date().toISOString()}});
+  assert.equal((motion.context().get("state") as {offTimerDueAt: number | null}).offTimerDueAt, null);
+  assert.deepEqual(motion.warnings, [], "the neutral reading: no warning");
+  await receive(motion, {source: "light", payload: {state: "OFF"}});
+  await receive(motion, {source: "light", payload: {state: "OFF"}});
+  assert.equal(motion.warnings.filter((warning) => /source "light" with a device's own state report is deprecated/.test(String(warning))).length, 1);
+  assert.match((motion.statuses.at(-1) as {text: string}).text, / · light payload is deprecated$/);
+});
+
 test("global-enabled still works but is deprecated: one warning per deploy, and a note on the status", async (t) => {
   const motionRuntime = runtime(registerMotion);
   const motion = new motionRuntime.Constructor({id: "motion-global", area: "", onTargets: "[\"main\"]", offTargets: "[\"main\"]"});

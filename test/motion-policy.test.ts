@@ -327,3 +327,48 @@ test("a vacancy while motion is paused or disabled is acted on when motion resum
   // Still enabled throughout: unchanged, the vacancy schedules at once.
   assert.equal(story([[30_000, vacant]]).state.offTimerDueAt, 60_000);
 });
+
+test("a light's neutral reading, off, cancels the vacancy timer; the device-shaped report still does, traced as deprecated (L4)", () => {
+  const vacant = () => {
+    let result = transitionMotion(undefined, {source: "illuminance", payload: 10}, config, true, 1000);
+    result = transitionMotion(result.state, {source: "occupancy", payload: {occupied: true}}, config, true, 2000);
+    result = transitionMotion(result.state, {source: "occupancy", payload: {occupied: false}}, config, true, 3000);
+    assert.ok(result.state.offTimerDueAt !== null);
+    return result;
+  };
+  // On: nothing changes.
+  const [first, second, third] = config.offTargets as [string, string, string];
+  let result = transitionMotion(vacant().state, {source: "light-reading", payload: {target: first, on: true}}, config, true, 4000);
+  assert.ok(result.state.offTimerDueAt !== null);
+  // Another light in the room, switched off by hand: not this policy's (M1).
+  result = transitionMotion(result.state, {source: "light-reading", payload: {target: "corner-lamp", on: false}}, config, true, 4200);
+  assert.ok(result.state.offTimerDueAt !== null, "another light's off changes nothing");
+  assert.equal(result.traces.at(-1)?.reason, "not-an-off-target");
+  // One of its own off, others on or not yet read: the timer stays, so motion switches the rest off.
+  result = transitionMotion(result.state, {source: "light-reading", payload: {target: first, on: false}}, config, true, 4500);
+  result = transitionMotion(result.state, {source: "light-reading", payload: {target: second, on: false}}, config, true, 4600);
+  assert.ok(result.state.offTimerDueAt !== null, "the third is unknown: kept");
+  assert.equal(result.traces.at(-1)?.reason, "other-off-targets-on");
+  // Every off target off: cancelled.
+  result = transitionMotion(result.state, {source: "light-reading", payload: {target: third, on: false}}, config, true, 4700);
+  assert.equal(result.state.offTimerDueAt, null);
+  assert.ok(result.effects.some((effect) => effect.kind === "cancel-off-timer"));
+  // The deprecated device report, a Zigbee2MQTT state JSON.
+  result = transitionMotion(vacant().state, {source: "light", payload: "{\"state\":\"OFF\"}"}, config, true, 4000);
+  assert.equal(result.state.offTimerDueAt, null);
+  assert.equal(result.traces.some(({reason}) => reason === "device-light-payload"), true);
+});
+
+test("with two off targets, one switched off by hand keeps the vacancy timer, which then switches the other off (L4)", () => {
+  const two = {...config, offTargets: ["main", "side"]};
+  let result = transitionMotion(undefined, {source: "illuminance", payload: 10}, two, true, 1000);
+  result = transitionMotion(result.state, {source: "occupancy", payload: {occupied: true}}, two, true, 2000);
+  result = transitionMotion(result.state, {source: "occupancy", payload: {occupied: false}}, two, true, 3000);
+  const due = result.state.offTimerDueAt!;
+  result = transitionMotion(result.state, {source: "light-reading", payload: {target: "main", on: true}}, two, true, 3500);
+  result = transitionMotion(result.state, {source: "light-reading", payload: {target: "side", on: false}}, two, true, 4000);
+  assert.equal(result.state.offTimerDueAt, due, "kept: main is still on");
+  result = transitionMotion(result.state, {source: "off-timer", generation: result.state.offTimerGeneration}, two, true, due);
+  const off = result.effects.flatMap((effect) => effect.kind === "send" ? [effect.message] : []);
+  assert.deepEqual(off.map((message) => (message as {lighting: {state: string; targets: string[]}}).lighting.state), ["OFF"]);
+});
