@@ -35,7 +35,7 @@
 <li>the projector screen: a cover node, such as <a href="node-shelly-cover.html">shelly cover</a>;</li>
 <li>the projector’s power reading: <a href="node-shelly-power.html">shelly power</a> or <a href="node-z2m-power.html">zigbee2mqtt power</a>;</li>
 <li>the projector’s power button: <a href="node-broadlink-ir.html">broadlink ir</a> (an RM4 mini), or your own IR transport;</li>
-<li>a WLED TV backlight: <a href="node-wled.html">wled</a>; another backlight, your own;</li>
+<li>the TV backlight: any light node with a <strong>Target</strong>, such as <a href="node-wled.html">wled</a> or a <a href="node-z2m-light.html">zigbee2mqtt light</a> strip, which the backlighting controller drives as a light (its <strong>Drives</strong> and <strong>Target</strong>). A backlight isn’t a room light: don’t add it to a room’s Targets, or the two would fight over it (a room that sees it says so);</li>
 <li>the receiver: a <a href="node-denon-avr.html">denon avr</a> node (it connects to the receiver itself); the media source: your own adapter.</li>
 </ul>
 The display controller reaches the TV, the screen and the projector’s power meter through the device nodes on its output 3, each wired back into it, and sends the projector’s <code>set_power</code> on output 3 to the broadlink ir node.</li>

@@ -15,12 +15,21 @@ import {
 } from "../lib/backlighting-controller";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
 import {numberSetting} from "../lib/settings";
+import {backlightingEventFor, lightCommandFor} from "../lib/backlight-light";
+import {isLightReading} from "../lib/light-contract";
+import {inputNotice} from "./input-notice";
 
 interface BacklightingNodeConfig extends NodeDef {
   area?: string;
   pollMs?: number | string;
   confirmationTimeoutMs?: number | string;
   maxAttempts?: number | string;
+  // What it drives: "light", a light through the light contract (a new
+  // node's), or "backlighting", its own device messages (a node saved before
+  // 6.8, which has none: deprecated, removed in 7.0).
+  drives?: string;
+  // With a light, the light contract's id for it.
+  target?: string;
 }
 
 interface BacklightingNode extends Node {}
@@ -33,7 +42,16 @@ const registerBacklightingController: NodeInitializer = (RED) => {
     const context = node.context();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let controllerConfig: BacklightingConfig;
+    let target: string | null = null;
+    let legacy: boolean;
     try {
+      const drives = config.drives === undefined || config.drives === null || config.drives === "" ? "backlighting" : config.drives;
+      if (drives !== "light" && drives !== "backlighting") throw new Error("Drives must be a light or backlighting messages");
+      legacy = drives === "backlighting";
+      if (!legacy) {
+        target = String(config.target ?? "").trim();
+        if (!target) throw new Error("the light's Target is required when it drives a light");
+      }
       controllerConfig = {
         pollMs: numberSetting(config.pollMs, "poll interval", 2000),
         confirmationTimeoutMs: numberSetting(config.confirmationTimeoutMs, "confirmation timeout", 15000),
@@ -43,6 +61,18 @@ const registerBacklightingController: NodeInitializer = (RED) => {
       invalidConfig(node, error);
       return;
     }
+
+    const tell = inputNotice(node, {area: optionalArea(config), component: "backlighting-controller"});
+    // Its own device messages are deprecated: said once per deploy.
+    if (legacy) {
+      tell("backlighting-messages", "driving the backlight through msg.backlighting device messages is deprecated and removed in " +
+        "7.0: set Drives to a light, give the light's Target, and wire the light's node (such as wled with a Target) to " +
+        "output 1 and back", "backlighting messages are deprecated", {}, false, true);
+    }
+    // The generation of its last command, which a light's reading that
+    // answers no command of its own (a change made elsewhere, an observe's
+    // answer) belongs to.
+    let inHand = Number((context.get("state") as Partial<BacklightingState> | undefined)?.generation) || 0;
 
     function updateStatus(status: BacklightingStatus) {
       const appearances: Record<string, {fill: NodeStatusFill; shape: NodeStatusShape}> = {
@@ -72,8 +102,11 @@ const registerBacklightingController: NodeInitializer = (RED) => {
         (saved: Partial<BacklightingState> | undefined, now) =>
           transitionBacklighting(saved, msg, controllerConfig, now));
       if (result.commands.length) {
+        inHand = result.commands.at(-1)!.generation;
         send([
-          result.commands.map((backlightingCommand) => ({payload: undefined, backlightingCommand})),
+          result.commands.map((backlightingCommand) => target
+            ? {payload: undefined, light: lightCommandFor(backlightingCommand, target)}
+            : {payload: undefined, backlightingCommand}),
           null
         ]);
       }
@@ -98,6 +131,25 @@ const registerBacklightingController: NodeInitializer = (RED) => {
     }
 
     onInput(node, (msg, send) => {
+      // Driving a light: its readings for the Target are the device's.
+      if (target && isLightReading(msg.light)) {
+        const event = backlightingEventFor(msg.light, target, inHand);
+        const saved = context.get("state") as Partial<BacklightingState> | undefined;
+        if (event && (event.kind === "observed" || event.kind === "command_result") && event.generation < 1 && !saved?.probing) {
+          // A report with no request in hand (nothing asked yet): nothing to
+          // confirm.
+          runReducer(node, {area: optionalArea(config), component: "backlighting-controller"}, (state: unknown) =>
+            ({state, traces: [{event: "light", outcome: "ignored", reason: "no-request", details: {kind: event.kind}}]}));
+        } else if (event) {
+          process({backlighting: event}, send);
+        } else {
+          // Another light's, or a reading that tells it nothing (availability).
+          runReducer(node, {area: optionalArea(config), component: "backlighting-controller"}, (state: unknown) =>
+            ({state, traces: [{event: "light", outcome: "ignored", reason: msg.light && (msg.light as {target?: unknown}).target === target ? "not-a-power-reading" : "other-target",
+              details: {kind: (msg.light as {kind?: unknown}).kind}}]}));
+        }
+        return;
+      }
       process({
         backlighting: objectField<BacklightingMessage["backlighting"]>(msg, "backlighting")
       }, send);

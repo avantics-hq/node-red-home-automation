@@ -38,7 +38,8 @@ test("commands become Zigbee2MQTT's /set payloads, field for field and in the or
 
   const sent = transitionZ2mLight(undefined, command({brightnessPct: 25}), config, at(0));
   assert.deepEqual(sent.publications, [{topic: "z2m/test-light/set", payload: {state: "ON", brightness: 64}, retain: false}]);
-  assert.deepEqual(sent.readings, []);
+  // What became of it (6.8): published.
+  assert.deepEqual(sent.readings, [{kind: "command_result", target: "ceiling", id: "c1", ok: true}]);
   // Another light's command: nothing at all.
   const other = transitionZ2mLight(sent.state, {light: {...command({}).light, target: "lamp"}}, config, at(1));
   assert.deepEqual([other.publications, other.readings, other.ignored], [[], [], true]);
@@ -49,7 +50,7 @@ test("reports become readings: neutral values, the fields it reports, and whethe
   const report = (payload: unknown, seconds: number) => transitionZ2mLight(state, {topic: "z2m/test-light", payload: JSON.stringify(payload)}, config, at(seconds));
   let result = report({state: "ON", brightness: 64, color_temp: 400, linkquality: 80}, 1);
   assert.deepEqual(result.readings, [{kind: "observed", target: "ceiling", on: true, brightnessPct: 64 * 100 / 254, colorTempKelvin: 2500,
-    fields: ["brightness", "colorTemp"], showsLast: true, observedAt: at(1).toISOString()}]);
+    fields: ["brightness", "colorTemp"], showsLast: true, observedAt: at(1).toISOString(), id: "c1"}], "it shows command c1, and names it (6.8)");
   state = result.state;
   result = report({state: "ON", brightness: 120, color_temp: 400}, 2);
   assert.equal((result.readings[0] as {showsLast: boolean}).showsLast, false, "someone else's level");

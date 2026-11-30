@@ -9,8 +9,8 @@ const at = (seconds: number) => new Date(Date.parse("2026-11-28T10:00:00Z") + se
 const apply = (state: Partial<WledState> | undefined, msg: WledMessage, seconds = 0) => transitionWled(state, msg, config, at(seconds));
 
 test("WLED settings: its device topic, which has no default", () => {
-  assert.deepEqual(normaliseWledConfig({deviceTopic: " /wled/strip/ "}), {deviceTopic: "wled/strip", host: null});
-  assert.deepEqual(normaliseWledConfig({deviceTopic: "wled/strip", host: " 192.0.2.10 "}), {deviceTopic: "wled/strip", host: "192.0.2.10"});
+  assert.deepEqual(normaliseWledConfig({deviceTopic: " /wled/strip/ "}), {deviceTopic: "wled/strip", host: null, target: null});
+  assert.deepEqual(normaliseWledConfig({deviceTopic: "wled/strip", host: " 192.0.2.10 "}), {deviceTopic: "wled/strip", host: "192.0.2.10", target: null});
   assert.equal(normaliseWledConfig({deviceTopic: "wled/strip", host: "192.0.2.7:8080"}).host, "192.0.2.7:8080");
   assert.throws(() => normaliseWledConfig({deviceTopic: "wled/strip", host: "http://wled"}), /host must be a host or host:port/);
   assert.throws(() => normaliseWledConfig({}), /device topic is required/);
@@ -104,4 +104,30 @@ test("WLED's JSON API: GET /json/state, read for on and bri; a bad answer is a c
   await assert.rejects(readWledState("192.0.2.10", answer("{}", 500)), {code: "http_500"});
   await assert.rejects(readWledState("192.0.2.10", answer("not json")), {code: "invalid_json"});
   await assert.rejects(readWledState("192.0.2.10", answer(JSON.stringify({on: "yes"}))), {code: "invalid_state"});
+});
+
+const asLight = normaliseWledConfig({deviceTopic: "home/test/light/strip", target: "backlight"});
+const applyLight = (state: Partial<WledState> | undefined, msg: WledMessage, seconds = 0) => transitionWled(state, msg, asLight, at(seconds));
+
+test("with a Target, WLED speaks the light contract too: commands, a result, readings naming the command (6.8)", () => {
+  let result = applyLight(undefined, {light: {kind: "command", target: "backlight", state: "ON", id: "backlighting:2:1"}});
+  assert.deepEqual(result.publications, [{topic: "home/test/light/strip", payload: "ON"}]);
+  assert.deepEqual(result.lights, [{kind: "command_result", target: "backlight", id: "backlighting:2:1", ok: true}]);
+  // Its report shows that command, and names it.
+  result = applyLight(result.state, {topic: "home/test/light/strip/g", payload: "128"}, 1);
+  assert.deepEqual(result.lights, [{kind: "observed", target: "backlight", on: true, fields: [], showsLast: true, observedAt: at(1).toISOString(), id: "backlighting:2:1"}]);
+  // Switched off elsewhere: a reading that names no command.
+  result = applyLight(result.state, {topic: "home/test/light/strip/g", payload: "0"}, 2);
+  assert.deepEqual(result.lights, [{kind: "observed", target: "backlight", on: false, fields: [], showsLast: false, observedAt: at(2).toISOString()}]);
+  // An observe is answered from that report.
+  result = applyLight(result.state, {light: {kind: "observe", target: "backlight", refresh: true} as WledMessage["light"]}, 3);
+  assert.equal(result.lights[0]?.kind, "observed");
+  // Offline: refused, and why; availability passed on.
+  result = applyLight(result.state, {topic: "home/test/light/strip/status", payload: "offline"}, 4);
+  assert.deepEqual(result.lights, [{kind: "availability", target: "backlight", online: false}]);
+  result = applyLight(result.state, {light: {kind: "command", target: "backlight", state: "ON", id: "backlighting:3:1"}}, 5);
+  assert.deepEqual([result.publications, result.lights], [[], [{kind: "command_result", target: "backlight", id: "backlighting:3:1", ok: false, reason: "unavailable"}]]);
+  // Another light's command, or none without a Target: not its own.
+  assert.equal(applyLight(undefined, {light: {kind: "command", target: "lamp", state: "ON", id: "x"}}).traces.at(-1)?.reason, "other-target");
+  assert.equal(apply(undefined, {light: {kind: "command", target: "backlight", state: "ON", id: "x"}}).traces.at(-1)?.reason, "no-target");
 });

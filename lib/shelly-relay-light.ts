@@ -22,6 +22,8 @@ export interface RelayLightState {
   expected: ExpectedCommand[];
   // The power it last sent, for showsLast.
   lastOn: boolean | null;
+  // That command's id, which a report showing it names (6.8).
+  lastId?: string | null;
   // When the relay last reported, for a skipped restyle's answer.
   reportedAt: string | null;
   // Someone else's command it last reported as external, so the relay's
@@ -33,6 +35,7 @@ export function createRelayLightState(saved: Partial<RelayLightState> | undefine
   return {
     expected: Array.isArray(saved?.expected) ? saved!.expected.map((entry) => ({...entry})) : [],
     lastOn: typeof saved?.lastOn === "boolean" ? saved.lastOn : null,
+    lastId: typeof saved?.lastId === "string" ? saved.lastId : null,
     reportedAt: typeof saved?.reportedAt === "string" ? saved.reportedAt : null,
     externalOn: typeof saved?.externalOn === "boolean" ? saved.externalOn : null
   };
@@ -83,7 +86,10 @@ export function relayLightFromRoom(
   }
   state.expected = rememberCommand(state.expected, asCommand(on), nowMs);
   state.lastOn = on;
+  state.lastId = String(light.id);
   out.publications.push({topic: commandTopic, payload: on ? "on" : "off"});
+  // What became of it: published.
+  out.readings.push({kind: "command_result", target, id: String(light.id), ok: true});
   out.traces.push({event: "command", outcome: "sent", reason: null, details: {id: light.id, power: on ? "on" : "off"}});
   return out;
 }
@@ -127,6 +133,7 @@ export function relayLightReport(state: RelayLightState, on: boolean, previous: 
     out.traces.push({event: "relay", outcome: "external", reason: null, details: {on}});
   }
   state.externalOn = null;
-  out.readings.push({kind: "observed", target, on, fields: [], showsLast: state.lastOn === on, observedAt});
+  out.readings.push({kind: "observed", target, on, fields: [], showsLast: state.lastOn === on, observedAt,
+    ...(state.lastOn === on && state.lastId ? {id: state.lastId} : {})});
   return out;
 }
