@@ -13,6 +13,9 @@ interface BroadlinkIrNodeConfig extends NodeDef {
   model?: string;
   timeoutMs?: number | string;
   learnSeconds?: number | string;
+  // A projector that takes a second press to switch off: how long after the
+  // first. Empty: one press.
+  confirmMs?: number | string;
 }
 
 function setting(value: unknown, fallback: number, name: string, minimum: number): number {
@@ -21,15 +24,23 @@ function setting(value: unknown, fallback: number, name: string, minimum: number
   return number;
 }
 
-// The projector's power toggle, as the display controller sends it: today's
-// output 1 message, or the device contract's msg.display command (which wins
-// when both are there).
-function powerToggle(msg: InputMessage): {generation: number} | null {
+// The projector's power, as the display controller sends it: set_power on
+// or standby (on output 3), or a power_toggle press (output 1, deprecated),
+// as display_command or the device contract's msg.display command (which
+// wins when both are there). This node owns the projector's buttons: on, or
+// a toggle, is one press; standby is a press, and a confirm press after
+// Confirm press after when the projector needs one.
+function projectorPower(msg: InputMessage): {generation: number; standby: boolean} | null {
   const display = objectField<Record<string, unknown>>(msg, "display");
   const legacy = objectField<Record<string, unknown>>(msg, "display_command");
   const command = display?.kind === "command" ? display : legacy;
-  if (!command || command.device !== "projector" || command.operation !== "power_toggle") return null;
-  return {generation: Number(command.generation) || 0};
+  if (!command || command.device !== "projector") return null;
+  const generation = Number(command.generation) || 0;
+  if (command.operation === "power_toggle") return {generation, standby: false};
+  if (command.operation === "set_power" && (command.power === "on" || command.power === "standby")) {
+    return {generation, standby: command.power === "standby"};
+  }
+  return null;
 }
 
 const registerBroadlinkIr: NodeInitializer = (RED) => {
@@ -40,6 +51,7 @@ const registerBroadlinkIr: NodeInitializer = (RED) => {
     let powerCodes: Buffer[];
     let nextCode = 0;
     let learnMs: number;
+    let confirmMs: number | null;
     try {
       // The user's own device's: no default.
       const target = String(config.host ?? "").trim();
@@ -54,6 +66,8 @@ const registerBroadlinkIr: NodeInitializer = (RED) => {
       powerCodes = String(config.powerCode ?? "").split(",").map((code) => code.trim()).filter(Boolean).map(irCode);
       if (powerCodes.length > 2) throw new Error("the power code is one code, or a pair of two");
       learnMs = setting(config.learnSeconds, 30, "the learning time", 5) * 1000;
+      confirmMs = config.confirmMs === undefined || config.confirmMs === null || config.confirmMs === ""
+        ? null : setting(config.confirmMs, 0, "the confirm press delay", 100);
       const timeoutMs = setting(config.timeoutMs, 5000, "the timeout", 250);
       device = new BroadlinkIr(broadlinkTransports.create(match[1]!, Number(match[2] ?? 80), timeoutMs));
     } catch (error) {
@@ -82,13 +96,20 @@ const registerBroadlinkIr: NodeInitializer = (RED) => {
 
     node.on("input", (msg, send, done) => {
       const input = msg as InputMessage;
-      const toggle = powerToggle(input);
+      const toggle = projectorPower(input);
       const learn = objectField<{learn?: unknown}>(input, "broadlink")?.learn === true;
       if (toggle) {
         serially(async () => {
           if (!powerCodes.length) throw protocolError("no_power_code", "no power code is set");
-          await device.send(powerCodes[nextCode % powerCodes.length]!);
-          nextCode += 1;
+          const press = async () => {
+            await device.send(powerCodes[nextCode % powerCodes.length]!);
+            nextCode += 1;
+          };
+          await press();
+          if (toggle.standby && confirmMs !== null) {
+            await new Promise((resolve) => setTimeout(resolve, confirmMs!));
+            if (!closed) await press();
+          }
         }).then(() => {
           show("green", "dot", "sent");
           if (!closed) send([{payload: true, display: {kind: "command_result", generation: toggle.generation, ok: true}}]);

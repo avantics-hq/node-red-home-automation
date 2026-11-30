@@ -393,7 +393,9 @@ test("a display node's projector power meter host is optional: empty is valid un
   assert.equal(setting!.required, undefined);
   assert.deepEqual([setting!.validate!.call({}, ""), setting!.validate!.call({}, "meter.example")], [true, true]);
   assert.equal(definition.outputs, 3);
-  assert.deepEqual(definition.outputLabels, ["projector IR fallback", "state and results", "device commands: the TV's, the screen's, and projector power queries"]);
+  assert.deepEqual(definition.outputLabels, ["projector power toggles (deprecated)", "state and results", "device commands: the TV's, the screen's, the projector's set_power, and its power queries"]);
+  // A new node sends set_power; a node saved before (undefined) keeps the toggles.
+  assert.equal(definition.defaults.projectorPower!.value, "set-power");
   // The TV and screen hosts are optional since their device nodes: empty is valid.
   assert.equal(definition.defaults.tvHost!.required, undefined);
   assert.equal(definition.defaults.screenHost!.required, undefined);
@@ -581,4 +583,19 @@ test("a 5.x room's topic targets survive an editor deploy (Targets JSON is one s
   const loaded = asLoaded(definition, {type: "home-room-lighting-controller", area: "", targets, publishState: false, discovery: false});
   assert.equal(loaded.targets, targets);
   assert.deepEqual(targetsWithTopics(loaded.targets), ["ceiling"]);
+});
+
+test("a display node saved before Projector power shows the toggles it still sends, not a blank choice (L2 P1)", () => {
+  const $ = dialog();
+  const definition = editorDefinition("display-mode-controller.html", $);
+  // Loaded as the editor loads a saved node: no defaults filled in.
+  const saved = asLoaded(definition, {type: "home-display-mode-controller"});
+  assert.equal(saved.projectorPower, undefined);
+  definition.oneditprepare!.call(saved);
+  assert.equal($.values["#node-input-projectorPower"], "toggle");
+  // A node with the setting keeps what it has.
+  const $2 = dialog({"#node-input-projectorPower": "set-power"});
+  const fresh = editorDefinition("display-mode-controller.html", $2);
+  fresh.oneditprepare!.call({projectorPower: "set-power"});
+  assert.equal($2.values["#node-input-projectorPower"], "set-power");
 });

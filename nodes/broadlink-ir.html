@@ -22,6 +22,11 @@
       }},
       learnSeconds: {value: 30, required: true, validate: function (v) {
         return isFinite(Number(v)) && Number(v) >= 5;
+      }},
+      // A projector that takes a second press to switch off: how long after
+      // the first, in ms. Empty (and not set, saved before it): one press.
+      confirmMs: {value: "", validate: function (v) {
+        return v === undefined || v === null || v === "" || (isFinite(Number(v)) && Number(v) >= 100);
       }}
     },
     inputs: 1,
@@ -42,6 +47,7 @@
   <div class="form-tips">Only the RM4 mini is supported for now.</div>
   <div class="form-row"><label for="node-input-timeoutMs">Timeout (ms)</label><input type="number" id="node-input-timeoutMs"></div>
   <div class="form-row"><label for="node-input-learnSeconds">Learning time (s)</label><input type="number" id="node-input-learnSeconds"></div>
+  <div class="form-row"><label for="node-input-confirmMs">Confirm press after (ms)</label><input type="text" id="node-input-confirmMs" placeholder="empty: off takes one press"></div>
   <div class="form-tips">In the Broadlink app, the device must not be locked: a locked device refuses local control.</div>
 </script>
 
@@ -51,13 +57,16 @@
     supported for now. The protocol is this package's own implementation, written from its public description; the
     RM4 mini's framing, which that description doesn't cover, is still to be confirmed on a real blaster.</p>
   <h3>Wiring</h3>
-  <p>The display controller's output 1 (its projector power toggle) into this node. Its output carries the result;
-    leave it unwired, or send it to a Debug node.</p>
+  <p>The display controller's output 3 (with its <b>Projector power</b> set to set_power) into this node. Its
+    output carries the result; leave it unwired, or send it to a Debug node. A display controller saved before 6.7
+    sends power toggles on output 1 instead (deprecated): wire that in until you switch it.</p>
   <h3>Inputs</h3>
   <dl class="message-properties">
     <dt>display_command <span class="property-type">object</span></dt>
-    <dd>The display controller's <code>{device: "projector", operation: "power_toggle", generation}</code>, as output 1
-      sends it: the power code is sent.</dd>
+    <dd>The display controller's <code>{device: "projector", operation: "set_power", power: "on" | "standby",
+      generation}</code> from output 3: on is one press of the power code; standby is a press, and, with
+      <b>Confirm press after</b> set, a second press that long after (for a projector that asks to confirm). Or, from a
+      controller saved before 6.7 (deprecated), its <code>power_toggle</code> from output 1: one press.</dd>
     <dt>display <span class="property-type">object</span></dt>
     <dd>The same as <code>{kind: "command", device: "projector", operation: "power_toggle", generation}</code>.</dd>
     <dt>broadlink <span class="property-type">object</span></dt>
