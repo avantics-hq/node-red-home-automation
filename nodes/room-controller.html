@@ -382,6 +382,10 @@
     <dt>lighting.kind = "release"</dt>
     <dd>lets go of overridden <code>targets</code> (default: all) for <code>owner</code>, or for every owner without
       one. A light goes to the owner beneath, or with none left back to what it was before the first.</dd>
+    <dt>lighting.kind = "observe"</dt>
+    <dd>an activity's refresh, as activity lighting sends it: each light named in <code>targets</code> is asked for a
+      fresh reading, which comes back on output 3. A name this room doesn't have isn't asked, and is said once per
+      deploy, in a warning and a note on the status.</dd>
   </dl>
   <h3>Outputs</h3>
   <ol class="node-ports">
@@ -392,7 +396,8 @@
       (<code>available</code> once its adapter has reported it), and the room's availability and discovery.</li>
     <li>Light commands, <code>msg.light</code>, for the lights' adapters: <code>{kind: "command", target, state,
       brightnessPct?, colorTempKelvin?, transitionSeconds?, extra?, restyle?, source, id}</code>, and
-      <code>{kind: "observe", target}</code> at its startup message.</li>
+      <code>{kind: "observe", target}</code> at its startup message, and <code>{kind: "observe", target, refresh: true}</code>
+      for an activity's refresh.</li>
     <li>Each light's reading, <code>msg.light</code>, passed on with <code>control</code> and <code>manual</code>, for
       activity lighting.</li>
   </ol>

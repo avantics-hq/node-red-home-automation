@@ -13,6 +13,7 @@ import {
   type RoomTarget,
   INVALID_LIGHT_VALUES,
   MOVED_TO_CIRCADIAN,
+  UNKNOWN_OBSERVE_TARGET,
   ON_OFF_ONLY,
   COLOUR_AND_TEMPERATURE,
   REMOVED_LIGHT_UNITS,
@@ -218,7 +219,14 @@ const registerRoomController: NodeInitializer = (RED) => {
           node.warn(text);
         }
       }
+      // An observe naming a light this room doesn't have: said, never silent.
+      const unknown = result.traces.filter((entry) => entry.reason === UNKNOWN_OBSERVE_TARGET)
+        .map((entry) => String(entry.details.target));
       updateStatus(result.status);
+      if (unknown.length) {
+        tell(UNKNOWN_OBSERVE_TARGET, `an observe named ${unknown.join(", ")}, which this room doesn't have in its Targets JSON: ` +
+          "not asked. Check activity lighting's profile targets against the room's", "unknown light observed", {targets: unknown}, false);
+      }
       return result;
     }
 

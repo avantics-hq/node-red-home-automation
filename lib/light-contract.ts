@@ -33,10 +33,13 @@ export interface LightCommandMessage {
   id: string;
 }
 
-// A request for a fresh reading, as the room sends each light at startup.
+// A request for a fresh reading, as the room sends each light at startup;
+// refresh: an activity's re-confirmation of a light already settled (a
+// Zigbee2MQTT group, which can't be asked, answers it from its last report).
 export interface LightObserveMessage {
   kind: "observe";
   target: string;
+  refresh?: boolean;
 }
 
 export type LightRoomMessage = LightCommandMessage | LightObserveMessage;

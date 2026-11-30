@@ -1963,6 +1963,20 @@ test("occupancy fusion warns once, and notes on its status, when a payload is a 
   assert.match((fusion.statuses.at(-1) as {text: string}).text, / · device payload is deprecated$/);
 });
 
+test("a room passes an activity's observe to its named lights, and says once when one isn't its own (#262, #272)", async (t) => {
+  const node = new (runtime(registerRoom).Constructor)({id: "room-observe", area: "test", targets: "[{\"id\":\"main\"},{\"id\":\"lamp\"}]"});
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, []);
+  const sent = await receive<unknown[]>(node, {lighting: {kind: "observe", targets: ["main", "lamp"]}});
+  // Output 2: the lights' commands.
+  assert.deepEqual(sent.flatMap((envelope) => (envelope[1] ?? []) as Array<{light: unknown}>).map(({light}) => light),
+    [{kind: "observe", target: "main", refresh: true}, {kind: "observe", target: "lamp", refresh: true}]);
+  assert.deepEqual(node.warnings, []);
+  for (let i = 0; i < 2; i += 1) await receive(node, {lighting: {kind: "observe", targets: ["main", "hall"]}});
+  assert.equal(node.warnings.filter((warning) => /an observe named hall, which this room doesn't have/.test(String(warning))).length, 1);
+  assert.match((node.statuses.at(-1) as {text: string}).text, / · unknown light observed$/);
+});
+
 test("a room warns once per deploy when an intent carries a light field the contract doesn't name (L3)", async (t) => {
   const node = new (runtime(registerRoom).Constructor)({id: "room-extras", area: "test", targets: "[{\"id\":\"main\"}]"});
   t.after(() => close(node));
