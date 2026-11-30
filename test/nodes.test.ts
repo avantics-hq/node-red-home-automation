@@ -3074,6 +3074,20 @@ test("cover node: closing while the cover moves says it is no longer moving", as
   assert.deepEqual(still.sent.slice(stillBefore), [], "nothing to say when it was still");
 });
 
+test("cover group node: a Status node's message is never sent to the covers, and is said once (#245)", async (t) => {
+  const group = new (runtime(registerCoverGroup).Constructor)({id: "group-status", members: "[\"left\",\"right\"]"});
+  t.after(() => close(group));
+  assert.deepEqual(group.errors, []);
+  const status = {status: {fill: "green", shape: "dot", text: "node-red:common.status.connected", source: {id: "mqtt-out-1", type: "mqtt out", name: ""}}};
+  for (let i = 0; i < 2; i += 1) assert.deepEqual(await receive(group, status), []);
+  assert.deepEqual(group.sent, [], "no request to any member");
+  assert.equal(group.warnings.filter((warning) => /a Status node's message isn't a cover request: it was ignored, not sent to the covers/.test(String(warning))).length, 1);
+  // A real request still goes out, and the status carries the note.
+  const sent = (await receive<SendEnvelope>(group, {payload: "open"}))[0] ?? [];
+  assert.deepEqual([sent[1]?.[0]?.topic, sent[2]?.[0]?.topic], ["left", "right"]);
+  assert.match((group.statuses.at(-1) as {text: string}).text, / · Status node message ignored$/);
+});
+
 test("cover group node: one request moves both members, and their results come back together", async (t) => {
   const group = new (runtime(registerCoverGroup).Constructor)({members: "[\"left\",\"right\"]"});
   const coverRuntime = runtime(registerCover);

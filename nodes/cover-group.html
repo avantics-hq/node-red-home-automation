@@ -78,6 +78,8 @@
       member, which reports it in its results' <code>details.source</code>.</dd>
     <dt>theatre</dt><dd>a member's result: wire each member cover node's second output back into the group. Other
       state from a cover node, and its <code>moving</code> signal, are ignored.</dd>
+    <dt>status</dt><dd>a Status node's message isn't a request: it is ignored, never sent to the covers, and said once
+      per deploy, in a warning and a note on the status.</dd>
   </dl>
   <h3>Outputs</h3>
   <ol class="node-ports">

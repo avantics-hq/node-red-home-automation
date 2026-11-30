@@ -25,7 +25,7 @@ const MQTT_CONNECTED = "node-red:common.status.connected";
 
 // A Status node's message: msg.status with the node it came from as
 // status.source.
-function fromStatusNode(msg: InputMessage): boolean {
+export function fromStatusNode(msg: InputMessage): boolean {
   const status = objectField<{source?: unknown}>(msg, "status");
   return Boolean(status?.source && typeof status.source === "object");
 }
