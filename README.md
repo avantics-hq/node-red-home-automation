@@ -363,7 +363,7 @@ the checksum file to check those. Install a downloaded tarball through
 **Manage palette → Install → Upload module**, or with:
 
 ```sh
-npm install /path/to/avantics-node-red-home-automation-6.6.0.tgz
+npm install /path/to/avantics-node-red-home-automation-6.7.0.tgz
 ```
 
 Add the installed nodes from the five **home …** sections of the Node-RED palette (home devices, home lighting, home covers, home theatre and home house), then configure the room, device hosts, MQTT topics, source mappings, and timing limits for your deployment.
@@ -377,6 +377,58 @@ announces itself again every time the broker connects. A node's edit dialog
 offers the first broker in your flows. Nodes saved before 6.2 keep working
 through their MQTT in and out nodes until you choose one; the example flows
 use one broker node, "your MQTT broker", whose host you set.
+
+### 6.7.0
+
+Nothing to migrate from 6.6.0. Every node saved before 6.7 keeps working as it
+did; what changes is deprecated, warns once per deploy and says so on the
+node's status, and is removed in 7.0.
+
+**Devices only through device nodes.** Controllers speak a neutral language,
+and a device node translates for one real device:
+
+- **denon avr** (`home-device-denon-avr`) owns a Denon or Marantz receiver:
+  its own telnet connection (no TCP nodes), the source codes, the volume in dB
+  and its replies. Set the AVR controller's **Receiver commands** to neutral
+  and wire its output 1 into the denon avr node and back. The receiver takes
+  one telnet client at a time, so turn off Home Assistant's Denon "Use telnet"
+  option. Denon text from the AVR controller is deprecated.
+- **The projector:** set the display controller's **Projector power** to set
+  power, and it sends the projector "on" or "standby" on output 3, only when
+  its power reading differs. The **broadlink ir** node presses the buttons,
+  including the confirm press for standby (its new **Confirm press after**).
+  The toggle on output 1 is deprecated.
+- **The light contract** names a colour (`{hue, saturation}`) and a fade
+  (`transitionSeconds`). Any other light field still passes through, with a
+  warning; a new colour with a colour temperature is refused, visibly.
+- **The motion policy** reads a light's neutral reading (the room's output 3)
+  to cancel its vacancy timer, once all its own lights read off. The
+  Zigbee2MQTT state report on source `light` is deprecated.
+- **Occupancy fusion** takes `true` or `false`; a device's own report as its
+  payload is deprecated.
+- **The display controller's** TV and screen readings name their source
+  `device`, not `bravia` or `cover` (seen only in its observed record and
+  traces).
+
+**The topic root.** `homeAutomation: {topicRoot: "…"}` in settings.js sets the
+first level of every state and set topic for the whole Node-RED; the default
+is still `home`.
+
+**Theatre fixes:**
+
+- The AVR controller reports `ready` for a request the receiver already
+  satisfies, such as switching between two activities on the same input
+  (#265).
+- A theatre target that never reports is refreshed, then fails the activity
+  visibly, naming it, instead of leaving it `confirming` for good (#266).
+- Activity lighting's refresh reaches each light through the room, and a
+  Zigbee2MQTT group answers it from its last report since start, so a theatre
+  stays available during an activity (#262, #272).
+- **wled** gets an optional **Host**: with it, a read before WLED's first
+  report asks WLED over HTTP, so the backlight confirms after a restart (#268).
+
+Also fixed: a cover group no longer sends a Status node's message to its
+covers as a request; it says so on its status (#245).
 
 ### 6.6.0
 
