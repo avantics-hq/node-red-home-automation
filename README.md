@@ -198,12 +198,12 @@ target state on output 2. Example: [`Home theatre equipment.json`](https://githu
 | `home-device-denon-avr` | Speaks a Denon or Marantz receiver's telnet protocol for the AVR controller, connecting to the receiver itself: the neutral commands become Denon text, with its own source codes and volume scale, and the receiver's lines neutral readings. Its protocol is the one used with a Denon AVR-X2500H; other Denon receivers speaking the same IP protocol are likely to work, but aren't tested. |
 | `home-display-mode-controller` | Coordinates TV, projector, and screen transitions. |
 | `home-source-capability-controller` | Gates source readiness on fresh availability, active-device, application or playback evidence. |
-| `home-backlighting-controller` | Owns TV-backlight power with observation-gated confirmation. |
+| `home-backlighting-controller` | Owns TV-backlight power with observation-gated confirmation, driving its backlight as a light through the neutral light contract (any light node with its Target); a controller saved before 6.8 drives `msg.backlighting` device messages, deprecated. |
 | `home-z2m-power` | Reads a Zigbee2MQTT plug or meter's power as `msg.power`: the display controller's projector power, or a scene's End below. |
 | `home-sony-bravia` | Reads and sets a Sony Bravia TV's power over its own local REST API, for the display controller: wire the controller's third output into it and its output back. The controller's own TV host is deprecated and removed in 7.0, as is its screen host: its screen is a cover node, such as `home-shelly-cover`, on the same output. |
 | `home-shelly-power` | Reads the power a Shelly Gen2+ switch channel meters (`apower`) as `msg.power`, over the device's own MQTT: the display controller's projector power, or a scene's End below. The controller's own power meter host is deprecated and removed in 7.0. |
 | `home-device-broadlink-ir` | Sends a projector's IR power code from a Broadlink RM4 mini (the only model supported for now) over its own local protocol, for the display controller's projector power: no Home Assistant. Learns a code on request. With the display controller's Projector power set to set_power, it takes its projector's `set_power` on output 3 and owns the presses, a confirm press included (Confirm press after); a controller saved before 6.7 sends power toggles on output 1 (deprecated). The RM4 mini's framing is still to be confirmed on a real blaster. |
-| `home-wled` | Connects a WLED strip to a backlighting controller over WLED's own MQTT: on and off, read back from the brightness WLED reports. |
+| `home-wled` | Connects a WLED strip to a backlighting controller over WLED's own MQTT: on and off, read back from the brightness WLED reports. With a Target it is also a light on the neutral light contract. |
 
 The display controller reads the projector's power from any meter or adapter:
 send `msg.display = {kind: "observed", device: "projector", power: "on"}`
@@ -1374,7 +1374,8 @@ msg.light = {kind: "observed", target, on: true,
   brightnessPct?: 25.2, colorTempKelvin?: 2500,  // what it shows, as it reported it
   fields: ["brightness", "colorTemp"],            // what it reports at all, since start
   showsLast: true,                                // it shows exactly the last command sent to it
-  observedAt: "<ISO time>"};
+  observedAt: "<ISO time>",
+  id?: "c1"};                                     // since 6.8: that command, when it shows it
 // Someone else's command on the light (power ON, OFF, TOGGLE or "", and whether it sets values).
 msg.light = {kind: "external", target, state: "ON", setsValues: false, observedAt};
 // One of the room's own commands, seen again changed on the way.
@@ -1384,7 +1385,14 @@ msg.light = {kind: "skipped", target, id, observedAt};
 msg.light = {kind: "sent", target, id};
 // Whether the light is reachable: shown, never acted on.
 msg.light = {kind: "availability", target, online: true};
+// Since 6.8: what became of a command, sent or not and why. The room ignores it;
+// the backlighting controller, driving a light, uses it.
+msg.light = {kind: "command_result", target, id, ok: false, reason: "unavailable"};
 ```
+
+A backlight isn't a room light. The backlighting controller drives its light
+itself, through this contract (its commands' ids are `backlighting:<generation>:<attempt>`);
+a room that sees a reading naming one says so once, in a warning and on its status.
 
 What the room expects of an adapter:
 - **Its own commands:** never report the light's echo of the room's own command

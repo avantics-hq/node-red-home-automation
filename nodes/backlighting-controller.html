@@ -8,19 +8,41 @@
       area: {value: ""},
       pollMs: {value: 2000, required: true, validate: RED.validators.number()},
       confirmationTimeoutMs: {value: 15000, required: true, validate: RED.validators.number()},
-      maxAttempts: {value: 2, required: true, validate: RED.validators.number()}
+      maxAttempts: {value: 2, required: true, validate: RED.validators.number()},
+      // What it drives: a light (a new node's), or its own backlighting
+      // messages (a node saved before 6.8 has none: deprecated). The old
+      // choice stays offered so the editor keeps it.
+      drives: {value: "light"},
+      // The light's id in the light contract, when it drives a light.
+      target: {value: "", validate: function (v) {
+        var drives = $("#node-input-drives").length ? $("#node-input-drives").val() : this.drives;
+        return drives === "backlighting" || drives === undefined || drives === null || drives === "" || String(v || "").trim() !== "";
+      }}
     },
     inputs: 1,
     outputs: 2,
     outputLabels: ["backlighting commands", "theatre target state"],
     icon: "font-awesome/fa-television",
-    label: function() { return this.name || "TV backlighting"; }
+    label: function() { return this.name || "TV backlighting"; },
+    oneditprepare: function () {
+      // A node saved before 6.8 has no Drives: it uses backlighting messages.
+      if (this.drives === undefined || this.drives === null || this.drives === "") $("#node-input-drives").val("backlighting");
+      var target = $("#node-input-target").closest(".form-row");
+      function shown() { target.toggle($("#node-input-drives").val() === "light"); }
+      $("#node-input-drives").on("change", shown);
+      shown();
+    }
   });
 </script>
 
 <script type="text/html" data-template-name="home-backlighting-controller">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
+  <div class="form-row"><label for="node-input-drives">Drives</label><select id="node-input-drives">
+    <option value="light">a light (its node, such as wled, with a Target)</option>
+    <option value="backlighting">backlighting messages (deprecated)</option>
+  </select></div>
+  <div class="form-row"><label for="node-input-target">Target</label><input type="text" id="node-input-target" placeholder="the light's id, its node's Target"></div>
   <div class="form-row"><label for="node-input-pollMs">Poll ms</label><input type="number" id="node-input-pollMs"></div>
   <div class="form-row"><label for="node-input-confirmationTimeoutMs">Confirm ms</label><input type="number" id="node-input-confirmationTimeoutMs"></div>
   <div class="form-row"><label for="node-input-maxAttempts">Attempts</label><input type="number" id="node-input-maxAttempts"></div>
@@ -28,10 +50,17 @@
 
 <script type="text/html" data-help-name="home-backlighting-controller">
   <p>Owns semantic TV backlight power intent with bounded command retries and observation-gated confirmation.</p>
-  <p>Input <code>msg.backlighting</code> carries generation-scoped intent, observation, command result, refresh or tick events. Output 1 emits <code>msg.backlightingCommand</code> for the deployment transport. Output 2 emits mandatory theatre <code>target_state</code> evidence. A command acknowledgement never counts as confirmed power.</p>
+  <p><b>Drives</b>: <i>a light</i> (a new node's) drives the backlight through the light contract: output 1 sends
+    <code>msg.light</code> commands for its <b>Target</b> (ids <code>backlighting:&lt;generation&gt;:&lt;attempt&gt;</code>),
+    and the light's readings for that target (<code>observed</code>, naming the command it shows; <code>command_result</code>,
+    with a reason such as <code>unavailable</code>) come back as <code>msg.light</code>. A reading naming an older
+    generation is stale. A backlight isn't a room light: don't add it to a room's Targets. <i>Backlighting
+    messages</i> (a node saved before 6.8) is deprecated, removed in 7.0, with a warning once per deploy and a status
+    note.</p>
+  <p>Input <code>msg.backlighting</code> carries generation-scoped intent, observation, command result, refresh or tick events. With backlighting messages, output 1 emits <code>msg.backlightingCommand</code> for the deployment transport. Output 2 emits mandatory theatre <code>target_state</code> evidence. A command acknowledgement never counts as confirmed power.</p>
   <p>When a theatre activity controller recovers after a restart, it probes this node with a refresh that has no
     request (the probe): with no request of its own, the node reads its device and answers on output 2 with
     <code>msg.theatre = {kind: "target_observation", target, observedAt, values}</code>, what the device shows.</p>
-  <p>For a WLED backlight, the <b>wled</b> node is the transport: wire output 1 into it and its output back into
-    this node.</p>
+  <p>For a WLED backlight, a <b>wled</b> node with a <b>Target</b> is the light: wire output 1 into it and its output
+    back into this node.</p>
 </script>

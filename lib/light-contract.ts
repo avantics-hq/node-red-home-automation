@@ -53,8 +53,10 @@ export type LightReading =
   // (for people and for "does it report brightness at all"); equality is
   // judged by the adapter, as showsLast: it shows exactly the last command
   // sent to it, in the device's own units.
+  // id: the command it answers, when it shows that command (since 6.8; a
+  // consumer that doesn't know it ignores it).
   | {kind: "observed"; target: string; on: boolean; brightnessPct?: number; colorTempKelvin?: number;
-    fields: LightField[]; showsLast: boolean; observedAt: string}
+    fields: LightField[]; showsLast: boolean; observedAt: string; id?: string}
   // Someone else's command, seen on the light's command path: its power
   // (ON, OFF, TOGGLE, or "" when it sets none), and whether it sets values.
   | {kind: "external"; target: string; state: string; setsValues: boolean; observedAt: string}
@@ -68,11 +70,15 @@ export type LightReading =
   // skipped, so the room knows which to wait for.
   | {kind: "sent"; target: string; id: string}
   // Whether the light is reachable. Shown, never acted on.
-  | {kind: "availability"; target: string; online: boolean};
+  | {kind: "availability"; target: string; online: boolean}
+  // What became of a command (since 6.8): sent, or not and why, such as
+  // "unavailable" while the light is offline. A consumer that doesn't use it
+  // ignores it.
+  | {kind: "command_result"; target: string; id: string; ok: boolean; reason?: string};
 
 export function isLightReading(value: unknown): value is LightReading {
   if (!value || typeof value !== "object") return false;
   const reading = value as {kind?: unknown; target?: unknown};
   return typeof reading.target === "string" &&
-    ["observed", "external", "echo-changed", "skipped", "sent", "availability"].includes(String(reading.kind));
+    ["observed", "external", "echo-changed", "skipped", "sent", "availability", "command_result"].includes(String(reading.kind));
 }

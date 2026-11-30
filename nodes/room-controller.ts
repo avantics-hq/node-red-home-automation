@@ -14,6 +14,7 @@ import {
   INVALID_LIGHT_VALUES,
   MOVED_TO_CIRCADIAN,
   UNKNOWN_OBSERVE_TARGET,
+  BACKLIGHT_IN_ROOM,
   ON_OFF_ONLY,
   COLOUR_AND_TEMPERATURE,
   REMOVED_LIGHT_UNITS,
@@ -223,6 +224,12 @@ const registerRoomController: NodeInitializer = (RED) => {
       const unknown = result.traces.filter((entry) => entry.reason === UNKNOWN_OBSERVE_TARGET)
         .map((entry) => String(entry.details.target));
       updateStatus(result.status);
+      const backlit = result.traces.find((entry) => entry.reason === BACKLIGHT_IN_ROOM);
+      if (backlit) {
+        tell(BACKLIGHT_IN_ROOM, `${String(backlit.details.target)} is also driven by a backlighting controller: a backlight ` +
+          "isn't a room light, and the two would fight over it. Remove it from this room's Targets JSON, or give the " +
+          "backlighting controller a light of its own", "backlight in this room", {target: backlit.details.target}, false);
+      }
       if (unknown.length) {
         tell(UNKNOWN_OBSERVE_TARGET, `an observe named ${unknown.join(", ")}, which this room doesn't have in its Targets JSON: ` +
           "not asked. Check activity lighting's profile targets against the room's", "unknown light observed", {targets: unknown}, false);

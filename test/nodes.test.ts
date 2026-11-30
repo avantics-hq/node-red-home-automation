@@ -1438,11 +1438,13 @@ test("the example theatre flow reaches ready with no translation and stays ready
       // A quiet source: its reading keeps the time it last changed.
       queue.push([sourceId, {sourceCapability: {kind: "observed", generation: command.generation, sourceId: command.sourceId,
         status: devices.source.status, observedAt: devices.source.changedAt || now}}]);
-    } else if (name === "backlighting commands") {
-      const command = msg.backlightingCommand as {operation: string; generation: number; power: string};
-      if (command.operation === "set_power") devices.backlighting = command.power;
-      queue.push([backlightingId, {backlighting: {kind: "observed", generation: command.generation,
-        power: devices.backlighting, observedAt: now}}]);
+    } else if (name === "backlight commands (msg.light)") {
+      // A light, as a wled node with that Target answers: a command shown and
+      // named, an observe from what it shows.
+      const light = msg.light as {kind: string; target: string; state?: string; id?: string};
+      if (light.kind === "command") devices.backlighting = light.state === "ON" ? "on" : "off";
+      queue.push([backlightingId, {light: {kind: "observed", target: light.target, on: devices.backlighting === "on", fields: [],
+        showsLast: true, observedAt: now, ...(light.kind === "command" ? {id: light.id} : {})}}]);
     }
   }
   const idOf = (type: string) => flow.find((entry) => entry.type === type)!.id;
@@ -1833,6 +1835,68 @@ test("a zigbee2mqtt button through a broker: its presses reach the switch policy
   t.after(() => close(unknown));
   assert.match(String(unknown.errors[0]), /unsupported model some-remote/);
   assert.equal((unknown.statuses.at(-1) as {text: string}).text, "unsupported model some-remote");
+});
+
+test("a backlighting controller drives a WLED light through the light contract: on, confirmed, a stale reading refused, offline said (6.8)", async (t) => {
+  const broker = fakeBroker();
+  builtNodes.set("broker-backlight", broker);
+  const wled = new (runtime(registerWled).Constructor)({id: "wled-light", deviceTopic: "home/test/light/strip", broker: "broker-backlight", target: "backlight"});
+  const backlight = new (runtime(registerBacklighting).Constructor)({id: "backlight-light", area: "", drives: "light", target: "backlight"});
+  for (const node of [wled, backlight]) t.after(() => close(node));
+  assert.deepEqual([wled.errors, backlight.errors], [[], []]);
+  assert.deepEqual(backlight.warnings, [], "a light: nothing deprecated");
+  broker.connect();
+  const run = async (node: RuntimeNode, msg: Record<string, unknown>) => {
+    for (const envelope of await receive<unknown>(node, msg)) {
+      const outputs = (Array.isArray(envelope) ? envelope : [envelope]) as unknown[];
+      const port = outputs[0];
+      for (const out of port === null || port === undefined ? [] : Array.isArray(port) ? port : [port]) {
+        await run(node === backlight ? wled : backlight, out as Record<string, unknown>);
+      }
+    }
+  };
+  const fromWled = async () => {
+    for (const envelope of wled.sent.splice(0) as unknown[][]) {
+      for (const msg of envelope[0] as Array<Record<string, unknown>>) await run(backlight, msg);
+    }
+  };
+  await run(backlight, {backlighting: {kind: "intent", requestId: "on-1", generation: 1, power: "on"}});
+  assert.deepEqual(broker.published.map(({topic, payload}) => [topic, payload]), [["home/test/light/strip", "ON"]]);
+  wled.sent.length = 0;
+  broker.deliver("home/test/light/strip/g", "128");
+  await fromWled();
+  const state = () => backlight.context().get("state") as {phase: string; generation: number; failure: {reason: string} | null};
+  assert.equal(state().phase, "ready");
+  // Off: sent. A late reading naming generation 1's command is stale, and
+  // doesn't settle generation 2.
+  wled.sent.length = 0;
+  await run(backlight, {backlighting: {kind: "intent", requestId: "off-2", generation: 2, power: "off"}});
+  assert.deepEqual(broker.published.at(-1)?.payload, "OFF");
+  await run(backlight, {light: {kind: "observed", target: "backlight", on: true, fields: [], showsLast: true, observedAt: new Date().toISOString(), id: "backlighting:1:1"}});
+  assert.notEqual(state().phase, "ready");
+  wled.sent.length = 0;
+  broker.deliver("home/test/light/strip/g", "0");
+  await fromWled();
+  assert.deepEqual([state().phase, state().generation], ["ready", 2]);
+  // On, with WLED offline: refused, and said why.
+  broker.deliver("home/test/light/strip/status", "offline");
+  await fromWled();
+  await run(backlight, {backlighting: {kind: "intent", requestId: "on-3", generation: 3, power: "on"}});
+  assert.equal(state().failure?.reason, "unavailable");
+  // A controller saved before 6.8 keeps its backlighting messages, deprecated: said once.
+  const legacy = new (runtime(registerBacklighting).Constructor)({id: "backlight-legacy", area: ""});
+  t.after(() => close(legacy));
+  assert.equal(legacy.warnings.filter((warning) => /msg\.backlighting device messages is deprecated/.test(String(warning))).length, 1);
+  const sent = await receive<SendEnvelope>(legacy, {backlighting: {kind: "intent", requestId: "on-1", generation: 1, power: "on"}});
+  assert.equal(((sent[0]?.[0] as unknown[] | undefined)?.[0] as {backlightingCommand?: unknown} | undefined)?.backlightingCommand !== undefined, true);
+  // A room that runs the same light is told once.
+  const room = new (runtime(registerRoom).Constructor)({id: "room-backlit", area: "test", targets: "[{\"id\":\"backlight\"}]", homeAssistant: "off"});
+  t.after(() => close(room));
+  for (let i = 0; i < 2; i += 1) {
+    await receive(room, {light: {kind: "command_result", target: "backlight", id: "backlighting:2:1", ok: true}});
+  }
+  assert.equal(room.warnings.filter((warning) => /backlight is also driven by a backlighting controller/.test(String(warning))).length, 1);
+  assert.match((room.statuses.at(-1) as {text: string}).text, / · backlight in this room$/);
 });
 
 test("a zigbee2mqtt sensor through a broker: occupancy fusion hears its motion, the motion policy its light level", async (t) => {

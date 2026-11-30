@@ -196,6 +196,8 @@ export function transitionZ2mLight(
         state.last = {payload, id: String(command.id)};
         publications.push({topic: topics.set, payload, retain: false});
         if (command.restyle === true) readings.push({kind: "sent", target, id: String(command.id)});
+        // What became of it: published (Zigbee2MQTT says no more).
+        readings.push({kind: "command_result", target, id: String(command.id), ok: true});
         trace("command", "sent", null, {id: command.id, source: command.source, state: payload.state});
       }
     }
@@ -260,7 +262,9 @@ export function transitionZ2mLight(
       ...(report.color_temp !== null && Number.isFinite(colorTemp) && colorTemp > 0 ? {colorTempKelvin: 1_000_000 / colorTemp} : {}),
       fields: [...state.fields],
       showsLast,
-      observedAt
+      observedAt,
+      // The command it shows, when it shows the last one.
+      ...(showsLast && state.last ? {id: state.last.id} : {})
     };
   }
 }

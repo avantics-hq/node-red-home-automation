@@ -2,6 +2,7 @@
 
 import type {TraceEntry} from "./bounded-trace";
 import type {LightStyle} from "./light-styling";
+import {backlightIdGeneration} from "./backlight-light";
 import {isLightReading, type LightCommandMessage, type LightField, type LightRoomMessage} from "./light-contract";
 import {REMOVED_LIGHT_FIELDS} from "./z2m-light";
 import {areaId} from "./topic-names";
@@ -112,6 +113,9 @@ export function targetsWithTopics(targets: unknown): string[] {
 export const MOVED_TO_CIRCADIAN = "moved-to-circadian";
 // An observe for a light this room doesn't have.
 export const UNKNOWN_OBSERVE_TARGET = "unknown-observe-target";
+// A reading answering a backlighting controller's command: a backlight isn't
+// a room light, and the two would fight over it.
+export const BACKLIGHT_IN_ROOM = "backlight-in-room";
 
 export interface RoomState {
   observed: Record<string, RoomObservation>;
@@ -562,6 +566,9 @@ export function transitionRoom(
   // room-publishing.ts's; this decides about lights only.
   const event: LightingEvent = msg.lighting || {};
   const reading = isLightReading(msg.light) && targetById[msg.light.target] ? msg.light : null;
+  if (reading && "id" in reading && backlightIdGeneration(reading.id) !== null) {
+    trace("light", "noted", BACKLIGHT_IN_ROOM, {target: reading.target});
+  }
   if (reading?.kind === "observed") {
     const target = targetById[reading.target]!;
     const previousOn = state.observed[target.id]?.on;
@@ -613,6 +620,9 @@ export function transitionRoom(
       availabilityChanged.add(reading.target);
       trace("availability", reading.online ? "online" : "offline", null, {target: reading.target});
     }
+  } else if (reading?.kind === "command_result") {
+    // What became of a command: the room confirms from the light's reports.
+    trace("light", "ignored", "command-result", {target: reading.target, ok: reading.ok});
   } else if (reading?.kind === "external") {
     // Someone else's command, as its adapter told it from the room's own.
     const target = targetById[reading.target]!;

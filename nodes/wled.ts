@@ -12,6 +12,8 @@ interface WledNodeConfig extends NodeDef {
   // WLED's address, optional: to read its state over HTTP before it has
   // reported anything over MQTT.
   host?: string;
+  // The light contract's id for it, optional (6.8).
+  target?: string;
   // Node-RED's mqtt-broker node, to subscribe and publish itself.
   broker?: string;
 }
@@ -72,7 +74,11 @@ const registerWled: NodeInitializer = (RED) => {
       // backlighting controller on its output.
       side.publish(result.publications);
       // One output: its messages together on it, as [[...]].
-      if (result.readings.length) send([result.readings.map((reading) => ({payload: undefined, ...reading}))]);
+      const out = [
+        ...result.readings.map((reading) => ({payload: undefined, ...reading})),
+        ...result.lights.map((light) => ({payload: undefined, light}))
+      ];
+      if (out.length) send([out]);
       const state = result.state;
       if (state.online === false) node.status({fill: "grey", shape: "ring", text: "offline"});
       else if (state.power) node.status({fill: state.power === "on" ? "green" : "grey", shape: "dot", text: state.power});

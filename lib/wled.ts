@@ -26,6 +26,7 @@
 import type {TraceEntry} from "./bounded-trace";
 import {isObject, type MqttPublication} from "./mqtt-message";
 import {codedError, host, responseJson} from "./transports/http-json";
+import type {LightReading} from "./light-contract";
 
 export interface WledConfig {
   // WLED's device topic, as set in its Sync settings (WLED's own default is
@@ -34,6 +35,10 @@ export interface WledConfig {
   // WLED's address on the network, to read its state over HTTP when it has
   // reported nothing over MQTT; null: never read.
   host: string | null;
+  // The light contract's id for it (6.8): with one, it also takes msg.light
+  // for that target and says what it shows as msg.light readings, so any
+  // light consumer (the backlighting controller driving a light) can use it.
+  target: string | null;
 }
 
 export type WledPower = "on" | "off";
@@ -47,6 +52,9 @@ export interface WledState {
   // The generation of the backlighting controller's command in hand, which
   // its readings answer.
   generation: number | null;
+  // The light contract's last command: its power and id, for showsLast.
+  lightOn?: boolean | null;
+  lightId?: string | null;
 }
 
 export interface WledMessage {
@@ -55,6 +63,8 @@ export interface WledMessage {
   backlightingCommand?: {operation?: unknown; generation?: unknown; power?: unknown};
   // The node's HTTP read of WLED's state, which it asked for.
   wledState?: {on?: unknown; bri?: unknown};
+  // The light contract (light-contract.ts), for its target.
+  light?: {kind?: unknown; target?: unknown; state?: unknown; id?: unknown};
 }
 
 // For the backlighting controller, as msg.backlighting.
@@ -62,13 +72,14 @@ export type WledReading =
   | {kind: "observed"; generation: number; power: WledPower; observedAt: string}
   | {kind: "command_result"; generation: number; ok: boolean; reason?: string};
 
-export function normaliseWledConfig(config: {deviceTopic?: unknown; host?: unknown}): WledConfig {
+export function normaliseWledConfig(config: {deviceTopic?: unknown; host?: unknown; target?: unknown}): WledConfig {
   const deviceTopic = String(config.deviceTopic ?? "").trim().replace(/^\/+|\/+$/g, "");
   // The user's own device's: no default.
   if (!deviceTopic) throw new Error("WLED's device topic is required");
   if (/[+#]/.test(deviceTopic)) throw new Error("the device topic can't contain + or #");
   const address = String(config.host ?? "").trim();
-  return {deviceTopic, host: address ? host(address, "WLED's host") : null};
+  const target = String(config.target ?? "").trim();
+  return {deviceTopic, host: address ? host(address, "WLED's host") : null, target: target || null};
 }
 
 // WLED's state from its local JSON API: on, and the brightness 0-255.
@@ -99,25 +110,68 @@ export function transitionWled(
     power: saved?.power === "on" || saved?.power === "off" ? saved.power : null,
     observedAt: typeof saved?.observedAt === "string" ? saved.observedAt : null,
     online: typeof saved?.online === "boolean" ? saved.online : null,
-    generation: Number.isInteger(saved?.generation) ? saved!.generation! : null
+    generation: Number.isInteger(saved?.generation) ? saved!.generation! : null,
+    lightOn: typeof saved?.lightOn === "boolean" ? saved.lightOn : null,
+    lightId: typeof saved?.lightId === "string" ? saved.lightId : null
   };
   const topics = wledTopics(config);
   const publications: MqttPublication[] = [];
   const readings: Array<{backlighting: WledReading}> = [];
+  // The light contract's readings, with a Target.
+  const lights: LightReading[] = [];
   const traces: TraceEntry[] = [];
   // Whether the node should read WLED's state over HTTP now.
   let read = false;
   const trace = (event: string, outcome: string, reason: string | null = null, details: Record<string, unknown> = {}) => {
     traces.push({event, outcome, reason, details});
   };
-  // What it knows, as a reading for the command in hand.
+  // What it knows, as a reading for the command in hand, and with a Target
+  // as the light contract's reading.
   const reading = () => {
-    if (state.generation === null || state.power === null) return;
-    readings.push({backlighting: {kind: "observed", generation: state.generation, power: state.power, observedAt: now.toISOString()}});
+    if (state.power === null) return;
+    if (state.generation !== null) {
+      readings.push({backlighting: {kind: "observed", generation: state.generation, power: state.power, observedAt: now.toISOString()}});
+    }
+    if (config.target) {
+      const on = state.power === "on";
+      const showsLast = state.lightOn === on;
+      lights.push({kind: "observed", target: config.target, on, fields: [], showsLast, observedAt: now.toISOString(),
+        ...(showsLast && state.lightId ? {id: state.lightId} : {})});
+    }
   };
 
   const command = msg.backlightingCommand;
-  if (isObject(command)) {
+  const light = isObject(msg.light) ? msg.light : null;
+  if (light && (light.kind === "command" || light.kind === "observe")) {
+    if (!config.target || light.target !== config.target) {
+      // Another light's, or no Target: not this node's.
+      trace("light", "ignored", config.target ? "other-target" : "no-target", {target: typeof light.target === "string" ? light.target : null});
+    } else if (light.kind === "observe") {
+      if (state.online !== false && state.power !== null) {
+        reading();
+        trace("light", "observed", null, {power: state.power});
+      } else if (state.online !== false && config.host) {
+        read = true;
+        trace("light", "reading", "no-report");
+      } else {
+        trace("light", "unanswered", state.online === false ? "offline" : "no-report");
+      }
+    } else {
+      const id = String(light.id ?? "");
+      const on = String(light.state).toUpperCase() === "ON";
+      if (String(light.state).toUpperCase() !== "ON" && String(light.state).toUpperCase() !== "OFF") throw new Error("a light command for WLED needs state ON or OFF");
+      if (state.online === false) {
+        lights.push({kind: "command_result", target: config.target, id, ok: false, reason: "unavailable"});
+        trace("light", "refused", "offline", {id});
+      } else {
+        state.lightOn = on;
+        state.lightId = id;
+        publications.push({topic: topics.device, payload: on ? "ON" : "OFF"});
+        lights.push({kind: "command_result", target: config.target, id, ok: true});
+        trace("light", "sent", null, {id, power: on ? "on" : "off"});
+      }
+    }
+  } else if (isObject(command)) {
     const operation = String(command.operation);
     const generation = Number(command.generation);
     if (!Number.isInteger(generation) || generation < 0) throw new Error("a backlighting command needs its generation");
@@ -177,9 +231,10 @@ export function transitionWled(
     const status = text(msg.payload).toLowerCase();
     if (status !== "online" && status !== "offline") throw new Error(`${topics.status} must be online or offline`);
     state.online = status === "online";
+    if (config.target) lights.push({kind: "availability", target: config.target, online: state.online});
     trace("availability", status);
   } else {
     trace("message", "ignored", "other-topic", {topic: typeof msg.topic === "string" ? msg.topic : null});
   }
-  return {state, publications, readings, traces, read};
+  return {state, publications, readings, lights, traces, read};
 }

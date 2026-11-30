@@ -15,6 +15,9 @@
       }},
       // Optional: WLED's address, to read its state over HTTP before it has
       // reported anything over MQTT. Empty: never read.
+      // Optional: the light contract's id for it, so a light consumer (the
+      // backlighting controller driving a light) can command it as msg.light.
+      target: {value: ""},
       host: {value: "", validate: function (v) {
         var text = String(v || "").trim();
         return text === "" || /^[a-zA-Z0-9.-]+(?::[0-9]+)?$/.test(text);
@@ -33,6 +36,7 @@
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
   <div class="form-row"><label for="node-input-deviceTopic">Device topic</label><input type="text" id="node-input-deviceTopic" placeholder="WLED's Device Topic, as in its Sync settings"></div>
+  <div class="form-row"><label for="node-input-target">Target (optional)</label><input type="text" id="node-input-target" placeholder="its light id, to take msg.light"></div>
   <div class="form-row"><label for="node-input-host">Host (optional)</label><input type="text" id="node-input-host" placeholder="WLED's address, to read it before it reports"></div>
   <div class="form-tips">It subscribes to the device topic's <code>/g</code> and <code>/status</code> and publishes WLED's
     <code>ON</code> and <code>OFF</code> itself: no MQTT in or out nodes.</div>
@@ -42,6 +46,11 @@
   <p>Connects a WLED light strip to a <b>home backlighting controller</b>, over WLED's own MQTT messages: no function
     nodes, and never Home Assistant.</p>
   <p>The device: <a href="https://kno.wled.ge/" target="_blank">WLED</a>.</p>
+  <p>With a <b>Target</b>, it is also a light on the light contract, on/off only: <code>msg.light</code> commands for
+    that target publish ON or OFF and are answered <code>command_result</code> (not sent, <code>unavailable</code>,
+    while WLED is offline); its reports come out as <code>msg.light</code> <code>observed</code> readings naming the
+    command they show, and its availability as an <code>availability</code> reading. So the backlighting controller can
+    drive it as a light. A backlight isn't a room light: wire it to the backlighting controller, not to a room.</p>
   <h3>Wiring</h3>
   <ol>
     <li>The backlighting controller's first output (its device commands) → this node.</li>
