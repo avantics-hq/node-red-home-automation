@@ -41,4 +41,8 @@
     switches a running activity off. Manual overrides are held without corrective commands; one is adopted as an
     activity only on an external <code>msg.theatre = {kind: "recover", reason: "manual_override"}</code> whose
     physical state uniquely matches a profile.</p>
+  <p>A target that has sent no state for the request in hand is refreshed once the request is half a
+    <b>Freshness ms</b> old, and retried; if it never answers, a required target fails the activity with
+    <code>no-response</code> and an optional one shows as degraded, so an activity never waits on a silent target for
+    ever.</p>
 </script>
