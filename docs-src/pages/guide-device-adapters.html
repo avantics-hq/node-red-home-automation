@@ -4,7 +4,7 @@
  "description": "",
  "htmlTitle": "Connect a device · Node-RED Home Automation"
 }-->
-<div class="meta"><span class="tag">Guide</span><span class="tag">shelly cover</span><span class="tag">zigbee2mqtt cover</span><span class="tag">shelly switch</span><span class="tag">sensors</span><span class="tag">power meters</span><span class="tag">sony bravia</span><span class="tag">broadlink ir</span><a class="tag" href="guide-covers.html">Covers guide →</a></div>
+<div class="meta"><span class="tag">Guide</span><span class="tag">shelly cover</span><span class="tag">zigbee2mqtt cover</span><span class="tag">shelly switch</span><span class="tag">sensors</span><span class="tag">buttons</span><span class="tag">power meters</span><span class="tag">sony bravia</span><span class="tag">broadlink ir</span><a class="tag" href="guide-covers.html">Covers guide →</a></div>
 <section id="before"><h2>Before you wire it</h2>
 <p>The cover controller (<code>home-cover-controller</code>) is device-neutral. It sends commands as <code>msg.cover_command = {operation, position, requestId, generation, attempt}</code>, where <code>operation</code> is <code>set_position</code>, <code>stop</code> or <code>observe</code> (read the cover now). An <i>Open, close and stop only</i> cover sends <code>open</code>, <code>close</code>, <code>stop</code> or <code>observe</code>. It expects readings back as <code>msg.cover = {kind: "observed", …}</code> and <code>{kind: "availability", online}</code>.</p>
 <p>An adapter does the translation for one kind of device, so the controller never needs to know which device it drives. With its <strong>Broker</strong> set, an adapter subscribes to its device’s topics and publishes to them itself.</p>
@@ -142,6 +142,7 @@ return msg;</code></pre></div>
 <div class="card"><h3>zigbee2mqtt cover</h3><p>A Zigbee cover paired with Zigbee2MQTT. Position covers, or open, close and stop only. It subscribes to the device topic and its availability.</p></div>
 <div class="card"><h3>zigbee2mqtt light</h3><p>A Zigbee light or group paired with Zigbee2MQTT, for a room lighting controller. It subscribes to the light’s state, <code>/set</code> and availability.</p></div>
 <div class="card"><h3>shelly switch</h3><p>A Gen2-or-later relay behind a wall switch: in detached mode, the switch’s presses for the switch policy; otherwise, the relay as the light. It subscribes to <code>&lt;prefix&gt;/#</code>.</p></div>
+<div class="card"><h3>zigbee2mqtt button</h3><p>One button of a Zigbee2MQTT button or remote, for a room’s switch policy: its presses as single, double and long, from a fixed list per supported model. It subscribes to the device topic and its availability.</p></div>
 <div class="card"><h3>zigbee2mqtt sensor</h3><p>A Zigbee motion, presence or light sensor paired with Zigbee2MQTT, for a room’s occupancy fusion and motion lighting policy. It subscribes to the device topic and its availability.</p></div>
 <div class="card"><h3>everything presence one</h3><p>An Everything Presence One (ESPHome), for a room’s occupancy fusion and motion lighting policy: its PIR, mmWave radar and light sensor.</p></div>
 <div class="card"><h3>apollo r pro-1</h3><p>An Apollo R PRO-1 (ESPHome), for a room’s occupancy fusion and motion lighting policy: its two radars and its light sensor.</p></div>

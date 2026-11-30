@@ -26,6 +26,7 @@
       {"label": "Zigbee2MQTT light", "href": "node-z2m-light.html"},
       {"label": "Zigbee2MQTT cover", "href": "node-z2m-cover.html"},
       {"label": "Zigbee2MQTT sensor", "href": "node-z2m-sensor.html"},
+      {"label": "Zigbee2MQTT button", "href": "node-z2m-button.html"},
       {"label": "Zigbee2MQTT power", "href": "node-z2m-power.html"},
       {"label": "Shelly switch", "href": "node-shelly-switch.html"},
       {"label": "Shelly cover", "href": "node-shelly-cover.html"},

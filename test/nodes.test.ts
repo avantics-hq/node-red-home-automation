@@ -26,6 +26,7 @@ import registerShellyCover from "../nodes/shelly-cover";
 import registerShellySwitch from "../nodes/shelly-switch";
 import registerZ2mCover from "../nodes/z2m-cover";
 import registerWled from "../nodes/wled";
+import registerZ2mButton from "../nodes/z2m-button";
 import registerZ2mSensor from "../nodes/z2m-sensor";
 import registerZ2mPower from "../nodes/z2m-power";
 import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
@@ -277,6 +278,35 @@ test("motion adapter emits intents and persists standard traces", async (t) => {
   assert.equal(trace.at(-1)?.event, "occupancy");
   assert.equal(trace.at(-1)?.outcome, "emit-on");
   assert.equal(node.errors.length, 0);
+});
+
+test("the switch policy still takes a device's own report as an action, deprecated: a warning once and a status note (L6)", async (t) => {
+  const node = new (runtime(registerSwitch).Constructor)({id: "switch-device-report", area: "room", targets: "[\"main\"]", switchWindowMs: 500});
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, []);
+  // {action} alone, as the zigbee2mqtt button sends it: no warning.
+  assert.equal((await receive<WireMessage>(node, {source: "switch-action", payload: {action: "single"}})).length, 1);
+  assert.deepEqual(node.warnings, []);
+  // A Zigbee2MQTT state wired in: still acted on, twice, and said once.
+  for (let i = 0; i < 2; i += 1) {
+    const sent = await receive<WireMessage>(node, {source: "switch-action", payload: {action: "single", battery: 90, linkquality: 120}});
+    assert.equal(sent.length, 1);
+  }
+  assert.equal(node.warnings.filter((warning) => /device's own report as a switch-action payload .* is deprecated/.test(String(warning))).length, 1);
+  assert.match((node.statuses.at(-1) as {text: string}).text, / · device report is deprecated$/);
+});
+
+test("the switch policy says once that it doesn't use a long press, rather than ignoring it in silence (L6 B1)", async (t) => {
+  const node = new (runtime(registerSwitch).Constructor)({id: "switch-long", area: "room", targets: "[\"main\"]", switchWindowMs: 500});
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, []);
+  for (let i = 0; i < 2; i += 1) {
+    assert.deepEqual(await receive<WireMessage>(node, {source: "switch-action", payload: {action: "long"}}), []);
+  }
+  assert.equal(node.warnings.filter((warning) => /a long press isn't used by the switch policy/.test(String(warning))).length, 1);
+  assert.match((node.statuses.at(-1) as {text: string}).text, / · long press not used by the switch policy$/);
+  // Single still acts.
+  assert.equal((await receive<WireMessage>(node, {source: "switch-action", payload: {action: "single"}})).length, 1);
 });
 
 test("switch adapter emits gestures without motion state", async (t) => {
@@ -1777,6 +1807,32 @@ test("a WLED node with a Host reads WLED over HTTP for an observe before any rep
   assert.deepEqual(unreachable.sent, []);
   assert.equal(unreachable.warnings.filter((warning) => /couldn't read WLED's state from 192\.0\.2\.11 \(econnrefused\)/.test(String(warning))).length, 1);
   assert.match((unreachable.statuses.at(-1) as {text: string}).text, /HTTP read failed: econnrefused$/);
+});
+
+test("a zigbee2mqtt button through a broker: its presses reach the switch policy as gestures; a dial turn is said once (L6)", async (t) => {
+  const broker = fakeBroker();
+  builtNodes.set("broker-button", broker);
+  const button = new (runtime(registerZ2mButton).Constructor)({id: "dial-2", baseTopic: "z2m", friendlyName: "test/dial", model: "hue-tap-dial", button: "2", broker: "broker-button"});
+  t.after(() => close(button));
+  assert.deepEqual(button.errors, []);
+  assert.deepEqual([...broker.subscriptions.keys()].sort(), ["z2m/test/dial", "z2m/test/dial/availability"]);
+  broker.connect();
+  const gestures = () => (button.sent.splice(0) as unknown[][]).flatMap((envelope) => envelope[0] as Array<{source: string; payload: unknown}>);
+  for (const action of ["button_2_press", "button_2_press_release", "button_1_press_release", "button_2_hold", "button_2_hold_release"]) {
+    broker.deliver("z2m/test/dial", JSON.stringify({action, battery: 80}));
+  }
+  assert.deepEqual(gestures().map(({source, payload}) => [source, payload]), [["switch-action", {action: "single"}], ["switch-action", {action: "long"}]]);
+  assert.match((button.statuses.at(-1) as {text: string}).text, /^long$/);
+  // The dial isn't a press: not sent, said once.
+  for (const action of ["dial_rotate_left_step", "dial_rotate_right_step"]) broker.deliver("z2m/test/dial", JSON.stringify({action}));
+  assert.deepEqual(gestures(), []);
+  assert.equal(button.warnings.filter((warning) => /isn't a press: the switch policy has no gesture for it/.test(String(warning))).length, 1);
+  assert.match((button.statuses.at(-1) as {text: string}).text, / · not a press$/);
+  // A model this version doesn't list says so on its status.
+  const unknown = new (runtime(registerZ2mButton).Constructor)({id: "old-remote", friendlyName: "test/old", model: "some-remote", broker: "broker-button"});
+  t.after(() => close(unknown));
+  assert.match(String(unknown.errors[0]), /unsupported model some-remote/);
+  assert.equal((unknown.statuses.at(-1) as {text: string}).text, "unsupported model some-remote");
 });
 
 test("a zigbee2mqtt sensor through a broker: occupancy fusion hears its motion, the motion policy its light level", async (t) => {

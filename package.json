@@ -75,6 +75,7 @@
       "home-sony-bravia": "dist/nodes/sony-bravia.js",
       "home-device-broadlink-ir": "dist/nodes/broadlink-ir.js",
       "home-device-denon-avr": "dist/nodes/denon-avr.js",
+      "home-device-z2m-button": "dist/nodes/z2m-button.js",
       "home-room-lighting-controller": "dist/nodes/room-controller.js",
       "home-occupancy-fusion": "dist/nodes/occupancy-fusion.js",
       "home-motion-lighting-policy": "dist/nodes/motion-policy.js",

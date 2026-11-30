@@ -38,7 +38,7 @@ In the editor's palette the nodes sit in five categories, by kind:
 
 | Palette category | Nodes (palette label: type) |
 |---|---|
-| home devices | zigbee2mqtt light: `home-z2m-light`; zigbee2mqtt cover: `home-z2m-cover`; zigbee2mqtt sensor: `home-z2m-sensor`; zigbee2mqtt power: `home-z2m-power`; shelly switch: `home-shelly-switch`; shelly cover: `home-shelly-cover`; shelly power: `home-shelly-power`; wled: `home-wled`; everything presence one: `home-everything-presence-one`; apollo r pro-1: `home-apollo-r-pro-1`; sony bravia: `home-sony-bravia`; broadlink ir: `home-device-broadlink-ir`; denon avr: `home-device-denon-avr` |
+| home devices | zigbee2mqtt light: `home-z2m-light`; zigbee2mqtt cover: `home-z2m-cover`; zigbee2mqtt sensor: `home-z2m-sensor`; zigbee2mqtt power: `home-z2m-power`; shelly switch: `home-shelly-switch`; shelly cover: `home-shelly-cover`; shelly power: `home-shelly-power`; wled: `home-wled`; everything presence one: `home-everything-presence-one`; apollo r pro-1: `home-apollo-r-pro-1`; sony bravia: `home-sony-bravia`; broadlink ir: `home-device-broadlink-ir`; denon avr: `home-device-denon-avr`; zigbee2mqtt button: `home-device-z2m-button` |
 | home lighting | room lighting: `home-room-lighting-controller`; occupancy: `home-occupancy-fusion`; motion policy: `home-motion-lighting-policy`; switch policy: `home-switch-lighting-policy`; circadian policy: `home-circadian-lighting-policy`; scene: `home-scene` |
 | home covers | cover: `home-cover-controller`; cover group: `home-cover-group` |
 | home theatre | theatre activity: `home-theatre-activity-controller`; theatre contract: `home-theatre-state-contract`; display: `home-display-mode-controller`; receiver: `home-avr-controller`; source: `home-source-capability-controller`; backlighting: `home-backlighting-controller`; activity lighting: `home-activity-lighting-controller` |
@@ -96,6 +96,7 @@ restyle the light already shows.
 |---|---|
 | `home-occupancy-fusion` | Combines PIR motion with optional presence sensing. |
 | `home-z2m-sensor` | Connects one Zigbee2MQTT motion, presence or light sensor: its occupancy and presence to occupancy fusion, its light level to the motion policy. |
+| `home-device-z2m-button` | Connects one button of a Zigbee2MQTT button or remote to the switch policy: its presses, from a fixed list per supported model (SONOFF SNZB-01 and SNZB-01P, IKEA RODRET and BILRESA, Philips Hue tap dial switch), as single, double and long gestures. |
 | `home-everything-presence-one`, `home-apollo-r-pro-1` | Connect those ESPHome presence sensors the same way, one node per device, finding their entities from the device's own MQTT discovery (or the node's preset without it); while the device is online, its retained state at a restart is the room's starting point. |
 | `home-motion-lighting-policy` | Converts occupancy and illuminance into lighting intent. A `delay` message (in seconds) or `illuminance-cut-off` message overrides its settings until they are changed and redeployed. The house-wide `global-enabled` is deprecated and removed in 7.0: send `area-enabled` to each policy instead. |
 | `home-switch-lighting-policy` | Converts raw edges or pre-classified button actions into lighting intent while exposing input freshness and availability. |
