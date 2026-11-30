@@ -1739,6 +1739,46 @@ test("a WLED node and a backlighting controller, through a broker: on, read back
   assert.match(String(lonely.errors[0]), /choose its MQTT broker/);
 });
 
+test("a WLED node with a Host reads WLED over HTTP for an observe before any report; a failed read is told once (#268)", async (t) => {
+  const broker = fakeBroker();
+  builtNodes.set("broker-wled-http", broker);
+  const realFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = realFetch;
+  });
+  const asked: string[] = [];
+  let failing = false;
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    asked.push(String(url));
+    if (failing) throw Object.assign(new Error("connect refused"), {code: "ECONNREFUSED"});
+    return new Response(JSON.stringify({on: true, bri: 96}), {status: 200});
+  }) as typeof fetch;
+  const settle = async () => {
+    for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  };
+  const wled = new (runtime(registerWled).Constructor)({id: "wled-http", deviceTopic: "home/test/light/strip", broker: "broker-wled-http", host: "192.0.2.10"});
+  t.after(() => close(wled));
+  assert.deepEqual(wled.errors, []);
+  broker.connect();
+  await receive(wled, {backlightingCommand: {operation: "observe", generation: 5}});
+  await settle();
+  assert.deepEqual(asked, ["http://192.0.2.10/json/state"]);
+  const readings = (wled.sent as unknown[][]).flatMap((envelope) => envelope[0] as Array<{backlighting?: {kind: string; power?: string; generation?: number}}>);
+  assert.deepEqual(readings.map(({backlighting}) => [backlighting?.kind, backlighting?.power, backlighting?.generation]), [["observed", "on", 5]]);
+
+  // A second node whose WLED can't be reached: the observe goes unanswered, said on its status and once in the log.
+  failing = true;
+  const unreachable = new (runtime(registerWled).Constructor)({id: "wled-http-down", deviceTopic: "home/test/light/other", broker: "broker-wled-http", host: "192.0.2.11"});
+  t.after(() => close(unreachable));
+  for (const generation of [6, 7]) {
+    await receive(unreachable, {backlightingCommand: {operation: "observe", generation}});
+    await settle();
+  }
+  assert.deepEqual(unreachable.sent, []);
+  assert.equal(unreachable.warnings.filter((warning) => /couldn't read WLED's state from 192\.0\.2\.11 \(econnrefused\)/.test(String(warning))).length, 1);
+  assert.match((unreachable.statuses.at(-1) as {text: string}).text, /HTTP read failed: econnrefused$/);
+});
+
 test("a zigbee2mqtt sensor through a broker: occupancy fusion hears its motion, the motion policy its light level", async (t) => {
   const broker = fakeBroker();
   builtNodes.set("broker-sensor", broker);
