@@ -364,7 +364,7 @@ the checksum file to check those. Install a downloaded tarball through
 **Manage palette → Install → Upload module**, or with:
 
 ```sh
-npm install /path/to/avantics-node-red-home-automation-6.7.0.tgz
+npm install /path/to/avantics-node-red-home-automation-6.8.0.tgz
 ```
 
 Add the installed nodes from the five **home …** sections of the Node-RED palette (home devices, home lighting, home covers, home theatre and home house), then configure the room, device hosts, MQTT topics, source mappings, and timing limits for your deployment.
@@ -380,6 +380,36 @@ through their MQTT in and out nodes until you choose one, but say once per
 deploy, in a warning and a note on their status, to choose a Broker before
 upgrading to 7.0, which requires one;
 the example flows use one broker node, "your MQTT broker", whose host you set.
+
+### 6.8.0
+
+Nothing to migrate from 6.7.0. This is the last minor release before 7.0: it
+adds a button node and a light-based backlight, and warns about everything 7.0
+removes that ran silently until now.
+
+**zigbee2mqtt button** (`home-device-z2m-button`) connects one button of a
+Zigbee2MQTT button or remote to the switch policy, as single, double and long
+presses. A Model setting picks a fixed action list taken from Zigbee2MQTT's
+device pages: SONOFF SNZB-01 and SNZB-01P, IKEA RODRET (E2201) and BILRESA
+(E2490), and the Philips Hue tap dial switch. A raw Zigbee2MQTT report wired
+into the switch policy is deprecated. The switch policy doesn't use long
+presses, and now says so once on its status.
+
+**Any light can be the TV backlight.** The backlighting controller's new
+**Drives** setting (a light, for new nodes) drives a light through the light
+contract, and the wled node with a **Target** is a light. Light readings now
+name the command they answer, and a failed command says why, from the
+zigbee2mqtt light, the shelly relay light and wled. A saved backlighting
+controller keeps its backlighting messages, deprecated. A backlight shouldn't
+also be one of a room's lights; a room that sees one warns.
+
+**Choose a Broker before upgrading to 7.0.** 7.0 requires one on every node
+that talks MQTT. Three ways of running without one now warn once per deploy,
+with the status note "choose a Broker before upgrading: 7.0 requires one": a
+node publishing through its output with no Broker, a device node saved before
+6.2 on MQTT in and out, and the Status node startup without a Broker. A node
+upgraded without a Broker can't publish that it's offline, so Home Assistant
+would keep showing its last state.
 
 ### 6.7.0
 
