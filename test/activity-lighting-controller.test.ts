@@ -182,8 +182,19 @@ test("restart observes restored lighting intent without reapplying a profile", (
   const active = intent(undefined);
   const result = apply(active.state, {kind: "startup"}, 1);
   assert.deepEqual(result.commands.map(({operation}) => operation), ["observe"]);
-  assert.equal(result.commands[0]?.lighting, undefined);
+  // Not a profile: the room is only asked to read the profile's lights (#262, #272).
+  assert.deepEqual(result.commands[0]?.lighting, {kind: "observe", targets: ["wall", "lamp"]});
   assert.equal(result.state.phase, "confirming");
+});
+
+test("a refresh of a ready profile asks the room to read each of its lights (#262, #272)", () => {
+  let result = intent(undefined);
+  for (const target of ["wall", "lamp"]) {
+    result = apply(result.state, {kind: "observed", generation: 1, target, on: true, manual: false, fields: ["brightness", "colorTemp"], showsLast: true, observedAt: at(1).toISOString()}, 1);
+  }
+  assert.equal(result.state.phase, "ready");
+  const refresh = apply(result.state, {kind: "refresh", requestId: "tv-1", generation: 1, profile: "tv"}, 20);
+  assert.deepEqual(refresh.commands.map(({operation, lighting}) => [operation, lighting]), [["observe", {kind: "observe", targets: ["wall", "lamp"]}]]);
 });
 
 function releases(result: ReturnType<typeof transitionActivityLighting>) {

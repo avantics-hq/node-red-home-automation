@@ -26,7 +26,8 @@ const registerZ2mLight: NodeInitializer = (RED) => {
     let light: Z2mLightConfig;
     let broker: BrokerNode | null;
     try {
-      light = normaliseZ2mLightConfig(config);
+      // Its start: a group answers a refresh only from a report received since.
+      light = {...normaliseZ2mLightConfig(config), startedAt: Date.now()};
       broker = deviceBroker(RED, config.broker);
     } catch (error) {
       invalidConfig(node, error);

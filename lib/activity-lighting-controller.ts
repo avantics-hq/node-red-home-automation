@@ -289,6 +289,10 @@ function commandFor(
       updateOnOnly: true,
       preserveManual: true
     };
+  } else {
+    // A re-read of the profile's lights: the room asks each for a fresh
+    // reading, and they come back on its output 3.
+    command.lighting = {kind: "observe", targets: [...profile.targets]};
   }
   return command;
 }

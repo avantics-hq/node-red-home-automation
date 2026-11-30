@@ -10,6 +10,7 @@ import {
   z2mLightPayload,
   type Z2mLightState
 } from "../lib/z2m-light-adapter";
+import {publishRoom} from "../lib/room-publishing";
 
 const config = normaliseZ2mLightConfig({target: "ceiling", baseTopic: "z2m", friendlyName: "test-light"});
 const group = {...config, group: true};
@@ -110,8 +111,12 @@ test("availability is passed on; a group has none, and isn't asked to report", (
   assert.deepEqual([observed.publications, observed.readings, observed.traces.map(({reason}) => reason)], [[], [], ["group-has-no-get"]]);
   const reported = transitionZ2mLight(groupCommand.state, {topic: "z2m/test-light", payload: {state: "ON", brightness: 64}}, group, at(0.05));
   assert.equal((reported.readings[0] as {showsLast: boolean}).showsLast, true, "Zigbee2MQTT's own group state follows the command at once");
-  // Asked again, it still says nothing: Zigbee2MQTT sends the group's state as it changes.
+  // Asked again at a startup, it still says nothing: Zigbee2MQTT sends the group's state as it changes.
   assert.deepEqual(transitionZ2mLight(reported.state, {light: {kind: "observe", target: "ceiling"}}, group, at(1)).readings, []);
+  // An activity's refresh is answered from that report (#262), with no /get.
+  const asked = transitionZ2mLight(reported.state, {light: {kind: "observe", target: "ceiling", refresh: true}}, group, at(1));
+  assert.deepEqual(asked.publications, []);
+  assert.deepEqual(asked.readings.map((reading) => [reading.kind, (reading as {observedAt?: string}).observedAt]), [["observed", at(1).toISOString()]]);
   assert.deepEqual(transitionZ2mLight(undefined, {topic: "z2m/test-light/availability", payload: "offline"}, group, at(0)).readings, []);
 });
 
@@ -132,4 +137,59 @@ test("settings, and reading a 5.x room target's topics", () => {
   assert.deepEqual(parseZ2mTargetTopics("z2m/test/light", "z2m/test/light/set"), {baseTopic: "z2m", friendlyName: "test/light"});
   assert.equal(parseZ2mTargetTopics("home/light/state", "home/light/command"), null, "not Zigbee2MQTT's shape: set up by hand");
   assert.equal(parseZ2mTargetTopics("ceiling", "ceiling/set"), null);
+});
+
+test("a group's refresh observe is answered from its last report, stamped when asked; with none yet, or at startup, still nothing (#262)", () => {
+  // The group's state, retained at a restart or seen since.
+  const retained = transitionZ2mLight(undefined, {topic: "z2m/test-light", payload: {state: "ON", brightness: 127, color_temp: 370}, retain: true}, group, at(0));
+  const refresh = transitionZ2mLight(retained.state, {light: {kind: "observe", target: "ceiling", refresh: true}}, group, at(300));
+  assert.deepEqual(refresh.publications, [], "a group has no /get");
+  assert.equal(refresh.readings.length, 1);
+  const reading = refresh.readings[0] as {kind: string; on: boolean; brightnessPct: number; colorTempKelvin: number; observedAt: string};
+  assert.deepEqual([reading.kind, reading.on, Math.round(reading.brightnessPct), Math.round(reading.colorTempKelvin)], ["observed", true, 50, 2703]);
+  // Current as of the refresh, so activity lighting's confirmation isn't stale.
+  assert.equal(reading.observedAt, at(300).toISOString());
+  assert.equal(refresh.traces.at(-1)?.reason, "group-last-report");
+  // Another light's observe is still not this one's.
+  assert.equal(transitionZ2mLight(retained.state, {light: {kind: "observe", target: "other", refresh: true}}, group, at(300)).ignored, true);
+  // The room's startup observe (no refresh): unchanged, nothing.
+  assert.deepEqual(transitionZ2mLight(retained.state, {light: {kind: "observe", target: "ceiling"}}, group, at(300)).readings, []);
+  // A device light's refresh is asked with /get as ever.
+  assert.deepEqual(transitionZ2mLight(undefined, {light: {kind: "observe", target: "ceiling", refresh: true}}, config, at(0)).publications,
+    [{topic: "z2m/test-light/get", payload: {state: ""}, retain: false}]);
+  // No report yet: unchanged, nothing to answer.
+  const none = transitionZ2mLight(undefined, {light: {kind: "observe", target: "ceiling", refresh: true}}, group, at(0));
+  assert.deepEqual([none.readings, none.traces.map(({reason}) => reason)], [[], ["group-has-no-get"]]);
+});
+
+test("an activity's refresh reaches each light it names through the room; a group answers from its report, a device is asked (#262, #272)", () => {
+  const roomConfig = {area: "test", displayName: "Test", initialTransitionSeconds: 1, publishState: false, discovery: false,
+    targets: [{id: "ceiling"}, {id: "lamp"}]};
+  const lamp = normaliseZ2mLightConfig({target: "lamp", baseTopic: "z2m", friendlyName: "test-lamp"});
+  // The group has reported (retained at start); the lamp is a device.
+  const ceiling = transitionZ2mLight(undefined, {topic: "z2m/test-light", payload: {state: "ON", brightness: 64}, retain: true}, group, at(0)).state;
+  const room = publishRoom(undefined, {lighting: {kind: "observe", targets: ["ceiling", "lamp", "hall"]}}, roomConfig, at(30));
+  assert.deepEqual(room.commands, [{kind: "observe", target: "ceiling", refresh: true}, {kind: "observe", target: "lamp", refresh: true}]);
+  // A light the room doesn't have: not asked, and traced for the node to say.
+  assert.deepEqual(room.traces.filter(({reason}) => reason === "unknown-observe-target").map(({details}) => details.target), ["hall"]);
+  const answers = room.commands.map((light) => ({
+    ceiling: transitionZ2mLight(ceiling, {light}, group, at(30)),
+    lamp: transitionZ2mLight(undefined, {light}, lamp, at(30))
+  }[(light as {target: string}).target]!));
+  assert.deepEqual(answers[0]!.readings.map((reading) => [reading.kind, (reading as {observedAt?: string}).observedAt]), [["observed", at(30).toISOString()]]);
+  assert.deepEqual(answers[1]!.publications, [{topic: "z2m/test-lamp/get", payload: {state: ""}, retain: false}]);
+});
+
+test("a group answers a refresh only from a report received since this start, not one restored from before a restart (#262 G1)", () => {
+  // Reported ON at 0 s, then Node-RED restarts at 3 hours with a context store: the state comes back as saved.
+  const before = transitionZ2mLight(undefined, {topic: "z2m/test-light", payload: {state: "ON", brightness: 127}}, group, at(0)).state;
+  const restored = JSON.parse(JSON.stringify(before));
+  const restarted = {...group, startedAt: at(3 * 3600).getTime()};
+  const refresh = {light: {kind: "observe", target: "ceiling", refresh: true}};
+  const stale = transitionZ2mLight(restored, refresh, restarted, at(3 * 3600 + 60));
+  assert.deepEqual([stale.readings, stale.traces.at(-1)?.reason], [[], "group-has-no-get"], "the lights may have changed while it was down");
+  // The retained state, delivered as the node subscribes after the start, counts.
+  const retained = transitionZ2mLight(restored, {topic: "z2m/test-light", payload: {state: "OFF"}, retain: true}, restarted, at(3 * 3600 + 1));
+  const answered = transitionZ2mLight(retained.state, refresh, restarted, at(3 * 3600 + 60));
+  assert.deepEqual(answered.readings.map((reading) => [reading.kind, (reading as {on?: boolean}).on]), [["observed", false]]);
 });

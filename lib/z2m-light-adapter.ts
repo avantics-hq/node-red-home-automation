@@ -37,6 +37,10 @@ export interface Z2mLightConfig {
   friendlyName: string;
   // A Zigbee2MQTT group rather than a device.
   group: boolean;
+  // When this node started (epoch ms): a report from before it, restored
+  // from saved context, may be stale, so a group answers a refresh only from
+  // one received since. The node sets it; absent, any report counts.
+  startedAt?: number;
 }
 
 // The light's last report, in Zigbee2MQTT's units.
@@ -157,8 +161,24 @@ export function transitionZ2mLight(
     // The room's messages for every light arrive here; only this one's count.
     if (light.target !== target) return {state, publications, readings, traces, ignored: true};
     if (light.kind === "observe") {
-      if (config.group) {
-        // A group can't be asked: Zigbee2MQTT sends its state as it changes.
+      const reportedSinceStart = state.report !== null &&
+        (config.startedAt === undefined || Date.parse(state.report.observedAt) >= config.startedAt);
+      if (config.group && state.report && reportedSinceStart && (light as {refresh?: unknown}).refresh === true) {
+        // A refresh (an activity re-confirming a light already settled): a
+        // group can't be asked, but Zigbee2MQTT publishes its state again
+        // whenever one of its members changes, so its last report received
+        // since this start (a retained one counts: it is received on
+        // subscribing) is what it shows now: answered from that, as
+        // the wled node answers from its last report. The room's startup
+        // observe isn't a refresh: a group still waits for its next state
+        // then, as before.
+        readings.push(observedReading(state.report, now.toISOString()));
+        trace("observe", "answered", "group-last-report", {reportedAt: state.report.observedAt});
+      } else if (config.group) {
+        // At the room's startup, or with no report since this start (one
+        // restored from before a restart may be stale: the lights could have
+        // changed while Node-RED was down): nothing to say until Zigbee2MQTT
+        // sends its state.
         trace("observe", "ignored", "group-has-no-get");
       } else {
         publications.push({topic: topics.get, payload: {state: ""}, retain: false});
@@ -226,7 +246,8 @@ export function transitionZ2mLight(
   }
   return {state, publications, readings, traces, ignored: false};
 
-  function observedReading(report: DeviceReport): LightReading {
+  // At the report's own time, or, for a group's observe, when it was asked.
+  function observedReading(report: DeviceReport, observedAt = report.observedAt): LightReading {
     const brightness = Number(report.brightness);
     const colorTemp = Number(report.color_temp);
     const last = state.last?.payload;
@@ -239,7 +260,7 @@ export function transitionZ2mLight(
       ...(report.color_temp !== null && Number.isFinite(colorTemp) && colorTemp > 0 ? {colorTempKelvin: 1_000_000 / colorTemp} : {}),
       fields: [...state.fields],
       showsLast,
-      observedAt: report.observedAt
+      observedAt
     };
   }
 }

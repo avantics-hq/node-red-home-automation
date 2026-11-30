@@ -110,6 +110,8 @@ export function targetsWithTopics(targets: unknown): string[] {
 // Traced when the room is sent circadian, sleep or schedule messages, which
 // the circadian lighting policy takes since 6.0: ignored, and the node warns.
 export const MOVED_TO_CIRCADIAN = "moved-to-circadian";
+// An observe for a light this room doesn't have.
+export const UNKNOWN_OBSERVE_TARGET = "unknown-observe-target";
 
 export interface RoomState {
   observed: Record<string, RoomObservation>;
@@ -650,6 +652,16 @@ export function transitionRoom(
   } else if (event.kind === "startup") {
     // Each light is asked for a fresh reading, rather than waiting for a change.
     for (const target of config.targets) commands.push({kind: "observe", target: target.id});
+  } else if (event.kind === "observe") {
+    // An activity's refresh of the lights it holds: each named light of this
+    // room is asked for a fresh reading, which comes back on output 3.
+    for (const id of Array.isArray(event.targets) ? event.targets : []) {
+      if (config.targets.some((target) => target.id === id)) {
+        commands.push({kind: "observe", target: id, refresh: true});
+      } else {
+        trace("observe", "ignored", UNKNOWN_OBSERVE_TARGET, {target: String(id)});
+      }
+    }
   } else if (event.kind === "circadian" || event.kind === "sleep" || event.kind === "schedule") {
     // The circadian lighting policy's since 6.0: the node warns.
     trace(event.kind, "ignored", MOVED_TO_CIRCADIAN);
