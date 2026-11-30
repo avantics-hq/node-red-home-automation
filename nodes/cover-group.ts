@@ -3,7 +3,8 @@
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {DEFAULT_GROUP_DEADLINE_SECONDS, coverGroupMembers, transitionCoverGroup, type CoverGroupEvent, type CoverGroupState} from "../lib/cover-group";
 import {numberSetting} from "../lib/settings";
-import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
+import {fromStatusNode, guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
+import {inputNotice} from "./input-notice";
 
 interface CoverGroupConfig extends NodeDef {
   area?: string;
@@ -65,7 +66,17 @@ const registerCoverGroup: NodeInitializer = (RED) => {
       timer = setTimeout(guarded(node, () => process({kind: "tick"}, node.send.bind(node))), Math.max(0, open.deadlineAt - Date.now()));
     }
 
+    const tell = inputNotice(node, trace);
     onInput(node, (msg, send) => {
+      // A Status node's message is not a request: before #245 it went to
+      // every member as one with no payload, which each refused. Never sent
+      // on now, and said.
+      if (fromStatusNode(msg)) {
+        const status = msg.status as {text?: unknown};
+        tell("status-message", "a Status node's message isn't a cover request: it was ignored, not sent to the covers. " +
+          "Remove the Status node wired into this cover group", "Status node message ignored", {text: String(status.text ?? "")});
+        return;
+      }
       const theatre = objectField<{kind?: string; requestId?: string; status?: string; classification?: string; failure?: {reason?: string}}>(msg, "theatre");
       // A member's answer, from its cover node's second output. Anything else
       // a cover node sends (other state, its moving signal) is not a request.
