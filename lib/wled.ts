@@ -18,15 +18,22 @@
 // none retained; and nothing reads its state on demand over MQTT ({"v":true},
 // or an /api call that changes nothing, publishes nothing). So online starts
 // unknown, only an explicit offline refuses a command, and after a restart
-// there is no reading until it next changes.
+// there is no reading until it next changes, unless a Host is set: then an
+// observe with no report yet reads WLED's own local JSON API instead (its
+// documentation, JSON API: GET /json/state answers its state, with "on" and
+// the brightness "bri", 0-255).
 
 import type {TraceEntry} from "./bounded-trace";
 import {isObject, type MqttPublication} from "./mqtt-message";
+import {codedError, host, responseJson} from "./transports/http-json";
 
 export interface WledConfig {
   // WLED's device topic, as set in its Sync settings (WLED's own default is
   // wled/<MAC address>).
   deviceTopic: string;
+  // WLED's address on the network, to read its state over HTTP when it has
+  // reported nothing over MQTT; null: never read.
+  host: string | null;
 }
 
 export type WledPower = "on" | "off";
@@ -46,6 +53,8 @@ export interface WledMessage {
   topic?: unknown;
   payload?: unknown;
   backlightingCommand?: {operation?: unknown; generation?: unknown; power?: unknown};
+  // The node's HTTP read of WLED's state, which it asked for.
+  wledState?: {on?: unknown; bri?: unknown};
 }
 
 // For the backlighting controller, as msg.backlighting.
@@ -53,12 +62,21 @@ export type WledReading =
   | {kind: "observed"; generation: number; power: WledPower; observedAt: string}
   | {kind: "command_result"; generation: number; ok: boolean; reason?: string};
 
-export function normaliseWledConfig(config: {deviceTopic?: unknown}): WledConfig {
+export function normaliseWledConfig(config: {deviceTopic?: unknown; host?: unknown}): WledConfig {
   const deviceTopic = String(config.deviceTopic ?? "").trim().replace(/^\/+|\/+$/g, "");
   // The user's own device's: no default.
   if (!deviceTopic) throw new Error("WLED's device topic is required");
   if (/[+#]/.test(deviceTopic)) throw new Error("the device topic can't contain + or #");
-  return {deviceTopic};
+  const address = String(config.host ?? "").trim();
+  return {deviceTopic, host: address ? host(address, "WLED's host") : null};
+}
+
+// WLED's state from its local JSON API: on, and the brightness 0-255.
+export async function readWledState(address: string, fetch: typeof globalThis.fetch, timeoutMs = 5000) {
+  const response = await fetch(`http://${address}/json/state`, {signal: AbortSignal.timeout(timeoutMs)});
+  const body = await responseJson<{on?: unknown; bri?: unknown}>(response);
+  if (typeof body.on !== "boolean" || typeof body.bri !== "number") throw codedError("WLED's state has no on or bri", "invalid_state");
+  return {on: body.on, bri: body.bri};
 }
 
 export function wledTopics(config: WledConfig) {
@@ -87,6 +105,8 @@ export function transitionWled(
   const publications: MqttPublication[] = [];
   const readings: Array<{backlighting: WledReading}> = [];
   const traces: TraceEntry[] = [];
+  // Whether the node should read WLED's state over HTTP now.
+  let read = false;
   const trace = (event: string, outcome: string, reason: string | null = null, details: Record<string, unknown> = {}) => {
     traces.push({event, outcome, reason, details});
   };
@@ -120,11 +140,29 @@ export function transitionWled(
       if (state.online !== false && state.power !== null) {
         reading();
         trace("command", "observed", null, {power: state.power});
+      } else if (state.online !== false && config.host) {
+        // Nothing reported since the node started: read it over HTTP, and
+        // answer from that.
+        read = true;
+        trace("command", "reading", "no-report");
       } else {
         trace("command", "unanswered", state.online === false ? "offline" : "no-report");
       }
     } else {
       trace("command", "ignored", "unknown-operation", {operation});
+    }
+  } else if (isObject(msg.wledState)) {
+    const {on, bri} = msg.wledState;
+    if (typeof on !== "boolean" || typeof bri !== "number") throw new Error("WLED's state needs on and bri");
+    if (state.power !== null) {
+      // A report came over MQTT meanwhile: it is newer.
+      trace("http", "ignored", "reported-meanwhile");
+    } else {
+      // Off is off, or brightness 0, as its reports show.
+      state.power = on && bri > 0 ? "on" : "off";
+      state.observedAt = now.toISOString();
+      reading();
+      trace("http", "read", null, {on, bri, power: state.power});
     }
   } else if (msg.topic === topics.brightness) {
     const brightness = Number(text(msg.payload));
@@ -143,5 +181,5 @@ export function transitionWled(
   } else {
     trace("message", "ignored", "other-topic", {topic: typeof msg.topic === "string" ? msg.topic : null});
   }
-  return {state, publications, readings, traces};
+  return {state, publications, readings, traces, read};
 }

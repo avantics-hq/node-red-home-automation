@@ -12,6 +12,12 @@
       deviceTopic: {value: "", required: true, validate: function (v) {
         var topic = String(v || "").trim().replace(/^\/+|\/+$/g, "");
         return topic !== "" && !/[+#]/.test(topic);
+      }},
+      // Optional: WLED's address, to read its state over HTTP before it has
+      // reported anything over MQTT. Empty: never read.
+      host: {value: "", validate: function (v) {
+        var text = String(v || "").trim();
+        return text === "" || /^[a-zA-Z0-9.-]+(?::[0-9]+)?$/.test(text);
       }}
     },
     inputs: 1,
@@ -27,6 +33,7 @@
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
   <div class="form-row"><label for="node-input-deviceTopic">Device topic</label><input type="text" id="node-input-deviceTopic" placeholder="WLED's Device Topic, as in its Sync settings"></div>
+  <div class="form-row"><label for="node-input-host">Host (optional)</label><input type="text" id="node-input-host" placeholder="WLED's address, to read it before it reports"></div>
   <div class="form-tips">It subscribes to the device topic's <code>/g</code> and <code>/status</code> and publishes WLED's
     <code>ON</code> and <code>OFF</code> itself: no MQTT in or out nodes.</div>
 </script>
@@ -51,6 +58,12 @@
     An <code>observe</code> is answered from the last report while WLED is online; with none since Node-RED started
     there is nothing to answer until WLED next changes: WLED publishes only when it changes, and can't be asked over
     MQTT (seen on the firmware we tested).</p>
+  <p>With <b>Host</b> set (WLED's address, as a host name or IP, optionally <code>host:port</code>), an
+    <code>observe</code> with no report since Node-RED started reads WLED's own local JSON API instead,
+    <code>GET http://&lt;host&gt;/json/state</code>, and answers from it: off when <code>on</code> is false or the
+    brightness <code>bri</code> is 0. MQTT reports stay the main path; the read is only for nothing reported yet. If
+    the read fails (no answer, refused, not WLED's JSON), the observe goes unanswered, as without a Host, the status
+    says why, and a warning is logged once per deploy. Left empty, nothing is read over HTTP.</p>
   <p>A <code>set_power</code> is answered with <code>command_result</code> ok once published, or not ok with reason
     <code>unavailable</code> while WLED is offline.</p>
   <h3>By wire</h3>

@@ -2,14 +2,17 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {normaliseWledConfig, transitionWled, type WledMessage, type WledState} from "../lib/wled";
+import {normaliseWledConfig, readWledState, transitionWled, type WledMessage, type WledState} from "../lib/wled";
 
 const config = normaliseWledConfig({deviceTopic: "home/test/light/strip"});
 const at = (seconds: number) => new Date(Date.parse("2026-11-28T10:00:00Z") + seconds * 1000);
 const apply = (state: Partial<WledState> | undefined, msg: WledMessage, seconds = 0) => transitionWled(state, msg, config, at(seconds));
 
 test("WLED settings: its device topic, which has no default", () => {
-  assert.deepEqual(normaliseWledConfig({deviceTopic: " /wled/strip/ "}), {deviceTopic: "wled/strip"});
+  assert.deepEqual(normaliseWledConfig({deviceTopic: " /wled/strip/ "}), {deviceTopic: "wled/strip", host: null});
+  assert.deepEqual(normaliseWledConfig({deviceTopic: "wled/strip", host: " 192.0.2.10 "}), {deviceTopic: "wled/strip", host: "192.0.2.10"});
+  assert.equal(normaliseWledConfig({deviceTopic: "wled/strip", host: "192.0.2.7:8080"}).host, "192.0.2.7:8080");
+  assert.throws(() => normaliseWledConfig({deviceTopic: "wled/strip", host: "http://wled"}), /host must be a host or host:port/);
   assert.throws(() => normaliseWledConfig({}), /device topic is required/);
   assert.throws(() => normaliseWledConfig({deviceTopic: "wled/#"}), /\+ or #/);
 });
@@ -52,4 +55,53 @@ test("a report before the controller's first command passes nothing on; other to
   result = apply(result.state, {topic: "home/test/light/strip/c", payload: "#ff0000"});
   assert.equal(result.traces[0]?.reason, "other-topic");
   assert.throws(() => apply(undefined, {topic: "home/test/light/strip/g", payload: "bright"}), /brightness/);
+});
+
+const withHost = normaliseWledConfig({deviceTopic: "home/test/light/strip", host: "192.0.2.10"});
+const applyHost = (state: Partial<WledState> | undefined, msg: WledMessage, seconds = 0) => transitionWled(state, msg, withHost, at(seconds));
+
+test("with a Host, an observe with no report yet asks for an HTTP read, and its answer is the reading (#268)", () => {
+  let result = applyHost(undefined, {backlightingCommand: {operation: "observe", generation: 2}});
+  assert.equal(result.read, true);
+  assert.deepEqual(result.readings, []);
+  result = applyHost(result.state, {wledState: {on: true, bri: 140}}, 1);
+  assert.deepEqual(result.readings, [{backlighting: {kind: "observed", generation: 2, power: "on", observedAt: at(1).toISOString()}}]);
+  assert.equal(result.state.power, "on");
+  // Once it has a reading, an observe answers from it: no read.
+  result = applyHost(result.state, {backlightingCommand: {operation: "observe", generation: 3}}, 2);
+  assert.equal(result.read, false);
+  assert.equal(result.readings.length, 1);
+  // Off: on false, or brightness 0.
+  for (const state of [{on: false, bri: 140}, {on: true, bri: 0}]) {
+    const off = applyHost({generation: 4}, {wledState: state}, 3);
+    assert.equal(off.state.power, "off");
+  }
+});
+
+test("a WLED report that arrives while the HTTP read is in flight wins; without a Host nothing is read (#268)", () => {
+  let result = applyHost(undefined, {backlightingCommand: {operation: "observe", generation: 2}});
+  result = applyHost(result.state, {topic: "home/test/light/strip/g", payload: "0"}, 1);
+  result = applyHost(result.state, {wledState: {on: true, bri: 140}}, 2);
+  assert.equal(result.state.power, "off");
+  assert.deepEqual(result.readings, []);
+  assert.equal(result.traces.at(-1)?.reason, "reported-meanwhile");
+  const plain = apply(undefined, {backlightingCommand: {operation: "observe", generation: 2}});
+  assert.equal(plain.read, false);
+  assert.equal(plain.traces.at(-1)?.reason, "no-report");
+  // Offline over MQTT: not read, as before.
+  const offline = applyHost({online: false}, {backlightingCommand: {operation: "observe", generation: 2}});
+  assert.equal(offline.read, false);
+});
+
+test("WLED's JSON API: GET /json/state, read for on and bri; a bad answer is a coded failure (#268)", async () => {
+  const urls: string[] = [];
+  const answer = (body: string, status = 200) => (async (url: string | URL | Request) => {
+    urls.push(String(url));
+    return new Response(body, {status});
+  }) as typeof globalThis.fetch;
+  assert.deepEqual(await readWledState("192.0.2.10", answer(JSON.stringify({on: true, bri: 128, transition: 7, seg: []}))), {on: true, bri: 128});
+  assert.deepEqual(urls, ["http://192.0.2.10/json/state"]);
+  await assert.rejects(readWledState("192.0.2.10", answer("{}", 500)), {code: "http_500"});
+  await assert.rejects(readWledState("192.0.2.10", answer("not json")), {code: "invalid_json"});
+  await assert.rejects(readWledState("192.0.2.10", answer(JSON.stringify({on: "yes"}))), {code: "invalid_state"});
 });

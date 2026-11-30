@@ -1,13 +1,17 @@
 "use strict";
 
 import type {Node, NodeDef, NodeInitializer} from "node-red";
-import {normaliseWledConfig, transitionWled, wledTopics, type WledConfig, type WledState} from "../lib/wled";
+import {normaliseWledConfig, readWledState, transitionWled, wledTopics, type WledConfig, type WledState} from "../lib/wled";
+import {safeReason} from "../lib/transports/http-json";
 import {invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
 import type {BrokerNode} from "./mqtt-broker-link";
 
 interface WledNodeConfig extends NodeDef {
   deviceTopic?: string;
+  // WLED's address, optional: to read its state over HTTP before it has
+  // reported anything over MQTT.
+  host?: string;
   // Node-RED's mqtt-broker node, to subscribe and publish itself.
   broker?: string;
 }
@@ -35,6 +39,32 @@ const registerWled: NodeInitializer = (RED) => {
     // device topic is where its commands go.
     const topics = wledTopics(device);
     const side = deviceSide(node, broker, topics.device, [topics.brightness, topics.status], trace, (msg, send) => handle(msg, send));
+    // An HTTP read of WLED's state in flight, and whether a failed one has
+    // been told this deploy.
+    let reading = false;
+    let warnedRead = false;
+    let closed = false;
+    node.on("close", () => { closed = true; });
+
+    // Its answer comes after the input that asked is done: sent as the node's own.
+    function readOverHttp() {
+      if (reading || !device.host) return;
+      reading = true;
+      readWledState(device.host, globalThis.fetch).then((state) => {
+        reading = false;
+        if (!closed) handle({wledState: state} as InputMessage, node.send.bind(node));
+      }, (error: unknown) => {
+        reading = false;
+        if (closed) return;
+        // As without a Host: the observe goes unanswered, never guessed.
+        const reason = safeReason(error);
+        node.status({fill: "yellow", shape: "ring", text: `waiting for the device · HTTP read failed: ${reason}`});
+        if (!warnedRead) {
+          warnedRead = true;
+          node.warn(`couldn't read WLED's state from ${device.host} (${reason}): it is read again at the next observe; until WLED reports, the backlighting controller has no reading`);
+        }
+      });
+    }
 
     function handle(msg: InputMessage, send: Send) {
       const result = runReducer(node, trace, (saved: Partial<WledState> | undefined, now) => transitionWled(saved, msg, device, now));
@@ -46,6 +76,7 @@ const registerWled: NodeInitializer = (RED) => {
       const state = result.state;
       if (state.online === false) node.status({fill: "grey", shape: "ring", text: "offline"});
       else if (state.power) node.status({fill: state.power === "on" ? "green" : "grey", shape: "dot", text: state.power});
+      if (result.read) readOverHttp();
     }
     onInput(node, (msg, send) => {
       // WLED's messages come from the broker: an MQTT in node wired in
