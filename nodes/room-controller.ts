@@ -14,7 +14,9 @@ import {
   INVALID_LIGHT_VALUES,
   MOVED_TO_CIRCADIAN,
   ON_OFF_ONLY,
-  REMOVED_LIGHT_UNITS
+  COLOUR_AND_TEMPERATURE,
+  REMOVED_LIGHT_UNITS,
+  UNKNOWN_LIGHT_FIELDS
 } from "../lib/room-controller";
 import {isLightReading} from "../lib/light-contract";
 import {publishingLifecycle} from "./publishing-lifecycle";
@@ -171,7 +173,8 @@ const registerRoomController: NodeInitializer = (RED) => {
         shape: "dot",
         text: (status.styled ? "styled" : "unstyled") + " · " + status.onCount + " on · " + status.manualCount + " manual" +
           (status.overriddenCount ? " · " + status.overriddenCount + " overridden" : "") +
-          (status.offlineCount ? " · " + status.offlineCount + " offline" : "")
+          (status.offlineCount ? " · " + status.offlineCount + " offline" : "") +
+          (warned.has(COLOUR_AND_TEMPERATURE) ? " · colour and temperature refused" : "")
       });
     }
 
@@ -180,7 +183,12 @@ const registerRoomController: NodeInitializer = (RED) => {
     const warnings: Array<[string, string]> = [
       [REMOVED_LIGHT_UNITS, "lighting values in brightness (1-254) or color_temp (mireds) were removed in 6.0 and are left out: " +
         "send brightnessPct (0-100) and colorTempKelvin instead"],
-      [INVALID_LIGHT_VALUES, "lighting values left out: brightnessPct must be a number and colorTempKelvin a number above 0"],
+      [INVALID_LIGHT_VALUES, "lighting values left out: brightnessPct must be a number, colorTempKelvin a number above 0, " +
+        "colour {hue 0-360, saturation 0-100} and transitionSeconds 0 or more"],
+      [COLOUR_AND_TEMPERATURE, "lighting values with both colour and colorTempKelvin are left out: a light can't show both. " +
+        "Send one or the other"],
+      [UNKNOWN_LIGHT_FIELDS, "lighting values the light contract doesn't name were passed to the light as they are: deprecated, " +
+        "and refused from 7.0. Use brightnessPct, colorTempKelvin, colour {hue, saturation} and transitionSeconds"],
       [ON_OFF_ONLY, "lighting values sent to a light marked onOffOnly are left out: it only switches on and off"],
       [MOVED_TO_CIRCADIAN, "circadian, sleep and schedule messages go to the circadian lighting policy since 6.0: this room ignores them"]
     ];

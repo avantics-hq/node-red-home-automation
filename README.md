@@ -1164,10 +1164,17 @@ msg.lighting = {
 };
 ```
 
-An intent's `values` use the package's own units: `brightnessPct` (0-100) and
-`colorTempKelvin`. Each light's adapter converts them for the light (a
-zigbee2mqtt light, to its 1-254 brightness and mireds); other fields, such as
-`effect`, are passed on as they are. `brightnessPct: 0` is the dimmest the
+An intent's `values` use the package's own units: `brightnessPct` (0-100),
+`colorTempKelvin`, `colour` (`{hue: 0-360, saturation: 0-100}`) and
+`transitionSeconds`. Each light's adapter converts them for the light (a
+zigbee2mqtt light, to its 1-254 brightness, mireds and `color`). Any other
+field, such as Zigbee2MQTT's `effect`, is still passed on as it is, but the
+room warns once per deploy: a device's own vocabulary on the neutral contract
+is deprecated, and refused from 7.0. `colour` together with `colorTempKelvin` is
+refused, both left out, with a warning: a light can't show both. A colour on a
+light the room runs is replaced by the next circadian style; to keep it, send
+it from a scene, which holds its lights, or as a person's change
+(`manual: true`). `brightnessPct: 0` is the dimmest the
 light goes, not off: send `state: "OFF"` to switch it off. A value that isn't a
 number (a numeric string such as `"50"` counts), or a colour temperature of 0
 or less, is left out with a warning in the log. Zigbee2MQTT's own `brightness`
@@ -1290,7 +1297,8 @@ msg.light = {
   brightnessPct?: number,      // 0-100: 0 is the dimmest, not off
   colorTempKelvin?: number,    // above 0
   transitionSeconds?: number,  // the fade
-  extra?: {effect: "blink"},   // other fields an intent gave, to pass on as they are
+  colour?: {hue: 210, saturation: 80},  // hue 0-360, saturation 0-100
+  extra?: {effect: "blink"},   // fields the contract doesn't name: deprecated, refused from 7.0
   restyle?: true,              // a restyle of a light already on (see "skipped")
   source: "motion",            // who asked
   id: "42"                     // the room's id for this command

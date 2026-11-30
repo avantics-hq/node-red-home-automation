@@ -117,6 +117,8 @@ export function z2mLightPayload(command: LightCommandMessage): Record<string, un
   const payload: Record<string, unknown> = {state: "ON", ...(command.extra ?? {})};
   if (typeof command.brightnessPct === "number") payload.brightness = zigbeeBrightness(command.brightnessPct);
   if (typeof command.colorTempKelvin === "number") payload.color_temp = zigbeeColorTemp(command.colorTempKelvin);
+  // Zigbee2MQTT's own colour, as hue and saturation.
+  if (command.colour) payload.color = {hue: command.colour.hue, saturation: command.colour.saturation};
   if (typeof command.transitionSeconds === "number" && !Object.hasOwn(payload, "transition")) payload.transition = command.transitionSeconds;
   return payload;
 }
