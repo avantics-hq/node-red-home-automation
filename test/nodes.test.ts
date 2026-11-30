@@ -304,7 +304,7 @@ test("the switch policy says once that it doesn't use a long press, rather than 
     assert.deepEqual(await receive<WireMessage>(node, {source: "switch-action", payload: {action: "long"}}), []);
   }
   assert.equal(node.warnings.filter((warning) => /a long press isn't used by the switch policy/.test(String(warning))).length, 1);
-  assert.match((node.statuses.at(-1) as {text: string}).text, / · long press not used by the switch policy$/);
+  assert.match((node.statuses.at(-1) as {text: string}).text, / · unused presses ignored$/);
   // Single still acts.
   assert.equal((await receive<WireMessage>(node, {source: "switch-action", payload: {action: "single"}})).length, 1);
 });
@@ -1550,8 +1550,8 @@ test("a zigbee2mqtt group with no state after 30 s says to have Zigbee2MQTT reta
   t.mock.timers.tick(29_000);
   assert.equal(text(silent), "group · waiting for its state");
   t.mock.timers.tick(1_000);
-  assert.deepEqual(silent.statuses.at(-1), {fill: "yellow", shape: "ring", text: "group · no state yet: set retain: true for it in Zigbee2MQTT"});
-  assert.equal(text(heard), "on");
+  assert.deepEqual(silent.statuses.at(-1), {fill: "yellow", shape: "ring", text: "group · no state yet: set retain: true for it in Zigbee2MQTT · choose a Broker before upgrading: 7.0 requires one"});
+  assert.equal(text(heard), "on · choose a Broker before upgrading: 7.0 requires one");
   assert.equal(text(single), "waiting for the device");
 });
 
@@ -2019,6 +2019,34 @@ test("occupancy fusion warns once, and notes on its status, when a payload is a 
   assert.match((fusion.statuses.at(-1) as {text: string}).text, / · device payload is deprecated$/);
 });
 
+test("a node that talks MQTT with no Broker says once that 7.0 requires one: publishing, device and Status-node paths (6.8 G3)", async (t) => {
+  const noBroker = (warning: unknown) => /without a Broker: 7\.0 requires one for nodes that talk MQTT/.test(String(warning));
+  // D12: a room publishing through its output.
+  const room = new (runtime(registerRoom).Constructor)({id: "room-no-broker", area: "test", targets: "[{\"id\":\"main\"}]"});
+  t.after(() => close(room));
+  assert.deepEqual(room.errors, []);
+  assert.equal(room.warnings.filter(noBroker).length, 1);
+  assert.match(String(room.warnings.find(noBroker)), /^It publishes through its output without a Broker/);
+  await receive(room, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "wall"}});
+  assert.match((room.statuses.at(-1) as {text: string}).text, / · choose a Broker before upgrading: 7\.0 requires one$/);
+  // D14: a Status node's "connected" standing in for the startup: said once, the note not repeated.
+  const connected = {status: {fill: "green", shape: "dot", text: "node-red:common.status.connected", source: {id: "mqtt-out", type: "mqtt out", name: ""}}};
+  for (let i = 0; i < 2; i += 1) await receive(room, connected);
+  assert.equal(room.warnings.filter((warning) => /a Status node's "connected" is this node's startup only without a Broker/.test(String(warning))).length, 1);
+  assert.equal(((room.statuses.at(-1) as {text: string}).text.match(/choose a Broker/g) ?? []).length, 1);
+  // D13: a device node through MQTT in and out.
+  const cover = new (runtime(registerZ2mCover).Constructor)({id: "cover-no-broker", baseTopic: "z2m", friendlyName: "test-cover"});
+  t.after(() => close(cover));
+  assert.deepEqual(cover.errors, []);
+  assert.match(String(cover.warnings.find(noBroker)), /^It reaches its device through MQTT in and out nodes without a Broker/);
+  // Its first status isn't hidden: the note waits for its next one.
+  assert.equal(cover.statuses.some((status) => /^Choose a Broker/.test(String((status as {text?: string}).text))), false);
+  // A room that doesn't publish talks no MQTT: nothing said.
+  const quiet = new (runtime(registerRoom).Constructor)({id: "room-quiet", area: "test", targets: "[{\"id\":\"main\"}]", homeAssistant: "off"});
+  t.after(() => close(quiet));
+  assert.deepEqual(quiet.warnings.filter(noBroker), []);
+});
+
 test("a room passes an activity's observe to its named lights, and says once when one isn't its own (#262, #272)", async (t) => {
   const node = new (runtime(registerRoom).Constructor)({id: "room-observe", area: "test", targets: "[{\"id\":\"main\"},{\"id\":\"lamp\"}]"});
   t.after(() => close(node));
@@ -2027,7 +2055,8 @@ test("a room passes an activity's observe to its named lights, and says once whe
   // Output 2: the lights' commands.
   assert.deepEqual(sent.flatMap((envelope) => (envelope[1] ?? []) as Array<{light: unknown}>).map(({light}) => light),
     [{kind: "observe", target: "main", refresh: true}, {kind: "observe", target: "lamp", refresh: true}]);
-  assert.deepEqual(node.warnings, []);
+  // (It publishes without a Broker here, which says so too: not this test's.)
+  assert.deepEqual(node.warnings.filter((warning) => /observe/.test(String(warning))), []);
   for (let i = 0; i < 2; i += 1) await receive(node, {lighting: {kind: "observe", targets: ["main", "hall"]}});
   assert.equal(node.warnings.filter((warning) => /an observe named hall, which this room doesn't have/.test(String(warning))).length, 1);
   assert.match((node.statuses.at(-1) as {text: string}).text, / · unknown light observed$/);
@@ -2053,7 +2082,7 @@ test("a room refuses an intent's colour with a colour temperature visibly: a war
     await receive(node, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "scene", values: {colour: {hue: 120, saturation: 80}, colorTempKelvin: 3000}}});
   }
   assert.equal(node.warnings.filter((warning) => /both colour and colorTempKelvin are left out/.test(String(warning))).length, 1);
-  assert.match((node.statuses.at(-1) as {text: string}).text, / · colour and temperature refused$/);
+  assert.match((node.statuses.at(-1) as {text: string}).text, / · colour and temperature refused · choose a Broker before upgrading: 7\.0 requires one$/);
 });
 
 test("every adapter shows the same badge for a configuration it cannot use, and logs why", () => {
@@ -2999,7 +3028,7 @@ test("house schedule: a circadian lighting policy whose schedule is missing keep
   const node = new policies.Constructor({id: "orphan", area: "orphan", publishState: true, discovery: true, wakeTime: "08:00", bedTime: "22:00", houseSchedule: "deleted-schedule"});
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
-  assert.match(String((node.statuses.at(-1) as {text: string}).text), /schedule missing: own times$/);
+  assert.match(String((node.statuses.at(-1) as {text: string}).text), /schedule missing: own times · choose a Broker before upgrading: 7\.0 requires one$/);
   // Its own time set topics, as it publishes.
   await receive(node, {topic: "home/orphan/wake-time/set", payload: "05:00:00"});
   assert.equal((node.context().get("state") as {schedule: {wakeTime: string}}).schedule.wakeTime, "05:00");
@@ -3301,7 +3330,7 @@ test("shelly cover node: device messages become cover readings, and cover comman
   const status = await receive<SendEnvelope>(node, {topic: "shellyplus2pm-test/status/cover:0", payload: {id: 0, state: "stopped", current_pos: 30, pos_control: true}});
   const reading = status[0]?.[1] as Array<{cover?: {kind: string; position: number; motion: string}}> | undefined;
   assert.deepEqual([status[0]?.[0], reading?.map(({cover}) => [cover?.kind, cover?.position, cover?.motion])], [null, [["observed", 30, "stopped"]]]);
-  assert.equal((node.statuses.at(-1) as {text?: string}).text, "stopped · 30%");
+  assert.equal((node.statuses.at(-1) as {text?: string}).text, "stopped · 30% · choose a Broker before upgrading: 7.0 requires one");
   const observe = await receive<SendEnvelope>(node, {cover_command: {operation: "observe", requestId: "r", generation: 1, attempt: 1}});
   assert.deepEqual((observe[0]?.[0] as Array<{topic: string; payload: string}>).map(({topic, payload}) => [topic, payload]),
     [["shellyplus2pm-test/command/cover:0", "status_update"]]);
@@ -3345,12 +3374,12 @@ test("zigbee2mqtt cover node: state reports become cover readings, and cover com
   const reported = await receive<SendEnvelope>(node, {topic: "z2m/test-cover", payload: {position: 30, state: "OPEN", motor_state: "closing"}});
   const reading = reported[0]?.[1] as Array<{cover?: {kind: string; position: number; motion: string}}> | undefined;
   assert.deepEqual([reported[0]?.[0], reading?.map(({cover}) => [cover?.kind, cover?.position, cover?.motion])], [null, [["observed", 30, "closing"]]]);
-  assert.equal((node.statuses.at(-1) as {text?: string}).text, "closing · 30%");
+  assert.equal((node.statuses.at(-1) as {text?: string}).text, "closing · 30% · choose a Broker before upgrading: 7.0 requires one");
   const observe = await receive<SendEnvelope>(node, {cover_command: {operation: "observe", requestId: "r", generation: 1, attempt: 1}});
   assert.deepEqual((observe[0]?.[0] as Array<{topic: string; payload: string}>).map(({topic, payload}) => [topic, payload]),
     [["z2m/test-cover/get", "{\"position\":\"\"}"]]);
   await receive(node, {topic: "z2m/test-cover/availability", payload: "{\"state\":\"offline\"}"});
-  assert.equal((node.statuses.at(-1) as {text?: string}).text, "offline");
+  assert.equal((node.statuses.at(-1) as {text?: string}).text, "offline · choose a Broker before upgrading: 7.0 requires one");
   // Its own set echoed back sends nothing.
   assert.deepEqual(await receive(node, {topic: "z2m/test-cover/set", payload: {position: 3}}), []);
   // No friendly name: invalid configuration, not a guess.
@@ -3368,7 +3397,7 @@ test("shelly switch node: reads the device's configuration once the flows start,
   assert.deepEqual(asked.map(({topic}) => topic), ["shellyplus1-test/rpc", "shellyplus1-test/command"]);
   const request = JSON.parse(asked[0]!.payload) as {id: number; src: string};
   await receive(node, {topic: `${request.src}/rpc`, payload: {id: request.id, result: {"switch:0": {in_mode: "detached"}, "input:0": {type: "switch"}}}});
-  assert.equal((node.statuses.at(-1) as {text?: string}).text, "detached, switch input");
+  assert.equal((node.statuses.at(-1) as {text?: string}).text, "detached, switch input · choose a Broker before upgrading: 7.0 requires one");
   const flipped = await receive<SendEnvelope>(node, {topic: "shellyplus1-test/events/rpc", payload: {method: "NotifyStatus", params: {"input:0": {id: 0, state: true}}}});
   const toPolicy = flipped[0]?.[1] as Array<{source?: string; payload?: {state: boolean}}> | undefined;
   assert.deepEqual(toPolicy?.map(({source, payload}) => [source, payload?.state]), [["switch", true]]);
@@ -3427,13 +3456,13 @@ test("circadian node: a style once the flows start and every interval, with its 
   const daytime = off.map((out) => (out[0] as {lighting?: {values: {brightnessPct: number; colorTempKelvin: number}}} | null)?.lighting?.values).filter((v) => v !== undefined);
   assert.deepEqual(daytime.map((values) => [values!.brightnessPct, Math.round(values!.colorTempKelvin)]), [[100, 6500]]);
   assert.ok(off.some((out) => Array.isArray(out[1]) && out[1].some(({topic, payload}) => topic === "home/den/circadian/state" && payload === "OFF")));
-  assert.deepEqual(node.statuses.at(-1), {fill: "grey", shape: "dot", text: "off · topic by wire is deprecated"});
+  assert.deepEqual(node.statuses.at(-1), {fill: "grey", shape: "dot", text: "off · choose a Broker before upgrading: 7.0 requires one · topic by wire is deprecated"});
 
   // A flow's "on" is refused, visibly.
   await receive(node, {lighting: {kind: "circadian", enabled: "on"}});
   assert.match(String(node.warnings.at(-1)), /circadian's enabled takes only true or false: "on" was refused/);
   // The deprecation note, from its set topic by wire above, stays for the deploy.
-  assert.deepEqual(node.statuses.at(-1), {fill: "yellow", shape: "ring", text: "refused circadian \"on\": send true or false · topic by wire is deprecated"});
+  assert.deepEqual(node.statuses.at(-1), {fill: "yellow", shape: "ring", text: "refused circadian \"on\": send true or false · choose a Broker before upgrading: 7.0 requires one · topic by wire is deprecated"});
 
   // On again: rooms take back what a person set.
   const on = await receive<Out>(node, {lighting: {kind: "circadian", enabled: true}});
@@ -3506,7 +3535,7 @@ test("a room and a zigbee2mqtt light node, wired as in the examples: commands, r
   const shown = await receive<Envelope>(room, port(offline, 1)[0]!);
   assert.deepEqual(port(shown, 0), [{topic: "home/hall/lighting/main/control", payload: {state: "manual", owner: null, available: false}, retain: true}]);
   assert.deepEqual(port(shown, 1), [], "no command");
-  assert.match(String((room.statuses.at(-1) as {text: string}).text), /· 1 offline$/);
+  assert.match(String((room.statuses.at(-1) as {text: string}).text), /· 1 offline · choose a Broker before upgrading: 7\.0 requires one$/);
   assert.equal((room.context().get("state") as {control: Record<string, {state: string}>}).control.main?.state, "manual");
 });
 
@@ -3600,7 +3629,7 @@ test("scene node: on and off from a flow and from Home Assistant, its switch, it
   assert.deepEqual(port(on, 1), [{source: "pause", payload: true, owner: "scene:Exercise mode"}]);
   assert.deepEqual(port(on, 2), [{topic: "home/lounge/scene/exercise_mode/state", payload: "ON", retain: true}]);
   // By wire without a Broker, as an MQTT in: acted on, then said to be deprecated.
-  assert.equal((node.statuses.at(-1) as {text: string}).text, "on · 4h 0m left · topic by wire is deprecated");
+  assert.equal((node.statuses.at(-1) as {text: string}).text, "on · 4h 0m left · choose a Broker before upgrading: 7.0 requires one · topic by wire is deprecated");
 
   // A redeploy with a context store: still on, its pause renewed, its lights not asked again.
   await close(node);
@@ -3741,7 +3770,7 @@ test("each publishing node with a broker publishes itself: announced on connect,
     assert.deepEqual(await receive(node, mqttStatus("mqtt out", "green", "node-red:common.status.connected")), [], label);
     assert.equal(traces(node).at(-1)?.reason, "status-node", label);
     assert.match(String(node.warnings.at(-1)), /A Status node wired into this node isn't needed with a Broker set/, label);
-    assert.match((node.statuses.at(-1) as {text: string}).text, / · Status node not needed$/, label);
+    assert.match((node.statuses.at(-1) as {text: string}).text, /Status node not needed$/, label);
     assert.equal(node.sent.length, before, label);
     // Offline as it stops.
     broker.published.length = 0;

@@ -106,11 +106,13 @@ const registerSwitchPolicy: NodeInitializer = (RED) => {
       updateStatus(result.status);
       // A press it has no use for (long, so far): said once per deploy, and
       // on the status, never ignored in silence.
+      // One note for every unused press, so the status doesn't grow with
+      // each kind; the warning names the first.
       for (const entry of result.traces.filter(({reason}) => reason === "unsupported-action")) {
         const action = String(entry.details.action ?? "") || "an empty action";
-        tell(`unsupported-action:${action}`, `a ${action} press isn't used by the switch policy: it acts on single (toggle) ` +
-          "and double (on, full brightness) only, so nothing was done. Wire the same button to your own flow if you want it " +
-          "to do something", `${action} press not used by the switch policy`, {action}, false);
+        tell("unsupported-action", `a ${action} press isn't used by the switch policy: it acts on single (toggle) ` +
+          "and double (on, full brightness) only, so nothing was done (nor for any other press it doesn't use). Wire the " +
+          "same button to your own flow if you want it to do something", "unused presses ignored", {action}, false);
       }
       if (result.traces.some((entry) => entry.reason === DEVICE_ACTION_PAYLOAD)) {
         tell(DEVICE_ACTION_PAYLOAD, "a device's own report as a switch-action payload (an object beside its action, such as " +

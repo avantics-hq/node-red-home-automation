@@ -48,13 +48,17 @@ export function mqttConnected(msg: InputMessage): boolean {
 export function onInput(
   node: Node,
   handle: (msg: InputMessage, send: Send) => void,
-  startup?: {message: Record<string, unknown>; trace: TraceMetadata; reconnect?: (send: Send) => void}
+  startup?: {message: Record<string, unknown>; trace: TraceMetadata; reconnect?: (send: Send) => void;
+    // Told each time a Status node's "connected" stands in for the startup,
+    // which 7.0 removes with the Broker-less path.
+    viaStatusNode?: () => void}
 ): void {
   let connectedBefore = false;
   node.on("input", (msg, send, done) => {
     try {
       const input = msg as InputMessage;
       if (startup && mqttConnected(input)) {
+        startup.viaStatusNode?.();
         if (connectedBefore && startup.reconnect) {
           startup.reconnect(send);
           appendTrace(node.context(), startup.trace, [{event: "broker", outcome: "reconnected", reason: "announced", details: {}}]);
