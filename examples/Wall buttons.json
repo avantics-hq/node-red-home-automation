@@ -1,0 +1,163 @@
+[
+  {
+    "id": "example-wall-buttons-comment",
+    "type": "comment",
+    "name": "Wall buttons example",
+    "info": "Needs: a Zigbee2MQTT button or remote on your broker: a SONOFF SNZB-01 or SNZB-01P, an IKEA RODRET, an IKEA BILRESA, or a Philips Hue tap dial switch. Keep the ones you have and delete the rest.\n\nEach zigbee2mqtt button node is one button: set its friendly name, its Model and, for a remote with several, its Button. Its presses go to the switch policy as single, double and long, from a fixed list per model: a single press toggles the room's lights, a double press switches them on at full brightness, and a long press isn't used (the switch policy says so once). A dial turn or a dimming hold isn't a press, and is said once rather than guessed. On the RODRET a double press arrives as two presses.\n\nWire the room lighting controller's output 2 to your lights' nodes (such as a zigbee2mqtt light with Target main), and their output back into the room.\n\nBefore deploying, open the \"your MQTT broker\" config node (any node's Broker setting) and set your broker's host: every node here that talks MQTT subscribes and publishes through it, with no MQTT in, MQTT out or status nodes.",
+    "x": 220,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "example-wall-buttons-snzb-01",
+    "type": "home-device-z2m-button",
+    "name": "",
+    "broker": "example-mqtt-broker",
+    "baseTopic": "zigbee2mqtt",
+    "friendlyName": "your/button",
+    "model": "snzb-01",
+    "button": "",
+    "x": 200,
+    "y": 120,
+    "wires": [
+      [
+        "example-wall-buttons-policy"
+      ]
+    ]
+  },
+  {
+    "id": "example-wall-buttons-rodret-on",
+    "type": "home-device-z2m-button",
+    "name": "RODRET on",
+    "broker": "example-mqtt-broker",
+    "baseTopic": "zigbee2mqtt",
+    "friendlyName": "your/rodret",
+    "model": "ikea-e2201",
+    "button": "on",
+    "x": 200,
+    "y": 180,
+    "wires": [
+      [
+        "example-wall-buttons-policy"
+      ]
+    ]
+  },
+  {
+    "id": "example-wall-buttons-rodret-off",
+    "type": "home-device-z2m-button",
+    "name": "RODRET off",
+    "broker": "example-mqtt-broker",
+    "baseTopic": "zigbee2mqtt",
+    "friendlyName": "your/rodret",
+    "model": "ikea-e2201",
+    "button": "off",
+    "x": 200,
+    "y": 240,
+    "wires": [
+      [
+        "example-wall-buttons-policy"
+      ]
+    ]
+  },
+  {
+    "id": "example-wall-buttons-tap-dial-1",
+    "type": "home-device-z2m-button",
+    "name": "tap dial 1",
+    "broker": "example-mqtt-broker",
+    "baseTopic": "zigbee2mqtt",
+    "friendlyName": "your/tap-dial",
+    "model": "hue-tap-dial",
+    "button": "1",
+    "x": 200,
+    "y": 300,
+    "wires": [
+      [
+        "example-wall-buttons-policy"
+      ]
+    ]
+  },
+  {
+    "id": "example-wall-buttons-policy",
+    "type": "home-switch-lighting-policy",
+    "name": "",
+    "area": "",
+    "targets": "[\"main\"]",
+    "switchWindowMs": 500,
+    "switchFreshnessSeconds": 3600,
+    "x": 480,
+    "y": 200,
+    "wires": [
+      [
+        "example-wall-buttons-room"
+      ]
+    ]
+  },
+  {
+    "id": "example-wall-buttons-room",
+    "type": "home-room-lighting-controller",
+    "name": "",
+    "area": "",
+    "displayName": "",
+    "targets": "[{\"id\":\"main\"}]",
+    "initialTransitionSeconds": 1,
+    "idScheme": "node",
+    "broker": "example-mqtt-broker",
+    "homeAssistant": "off",
+    "x": 720,
+    "y": 200,
+    "wires": [
+      [],
+      [
+        "example-wall-buttons-lights"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "example-wall-buttons-lights",
+    "type": "debug",
+    "name": "to your lights' nodes",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 960,
+    "y": 200,
+    "wires": []
+  },
+  {
+    "id": "example-mqtt-broker",
+    "type": "mqtt-broker",
+    "name": "your MQTT broker",
+    "broker": "your-mqtt-broker",
+    "port": 1883,
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": 4,
+    "keepalive": 60,
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  }
+]
