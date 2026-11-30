@@ -19,9 +19,13 @@ test("a number setting is a number, or its default only when absent from an olde
 
 test("the receiver's settings are read from editor strings with its deployed defaults", () => {
   const sources = {shield: "SAT/CBL"};
-  assert.deepEqual(normaliseAvrConfig({sources}), {area: "", sources, retryMs: 2000, maxAttempts: 3, minVolumeDb: -80, maxVolumeDb: -20});
+  // Not set (saved before it existed): Denon's text, as before.
+  assert.deepEqual(normaliseAvrConfig({sources}), {area: "", receiverCommands: "denon", sources, retryMs: 2000, maxAttempts: 3, minVolumeDb: -80, maxVolumeDb: -20});
+  // Neutral: sources are names, as an array or a map's keys.
+  assert.deepEqual(normaliseAvrConfig({sources: ["shield", "tv"], receiverCommands: "neutral"}).sources, {shield: "shield", tv: "tv"});
+  assert.deepEqual(normaliseAvrConfig({sources, receiverCommands: "neutral"}).sources, {shield: "shield"});
   assert.deepEqual(normaliseAvrConfig({area: "area-a", sources, retryMs: "100", maxAttempts: "2.7", minVolumeDb: "-70", maxVolumeDb: "-39.5"}),
-    {area: "area-a", sources, retryMs: 250, maxAttempts: 2, minVolumeDb: -70, maxVolumeDb: -39.5});
+    {area: "area-a", receiverCommands: "denon", sources, retryMs: 250, maxAttempts: 2, minVolumeDb: -70, maxVolumeDb: -39.5});
   // A flow saved before 5.0 has its bounds only in the receiver's own 0-98,
   // removed in 6.0: an invalid configuration naming the setting to set,
   // never the default bounds; beside the dB ones, they are ignored.

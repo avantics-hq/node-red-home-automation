@@ -38,6 +38,7 @@ import {publishingChoice} from "../lib/home-assistant-setting";
 
 interface AvrControllerConfig extends NodeDef {
   area?: string;
+  receiverCommands?: string;
   sources?: string;
   retryMs?: number | string;
   maxAttempts?: number | string;
@@ -64,8 +65,10 @@ type AvrStatus = ReturnType<typeof transitionAvr>["status"];
 
 function parseSources(value: unknown): unknown {
   const sources = jsonSetting(value, "sources", {});
-  if (!sources || Array.isArray(sources) || typeof sources !== "object") {
-    throw new Error("sources must be a JSON object");
+  // An object (names to Denon codes), or with neutral receiver commands an
+  // array of names too.
+  if (!sources || typeof sources !== "object") {
+    throw new Error("sources must be a JSON object, or an array of names");
   }
   return sources;
 }
@@ -107,6 +110,14 @@ const registerAvrController: NodeInitializer = (RED) => {
       return;
     }
 
+    // Writing Denon's text itself is deprecated (removed in 7.0): told once
+    // per deploy, and on the status.
+    const denonText = controllerConfig.receiverCommands === "denon";
+    if (denonText) {
+      node.warn("Receiver commands as Denon text (output 1, to a TCP node) are deprecated and will be removed in 7.0: " +
+        "set Receiver commands to neutral, and wire a denon avr node from output 1 back into this node");
+    }
+
     function updateStatus(status: AvrStatus) {
       const appearances: Record<string, {fill: NodeStatusFill; shape: NodeStatusShape}> = {
         discovering: {fill: "grey", shape: "ring"},
@@ -117,7 +128,7 @@ const registerAvrController: NodeInitializer = (RED) => {
         failed: {fill: "red", shape: "ring"}
       };
       const appearance = appearances[status.phase] ?? {fill: "grey", shape: "ring"};
-      node.status({...appearance, text: status.text});
+      node.status({...appearance, text: status.text + (denonText ? " · Denon text is deprecated" : "")});
     }
 
     function scheduleRetry(state: AvrState) {
@@ -162,10 +173,11 @@ const registerAvrController: NodeInitializer = (RED) => {
       const before = observed();
       const result = runReducer(node, {area: controllerConfig.area, component: "avr-controller"},
         (saved: Partial<AvrState> | undefined, now) => transitionAvr(saved, msg, controllerConfig, now));
-      const commands = result.commands.map((command) => ({
-        payload: Buffer.from(command.payload, "utf8"),
-        avr_command: command.avrCommand
-      }));
+      // Neutral: the command alone, for the receiver's device node. Denon
+      // text (deprecated): the text, for a TCP node, beside it.
+      const commands = result.commands.map((command) => denonText
+        ? {payload: Buffer.from(command.payload, "utf8"), avr_command: command.avrCommand}
+        : {payload: undefined, avr_command: command.avrCommand});
       // Once per deploy, so a flow still sending the receiver's own units is
       // told without filling the log.
       if (!warnedRemovedVolume && result.events.some(({avr}) => avr.kind === "volume_rejected" && avr.reason === REMOVED_VOLUME_VALUE)) {

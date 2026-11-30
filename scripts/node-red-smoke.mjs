@@ -85,7 +85,7 @@ try {
 // Home Assistant entities after it); the examples leave them for the user to
 // fill in.
 async function checkExamples() {
-  const expectedInvalid = new Set(["home-display-mode-controller", "home-sony-bravia", "home-device-broadlink-ir", "home-theatre-state-contract"]);
+  const expectedInvalid = new Set(["home-display-mode-controller", "home-sony-bravia", "home-device-broadlink-ir", "home-device-denon-avr", "home-theatre-state-contract"]);
   const examplesDir = join(dirname(require.resolve(`${packageName}/package.json`)), "examples");
   const statuses = new Map();
   RED.events.on("node-status", (event) => statuses.set(event.id, event.status));

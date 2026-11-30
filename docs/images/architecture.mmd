@@ -34,13 +34,14 @@ flowchart TB
     ZP[z2m-power /<br/>shelly-power]
     TV[sony-bravia]
     IR[broadlink-ir]
+    DEN[denon-avr]
     ZS[z2m-sensor /<br/>ESPHome sensors]
   end
   BROKER[(MQTT broker)]
   HA[Home Assistant: the panel<br/>shows state, sends set messages]
   DEV[(Devices: Zigbee2MQTT lights, covers, sensors and plugs,<br/>Shelly switches, covers and meters,<br/>a WLED TV backlight)]
-  LAN[(TV and IR blaster,<br/>on their local APIs)]
-  AV[(Your receiver and<br/>source transports)]
+  LAN[(TV, receiver and IR blaster,<br/>on their local APIs)]
+  AV[(Your source<br/>transports)]
 
   SENS --> ZS
   ZS -- motion and presence --> OCC
@@ -70,7 +71,9 @@ flowchart TB
   EQ -. target state .-> ACT
   AL -. target state .-> ACT
   AL -- held-light intents --> ROOM
-  EQ -- receiver and source commands --> AV
+  EQ -- source commands --> AV
+  EQ <-- receiver commands and readings --> DEN
+  DEN --> LAN
   EQ <-- backlight power and readings --> WL
   EQ <-- display output 3: TV --> TV
   EQ <-- screen --> SC

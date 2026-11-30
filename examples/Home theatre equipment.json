@@ -3,7 +3,7 @@
     "id": "example-home-theatre-equipment-home-theatre-equipment-example",
     "type": "comment",
     "name": "Home theatre equipment example",
-    "info": "Needs: your Sony Bravia TV (its host and pre-shared key, in the sony bravia node), your screen as a Shelly cover calibrated for positions (its MQTT prefix in the shelly cover node, which shows an example), your projector's power meter as a metering Shelly switch (its MQTT prefix and switch ID in the shelly power node, which shows an example), and a Broadlink RM4 mini for the projector's IR power (its host and the power code in the broadlink ir node). The other controllers' commands go to Debug nodes.\n\nEach equipment controller accepts a generation-scoped intent and reports target state. Output 1 carries commands for your device transport (the display controller: its devices are on output 3); output 2 carries theatre target state.\n\nThe projector's power button is a broadlink ir node on the display controller's output 3, which sends it the projector's set_power: set its blaster's host and the projector's power code (learn it with msg.broadlink = {learn: true}). The TV, the screen and the projector's power are reached through the sony bravia, shelly cover and shelly power nodes, wired from the display controller's output 3 and back. Set the TV's host and pre-shared key, and the screen's and meter's prefixes (replace the examples), before deploying. Until then the sony bravia and broadlink ir nodes show \"invalid configuration\".",
+    "info": "Needs: your Sony Bravia TV (its host and pre-shared key, in the sony bravia node), your screen as a Shelly cover calibrated for positions (its MQTT prefix in the shelly cover node, which shows an example), your projector's power meter as a metering Shelly switch (its MQTT prefix and switch ID in the shelly power node, which shows an example), and a Broadlink RM4 mini for the projector's IR power (its host and the power code in the broadlink ir node). The other controllers' commands go to Debug nodes.\n\nEach equipment controller accepts a generation-scoped intent and reports target state. Output 1 carries commands for your device transport (the display controller: its devices are on output 3); output 2 carries theatre target state.\n\nThe projector's power button is a broadlink ir node on the display controller's output 3, which sends it the projector's set_power: set its blaster's host and the projector's power code (learn it with msg.broadlink = {learn: true}). The TV, the screen and the projector's power are reached through the sony bravia, shelly cover and shelly power nodes, wired from the display controller's output 3 and back. Set the TV's host and pre-shared key, and the screen's and meter's prefixes (replace the examples), before deploying. Until then the sony bravia and broadlink ir nodes show \"invalid configuration\". The receiver is reached through a denon avr node on the AVR controller's output 1, wired back: set its host (it connects to the receiver's telnet port itself; nothing else should hold that port) and its Sources (names to the receiver's input codes).",
     "x": 190,
     "y": 40,
     "wires": []
@@ -37,7 +37,7 @@
     "type": "home-avr-controller",
     "name": "",
     "area": "",
-    "sources": "{\"shield\":\"SAT/CBL\",\"playstation\":\"GAME\"}",
+    "sources": "[\"shield\", \"playstation\"]",
     "retryMs": 2000,
     "maxAttempts": 3,
     "minVolumeDb": -80,
@@ -46,29 +46,29 @@
     "y": 100,
     "wires": [
       [
-        "example-home-theatre-equipment-receiver-commands"
+        "example-home-theatre-equipment-denon-avr"
       ],
       [
         "example-home-theatre-equipment-receiver-state"
       ]
     ],
-    "broker": "example-mqtt-broker"
+    "broker": "example-mqtt-broker",
+    "receiverCommands": "neutral"
   },
   {
-    "id": "example-home-theatre-equipment-receiver-commands",
-    "type": "debug",
-    "name": "receiver commands",
-    "active": true,
-    "tosidebar": true,
-    "console": false,
-    "tostatus": false,
-    "complete": "true",
-    "targetType": "full",
-    "statusVal": "",
-    "statusType": "auto",
+    "id": "example-home-theatre-equipment-denon-avr",
+    "type": "home-device-denon-avr",
+    "name": "",
+    "host": "",
+    "port": 23,
+    "sources": "{\"shield\": \"SAT/CBL\", \"playstation\": \"GAME\"}",
     "x": 660,
     "y": 80,
-    "wires": []
+    "wires": [
+      [
+        "example-home-theatre-equipment-avr-controller"
+      ]
+    ]
   },
   {
     "id": "example-home-theatre-equipment-receiver-state",

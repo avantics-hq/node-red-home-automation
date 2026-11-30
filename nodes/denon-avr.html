@@ -1,0 +1,59 @@
+<script type="text/javascript">
+  RED.nodes.registerType("home-device-denon-avr", {
+    category: "home devices",
+    paletteLabel: "denon avr",
+    color: "#c7d9f1",
+    defaults: {
+      name: {value: ""},
+      // No default: it names the user's own receiver.
+      host: {value: "", required: true, validate: function (v) { return /^[a-zA-Z0-9.-]+$/.test(String(v || "").trim()); }},
+      port: {value: 23, required: true, validate: function (v) {
+        return v === undefined || v === null || v === "" || (Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 65535);
+      }},
+      sources: {value: "{\"shield\":\"SAT/CBL\",\"playstation\":\"GAME\"}", required: true, validate: function (v) {
+        try { var parsed = JSON.parse(v); return Boolean(parsed) && typeof parsed === "object" && !Array.isArray(parsed); } catch (e) { return false; }
+      }}
+    },
+    inputs: 1,
+    outputs: 1,
+    outputLabels: ["readings (msg.avr), back to the AVR controller"],
+    icon: "font-awesome/fa-volume-up",
+    label: function () { return this.name || "denon avr"; }
+  });
+</script>
+
+<script type="text/html" data-template-name="home-device-denon-avr">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
+  <div class="form-row"><label for="node-input-host">Host</label><input type="text" id="node-input-host" placeholder="the receiver's address"></div>
+  <div class="form-row"><label for="node-input-port">Port</label><input type="number" id="node-input-port"></div>
+  <div class="form-row"><label for="node-input-sources">Sources</label><input type="text" id="node-input-sources"></div>
+  <div class="form-tips">The receiver takes one telnet client at a time: nothing else should hold its port.</div>
+</script>
+
+<script type="text/html" data-help-name="home-device-denon-avr">
+  <p>A Denon or Marantz receiver, for a <b>home avr controller</b> set to neutral receiver commands, over the
+    receiver's own telnet protocol: it connects to the receiver itself, with no TCP nodes. Its protocol is the one this
+    package's AVR controller has used with a Denon AVR-X2500H; other Denon and Marantz receivers that speak the same IP
+    protocol are likely to work, but aren't tested.</p>
+  <h3>Wiring</h3>
+  <p>The AVR controller's output 1 into this node, and this node's output back into the controller.</p>
+  <h3>Inputs</h3>
+  <dl class="message-properties">
+    <dt>avr_command <span class="property-type">object</span></dt>
+    <dd>The controller's neutral command: <code>query</code>; <code>power</code> with <code>power</code>
+      <code>"on"</code> or <code>"standby"</code>; <code>main_zone</code> with <code>mainZone: "on"</code>;
+      <code>source</code> with a <code>source</code> name, sent as its code from <b>Sources</b>; <code>volume</code> with
+      <code>volumeDb</code>. A source with no code here is an error naming it.</dd>
+  </dl>
+  <h3>Outputs</h3>
+  <dl class="message-properties">
+    <dt>avr <span class="property-type">object</span></dt>
+    <dd>Each status line the receiver sends, as <code>{kind: "observed", power | mainZone | source | volumeDb,
+      observedAt}</code>: the source by its name here (null for a code with none), the volume in dB.</dd>
+  </dl>
+  <h3>Details</h3>
+  <p>It connects to the receiver's <b>Host</b> on its <b>Port</b> (telnet, 23) once deployed, and again a few seconds
+    after a drop; the status shows whether it is connected. A command while it isn't is not sent, and the status says
+    so: the controller asks again, and confirms by what the receiver reports. The receiver takes one telnet client at a time, so nothing else should hold the port: usually Home Assistant's Denon AVR integration with <i>Use telnet</i> on (turn it off), or an old TCP node. <b>Sources</b> maps the controller's source
+    names to the receiver's input codes (such as <code>SAT/CBL</code> or <code>GAME</code>).</p>
+</script>
