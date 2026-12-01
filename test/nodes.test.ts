@@ -4037,7 +4037,7 @@ test("without a broker, a Status node's later 'connected' keeps a receiver's vol
   assert.ok(reconnected.flatMap((envelope) => envelope[3] ?? []).length > 0, "its state republished");
 });
 
-test("with a broker, each connect runs a node's own startup, not just its announcement (#202)", async (t) => {
+test("with a broker, each connect runs a node's own startup, not just its announcement (#202), except where the flows start runs it (#287)", async (t) => {
   type Envelope = Array<Array<Record<string, unknown>> | Record<string, unknown> | null>;
   const port = (sent: unknown[], index: number) => sent.flatMap((envelope) => {
     const out = (envelope as Envelope)[index];
@@ -4049,6 +4049,7 @@ test("with a broker, each connect runs a node's own startup, not just its announ
   const room = new (runtime(registerRoom).Constructor)({id: "room-startup", targets: "[{\"id\":\"main\"}]", ...settings});
   const cover = new (runtime(registerCover).Constructor)({id: "cover-startup", topicName: "left", ...settings});
   const circadian = new (runtime(registerCircadian).Constructor)({id: "circadian-startup", ...settings});
+  circadian.sent.length = 0;
   const contract = new (runtime(registerTheatreStateContract).Constructor)({id: "contract-startup", activities: "[\"off\",\"tv\"]", ...settings});
   for (const node of [room, cover, circadian, contract]) t.after(() => close(node));
   assert.deepEqual([room.errors, cover.errors, circadian.errors, contract.errors], [[], [], [], []]);
@@ -4061,8 +4062,9 @@ test("with a broker, each connect runs a node's own startup, not just its announ
   // The cover controller reads its cover.
   assert.ok(port(cover.sent, 0).some((message) => (message.cover_command as {operation?: string} | undefined)?.operation === "observe"),
     JSON.stringify(cover.sent));
-  // The circadian policy styles its rooms.
-  assert.ok(port(circadian.sent, 0).some((message) => (message.lighting as {kind?: string} | undefined)?.kind === "style"), JSON.stringify(circadian.sent));
+  // The circadian policy styles its rooms as the flows start, never on a connect (#287).
+  assert.deepEqual(port(circadian.sent, 0), [], "no style on connect");
+  assert.ok(broker.published.some(({topic, payload}) => topic === "home/test/circadian/availability" && payload === "online"), "announced");
   // The theatre contract's startup republishes its entities and availability, through the broker (its state topics
   // are retained and published with each snapshot, as before).
   assert.ok(broker.published.some(({topic}) => topic === "homeassistant/select/nrha_contract-startup_theatre_activity/config"));
@@ -4299,3 +4301,44 @@ for (const row of PARITY) {
     await parity(t, row);
   });
 }
+
+test("circadian and scene with a broker: their work runs once as the flows start, never waiting on MQTT; each connect only announces (#287)", async (t) => {
+  type Envelope = Array<Array<Record<string, unknown>> | Record<string, unknown> | null>;
+  const port = (sent: unknown[], index: number) => sent.flatMap((envelope) => {
+    const out = (envelope as Envelope)[index];
+    return out === null || out === undefined ? [] : Array.isArray(out) ? out : [out];
+  });
+  const broker = fakeBroker();
+  builtNodes.set("broker-287", broker);
+  const settings = {area: "test", homeAssistant: "state", broker: "broker-287", idScheme: "node"};
+  const circadianRuntime = runtime(registerCircadian);
+  const circadian = new circadianRuntime.Constructor({id: "circadian-287", ...settings});
+  const sceneRuntime = runtime(registerScene, {}, STORE);
+  const sceneConfig = {id: "scene-287", name: "Bath", safetyHours: 4, lights: "[{\"area\":\"test\",\"target\":\"main\",\"state\":\"ON\"}]", ...settings};
+  const before = new sceneRuntime.Constructor(sceneConfig);
+  await receive(before, {scene: {kind: "start"}});
+  await close(before);
+  // Redeployed while on, with its broker not (yet) connected.
+  const scene = new sceneRuntime.Constructor(sceneConfig);
+  for (const node of [circadian, scene]) t.after(() => close(node));
+  assert.deepEqual([circadian.errors, scene.errors], [[], []]);
+  const styles = () => port(circadian.sent, 0).filter((message) => (message.lighting as {kind?: string} | undefined)?.kind === "style").length;
+  const pauses = () => port(scene.sent, 1).filter((message) => message.source === "pause" && message.payload === true).length;
+
+  circadianRuntime.events.emit("flows:started");
+  sceneRuntime.events.emit("flows:started");
+  assert.equal(styles(), 1, "styled as the flows start, the broker down");
+  assert.equal(pauses(), 1, "the scene's pause renewed as the flows start, the broker down");
+
+  broker.connect();
+  assert.equal(styles(), 1, "no second style on connect");
+  assert.equal(pauses(), 1, "no second renewal on connect");
+  assert.ok(broker.published.some(({topic, payload}) => topic === "home/test/circadian/availability" && payload === "online"), "circadian announced");
+  assert.ok(broker.published.some(({topic, payload}) => topic === "home/test/scene/bath/state" && payload === "ON"), "the scene's state announced");
+
+  broker.disconnect();
+  broker.published.length = 0;
+  broker.connect();
+  assert.deepEqual([styles(), pauses()], [1, 1], "a reconnect only announces");
+  assert.ok(broker.published.some(({topic, payload}) => topic === "home/test/scene/bath/state" && payload === "ON"));
+});
