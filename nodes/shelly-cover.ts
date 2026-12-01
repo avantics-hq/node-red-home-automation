@@ -41,8 +41,7 @@ const registerShellyCover: NodeInitializer = (RED) => {
     function handle(msg: InputMessage, send: Send) {
       const result = runReducer(node, trace, (saved: Partial<ShellyCoverState> | undefined, now) =>
         transitionShellyCover(saved, msg, device, now));
-      // MQTT publications for the device: to the broker, or on output 1 for
-      // an MQTT out node; readings for the cover controller on output 2.
+      // Readings for the cover controller, on its readings output.
       // Its commands to the device, through its Broker. Its outputs since 7.0
       // (renamed): readings first; the old type puts back its quiet output 1.
       side.publish(result.publications);

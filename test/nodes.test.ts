@@ -1153,7 +1153,7 @@ test("broadlink ir node: a projector's set_power on is one press; standby is a p
 });
 
 test("7.0: a display saved with projector toggles sends the projector nothing until switched, says so, and runs the rest of its job (D2)", async (t) => {
-  const removed = (warning: unknown) => /^Projector power by toggle \(output 1\) was removed in 7\.0, so this node sends the projector nothing/.test(String(warning));
+  const removed = (warning: unknown) => /^Projector power by toggle \(on its first output, before 7\.0\) was removed in 7\.0, so this node sends the projector nothing/.test(String(warning));
   const fresh = new (runtime(registerDisplay).Constructor)(displayConfig);
   t.after(() => close(fresh));
   assert.deepEqual(fresh.warnings.filter(removed), []);

@@ -76,8 +76,8 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
     // Its device output is its last (output 3 on its 6.x type, 2 since).
     const removed: Array<[boolean, string, string]> = [
       [!projectorSwitched, "projector: wire broadlink ir to its device output, then set Projector power to set power",
-        "Projector power by toggle (output 1) was removed in 7.0, so this node sends the projector nothing: move its broadlink " +
-        "ir node from output 1 to its device output (the last) and set its Confirm press after, then set Projector power to set power"],
+        "Projector power by toggle (on its first output, before 7.0) was removed in 7.0, so this node sends the projector nothing: move its broadlink " +
+        "ir node from its old first output to its device output (the last) and set its Confirm press after, then set Projector power to set power"],
       [saved(config.tvHost), "TV host: add a sony bravia node on its device output",
         "TV host was removed in 7.0 and is ignored: wire a sony bravia node (with the TV's pre-shared key) from its device output " +
         "(the last) back into this node, then clear TV host"],

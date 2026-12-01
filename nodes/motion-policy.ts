@@ -165,7 +165,7 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
           "each motion lighting policy instead", "global-enabled not used: send area-enabled", {}, false);
       } else if (input.source === "light") {
         tell("device-light", "source \"light\" with a device's own state report was removed in 7.0 and isn't acted on: wire " +
-          "the light's msg.light reading in instead (from its light node, or the room controller's third output)",
+          "the light's msg.light reading in instead (from its light node, or the room controller's light readings output)",
           "light payload not used: wire msg.light", {}, false);
       }
 

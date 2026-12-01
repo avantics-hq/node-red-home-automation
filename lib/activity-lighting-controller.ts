@@ -291,7 +291,7 @@ function commandFor(
     };
   } else {
     // A re-read of the profile's lights: the room asks each for a fresh
-    // reading, and they come back on its output 3.
+    // reading, and they come back on its light readings output.
     command.lighting = {kind: "observe", targets: [...profile.targets]};
   }
   return command;

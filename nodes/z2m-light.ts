@@ -68,8 +68,7 @@ const registerZ2mLight: NodeInitializer = (RED) => {
         return decided.ignored ? {...decided, state: saved ?? decided.state, traces: []} : decided;
       }) as ReturnType<typeof transitionZ2mLight>;
       if (result.ignored) return;
-      // MQTT publications for the device: to the broker, or on output 1 for
-      // an MQTT out node; readings for the room controller on output 2.
+      // Readings for the room controller, on its readings output.
       // Its commands to the device, through its Broker. Its outputs since 7.0
       // (renamed): readings first; the old type puts back its quiet output 1.
       side.publish(result.publications);
