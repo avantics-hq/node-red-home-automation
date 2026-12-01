@@ -347,13 +347,15 @@ test("the zigbee2mqtt power node needs a broker and its plug; a scene's End belo
   assert.deepEqual([valid("endBelowSeconds", undefined), valid("endBelowSeconds", 60), valid("endBelowSeconds", -1)], [true, true, false]);
 });
 
-test("the WLED adapter needs a broker and its device topic, which has no default, and has one labelled output", () => {
+test("the WLED adapter needs a broker, its device topic and (since 7.0) its Target, none with a default, and has one labelled output", () => {
   const definition = editorDefinition("wled.html");
   assert.deepEqual([definition.defaults.broker!.type, definition.defaults.broker!.required, definition.defaults.deviceTopic!.value],
     ["mqtt-broker", true, ""]);
   const valid = (value: unknown) => definition.defaults.deviceTopic!.validate!.call({}, value);
   assert.deepEqual([valid(""), valid("wled/strip"), valid("wled/#")], [false, true, false]);
-  assert.deepEqual([definition.outputs, definition.outputLabels], [1, ["to the backlighting controller"]]);
+  const target = (value: unknown) => definition.defaults.target!.validate!.call({}, value);
+  assert.deepEqual([definition.defaults.target!.value, target(""), target(" "), target("backlight")], ["", false, false, true]);
+  assert.deepEqual([definition.outputs, definition.outputLabels], [1, ["light readings (msg.light), to the backlighting controller"]]);
 });
 
 test("the zigbee2mqtt cover adapter defaults the base topic, has no default device, and two labelled outputs", () => {

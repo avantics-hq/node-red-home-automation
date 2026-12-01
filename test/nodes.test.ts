@@ -599,47 +599,45 @@ test("activity lighting adapter preserves ownership and emits target evidence", 
   assert.equal(node.errors.length, 0);
 });
 
-test("backlighting adapter waits for observed power before ready", async (t) => {
+test("backlighting adapter waits for the light's observed power before ready", async (t) => {
   const {Constructor} = runtime(registerBacklighting);
-  const node = new Constructor({
-    area: "lounge",
-    pollMs: 2000,
-    confirmationTimeoutMs: 15000,
-    maxAttempts: 2
-  });
+  const node = new Constructor({area: "lounge", drives: "light", target: "backlight", pollMs: 2000, confirmationTimeoutMs: 15000, maxAttempts: 2});
   t.after(() => close(node));
 
   const intent = await receive<SendEnvelope>(node, {
-    backlighting: {
-      kind: "intent",
-      requestId: "backlighting-adapter-test",
-      generation: 1,
-      power: "on"
-    }
+    backlighting: {kind: "intent", requestId: "backlighting-adapter-test", generation: 1, power: "on"}
   });
-  assert.equal(intent[0]?.[0]?.[0]?.backlightingCommand?.operation, "set_power");
+  const command = (intent[0]?.[0]?.[0] as {light?: {kind: string; target: string; state: string; id: string}} | undefined)?.light;
+  assert.deepEqual([command?.kind, command?.target, command?.state], ["command", "backlight", "ON"]);
   assert.equal(intent[1]?.[1]?.[0]?.theatre?.status, "transitioning");
 
-  const result = await receive<SendEnvelope>(node, {
-    backlighting: {
-      kind: "command_result",
-      generation: 1,
-      ok: true
-    }
-  });
+  const result = await receive<SendEnvelope>(node, {light: {kind: "command_result", target: "backlight", id: command!.id, ok: true}});
   assert.notEqual(result[0]?.[1]?.[0]?.theatre?.status, "ready");
 
   const observed = await receive<SendEnvelope>(node, {
-    backlighting: {
-      kind: "observed",
-      generation: 1,
-      power: "on",
-      observedAt: new Date().toISOString()
-    }
+    light: {kind: "observed", target: "backlight", on: true, fields: [], showsLast: true, id: command!.id, observedAt: new Date().toISOString()}
   });
   assert.equal(observed[0]?.[1]?.[0]?.theatre?.status, "ready");
   assert.equal(traces(node).at(-1)?.component, "backlighting-controller");
   assert.equal(node.errors.length, 0);
+});
+
+test("7.0: a backlighting controller saved on its device messages sends the backlight nothing until switched, says so, and refuses their readings (D16)", async (t) => {
+  for (const drives of [{}, {drives: "backlighting"}]) {
+    const node = new (runtime(registerBacklighting).Constructor)({area: "lounge", pollMs: 2000, confirmationTimeoutMs: 15000, maxAttempts: 2, ...drives});
+    t.after(() => close(node));
+    assert.deepEqual(node.errors, [], "still valid");
+    assert.equal(node.warnings.filter((warning) => /^driving the backlight through backlighting device messages was removed in 7\.0, so this node sends the backlight nothing/.test(String(warning))).length, 1);
+    const intent = await receive<SendEnvelope>(node, {backlighting: {kind: "intent", requestId: "saved-1", generation: 1, power: "on"}});
+    assert.deepEqual(intent.flatMap((envelope) => envelope[0] ?? []), [], "nothing for the backlight");
+    assert.equal(intent.flatMap((envelope) => envelope[1] ?? [])[0]?.theatre?.status, "transitioning", "its theatre side runs");
+    // Its device's readings on the removed contract: not read, said once.
+    for (let i = 0; i < 2; i += 1) {
+      assert.deepEqual(await receive(node, {backlighting: {kind: "observed", generation: 1, power: "on", observedAt: new Date().toISOString()}}), []);
+    }
+    assert.equal(node.warnings.filter((warning) => /^backlighting device readings .* were removed in 7\.0 and aren't read/.test(String(warning))).length, 1);
+    assert.match((node.statuses.at(-1) as {text: string}).text, / · backlight: wire a light to output 1, then set Drives to a light · backlighting readings not used: wire the light back$/);
+  }
 });
 
 test("theatre activity adapter emits semantic target plans and complete state", async (t) => {
@@ -854,7 +852,7 @@ test("activity lighting adapter re-observes a deadline that passed during a rede
 
 test("backlighting adapter re-observes a pending command after a redeploy", async (t) => {
   const {Constructor} = runtime(registerBacklighting, {}, STORE);
-  const backlightingConfig = {area: "lounge", pollMs: 2000, confirmationTimeoutMs: 15000, maxAttempts: 2};
+  const backlightingConfig = {area: "lounge", drives: "light", target: "backlight", pollMs: 2000, confirmationTimeoutMs: 15000, maxAttempts: 2};
   const before = new Constructor(backlightingConfig);
   await receive<SendEnvelope>(before, {
     backlighting: {kind: "intent", requestId: "backlighting-redeploy", generation: 1, power: "on"}
@@ -868,9 +866,9 @@ test("backlighting adapter re-observes a pending command after a redeploy", asyn
   t.after(() => close(after));
   assert.equal(after.sent.length, 0);
   await wait(50);
-  const operations = (after.sent as SendEnvelope[]).flatMap((envelope) => envelope[0] ?? [])
-    .map((message) => message.backlightingCommand?.operation);
-  assert.deepEqual(operations, ["observe"]);
+  const kinds = (after.sent as SendEnvelope[]).flatMap((envelope) => envelope[0] ?? [])
+    .map((message) => (message as {light?: {kind?: string}}).light?.kind);
+  assert.deepEqual(kinds, ["observe"]);
   assert.equal((savedState(after).pending as Record<string, unknown>).operation, "observe");
 });
 
@@ -1837,46 +1835,6 @@ test("the example theatre flow, started with nothing saved while the devices sho
   assert.deepEqual(changes, [], "nothing commanded");
 });
 
-test("a WLED node and a backlighting controller, through a broker: on, read back from WLED, and a change made elsewhere", async (t) => {
-  const broker = fakeBroker();
-  builtNodes.set("broker-wled", broker);
-  const wled = new (runtime(registerWled).Constructor)({id: "wled-strip", deviceTopic: "home/test/light/strip", broker: "broker-wled"});
-  const backlight = new (runtime(registerBacklighting).Constructor)({id: "backlight", area: ""});
-  for (const node of [wled, backlight]) t.after(() => close(node));
-  assert.deepEqual([wled.errors, backlight.errors], [[], []]);
-  assert.deepEqual([...broker.subscriptions.keys()].sort(), ["home/test/light/strip/g", "home/test/light/strip/status"]);
-  broker.connect();
-  // The controller's commands to WLED, and WLED's readings back, as wired.
-  const run = async (node: RuntimeNode, msg: Record<string, unknown>) => {
-    for (const envelope of await receive<unknown>(node, msg)) {
-      const outputs = (Array.isArray(envelope) ? envelope : [envelope]) as unknown[];
-      const port = outputs[0];
-      for (const out of port === null || port === undefined ? [] : Array.isArray(port) ? port : [port]) {
-        await run(node === backlight ? wled : backlight, out as Record<string, unknown>);
-      }
-    }
-  };
-  await run(backlight, {backlighting: {kind: "intent", requestId: "on-1", generation: 1, power: "on"}});
-  assert.deepEqual(broker.published.map(({topic, payload}) => [topic, payload]), [["home/test/light/strip", "ON"]]);
-  // WLED reports its brightness: the controller is ready.
-  wled.sent.length = 0;
-  broker.deliver("home/test/light/strip/g", "128");
-  for (const envelope of wled.sent.splice(0) as unknown[][]) {
-    for (const msg of envelope[0] as Array<Record<string, unknown>>) await run(backlight, msg);
-  }
-  assert.equal((backlight.context().get("state") as {phase: string}).phase, "ready");
-  // Switched off from WLED's own app: a manual change.
-  broker.deliver("home/test/light/strip/g", "0");
-  for (const envelope of wled.sent.splice(0) as unknown[][]) {
-    for (const msg of envelope[0] as Array<Record<string, unknown>>) await run(backlight, msg);
-  }
-  assert.equal((backlight.context().get("state") as {phase: string}).phase, "manual_override");
-  // No broker: an invalid configuration.
-  const lonely = new (runtime(registerWled).Constructor)({id: "wled-lonely", deviceTopic: "home/test/light/other"});
-  t.after(() => close(lonely));
-  assert.match(String(lonely.errors[0]), /choose its MQTT broker/);
-});
-
 test("a WLED node with a Host reads WLED over HTTP for an observe before any report; a failed read is told once (#268)", async (t) => {
   const broker = fakeBroker();
   builtNodes.set("broker-wled-http", broker);
@@ -1894,22 +1852,22 @@ test("a WLED node with a Host reads WLED over HTTP for an observe before any rep
   const settle = async () => {
     for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve));
   };
-  const wled = new (runtime(registerWled).Constructor)({id: "wled-http", deviceTopic: "home/test/light/strip", broker: "broker-wled-http", host: "192.0.2.10"});
+  const wled = new (runtime(registerWled).Constructor)({id: "wled-http", deviceTopic: "home/test/light/strip", broker: "broker-wled-http", host: "192.0.2.10", target: "backlight"});
   t.after(() => close(wled));
   assert.deepEqual(wled.errors, []);
   broker.connect();
-  await receive(wled, {backlightingCommand: {operation: "observe", generation: 5}});
+  await receive(wled, {light: {kind: "observe", target: "backlight", refresh: true}});
   await settle();
   assert.deepEqual(asked, ["http://192.0.2.10/json/state"]);
-  const readings = (wled.sent as unknown[][]).flatMap((envelope) => envelope[0] as Array<{backlighting?: {kind: string; power?: string; generation?: number}}>);
-  assert.deepEqual(readings.map(({backlighting}) => [backlighting?.kind, backlighting?.power, backlighting?.generation]), [["observed", "on", 5]]);
+  const readings = (wled.sent as unknown[][]).flatMap((envelope) => envelope[0] as Array<{light?: {kind: string; on?: boolean}}>);
+  assert.deepEqual(readings.map(({light}) => [light?.kind, light?.on]), [["observed", true]]);
 
   // A second node whose WLED can't be reached: the observe goes unanswered, said on its status and once in the log.
   failing = true;
-  const unreachable = new (runtime(registerWled).Constructor)({id: "wled-http-down", deviceTopic: "home/test/light/other", broker: "broker-wled-http", host: "192.0.2.11"});
+  const unreachable = new (runtime(registerWled).Constructor)({id: "wled-http-down", deviceTopic: "home/test/light/other", broker: "broker-wled-http", host: "192.0.2.11", target: "other"});
   t.after(() => close(unreachable));
-  for (const generation of [6, 7]) {
-    await receive(unreachable, {backlightingCommand: {operation: "observe", generation}});
+  for (let i = 0; i < 2; i += 1) {
+    await receive(unreachable, {light: {kind: "observe", target: "other", refresh: true}});
     await settle();
   }
   assert.deepEqual(unreachable.sent, []);
@@ -1943,14 +1901,14 @@ test("a zigbee2mqtt button through a broker: its presses reach the switch policy
   assert.equal((unknown.statuses.at(-1) as {text: string}).text, "unsupported model some-remote");
 });
 
-test("a backlighting controller drives a WLED light through the light contract: on, confirmed, a stale reading refused, offline said (6.8)", async (t) => {
+test("a backlighting controller drives a WLED light through the light contract: on, confirmed, a stale reading refused, offline said", async (t) => {
   const broker = fakeBroker();
   builtNodes.set("broker-backlight", broker);
   const wled = new (runtime(registerWled).Constructor)({id: "wled-light", deviceTopic: "home/test/light/strip", broker: "broker-backlight", target: "backlight"});
   const backlight = new (runtime(registerBacklighting).Constructor)({id: "backlight-light", area: "", drives: "light", target: "backlight"});
   for (const node of [wled, backlight]) t.after(() => close(node));
   assert.deepEqual([wled.errors, backlight.errors], [[], []]);
-  assert.deepEqual(backlight.warnings, [], "a light: nothing deprecated");
+  assert.deepEqual(backlight.warnings, [], "a light: nothing to say");
   broker.connect();
   const run = async (node: RuntimeNode, msg: Record<string, unknown>) => {
     for (const envelope of await receive<unknown>(node, msg)) {
@@ -1989,12 +1947,16 @@ test("a backlighting controller drives a WLED light through the light contract: 
   await fromWled();
   await run(backlight, {backlighting: {kind: "intent", requestId: "on-3", generation: 3, power: "on"}});
   assert.equal(state().failure?.reason, "unavailable");
-  // A controller saved before 6.8 keeps its backlighting messages, deprecated: said once.
-  const legacy = new (runtime(registerBacklighting).Constructor)({id: "backlight-legacy", area: ""});
-  t.after(() => close(legacy));
-  assert.equal(legacy.warnings.filter((warning) => /msg\.backlighting device messages is deprecated/.test(String(warning))).length, 1);
-  const sent = await receive<SendEnvelope>(legacy, {backlighting: {kind: "intent", requestId: "on-1", generation: 1, power: "on"}});
-  assert.equal(((sent[0]?.[0] as unknown[] | undefined)?.[0] as {backlightingCommand?: unknown} | undefined)?.backlightingCommand !== undefined, true);
+  // A backlighting command sent to WLED (the device contract removed in 7.0): not acted on, said once.
+  const published = broker.published.length;
+  for (let i = 0; i < 2; i += 1) await receive(wled, {backlightingCommand: {operation: "set_power", generation: 4, power: "on"}});
+  assert.equal(broker.published.length, published);
+  assert.equal(wled.warnings.filter((warning) => /^a backlighting command \(msg\.backlightingCommand\) was removed in 7\.0/.test(String(warning))).length, 1);
+  // A WLED node with no Target (saved for those messages), or no broker: an invalid configuration.
+  const untargeted = new (runtime(registerWled).Constructor)({id: "wled-untargeted", deviceTopic: "home/test/light/other", broker: "broker-backlight"});
+  assert.match(String(untargeted.errors[0]), /its Target is required since 7\.0/);
+  const lonely = new (runtime(registerWled).Constructor)({id: "wled-lonely", deviceTopic: "home/test/light/other", target: "other"});
+  assert.match(String(lonely.errors[0]), /choose its MQTT broker/);
   // A room that runs the same light is told once.
   const room = new (runtime(registerRoom).Constructor)({id: "room-backlit", area: "test", targets: "[{\"id\":\"backlight\"}]", homeAssistant: "off"});
   t.after(() => close(room));
