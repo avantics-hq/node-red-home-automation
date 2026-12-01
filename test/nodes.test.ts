@@ -4176,3 +4176,126 @@ test("shelly switch node with a Target: the room's commands switch its relay, re
   assert.deepEqual(node.errors, []);
 });
 
+
+// S2 parity (missions/v7-design/inventory.md section 2): each Home Assistant
+// set or request topic and the node's own wired message give the same
+// reducer outcome, whether the topic comes by wire or through the Broker. So
+// 7.0 can refuse the topic by wire with nothing lost. Three nodes of the same
+// settings, each with its own broker; the same input three ways; their saved
+// state (traces aside, times normalised) and their workflow outputs compared.
+type ParityRow = {
+  label: string;
+  register: NodeInitializer;
+  settings: Record<string, unknown>;
+  // A function for a node whose topic is named per run (the house schedule's).
+  topic: string | ((suffix: string) => string);
+  payload: string;
+  native: Record<string, unknown>;
+  // Outputs that are the node's workflow (not its MQTT publications).
+  outputs: number[];
+  // Settle time after the input, for a node that waits (the receiver's volume).
+  settleMs?: number;
+  // A config node the node needs, built per run (a house schedule).
+  before?: (suffix: string) => Record<string, unknown>;
+  // The node whose state the input changes, when not the node itself (the
+  // house schedule a house schedule MQTT node sets).
+  stateOf?: (suffix: string) => string;
+};
+
+async function parity(t: {after(fn: () => unknown): void; mock: {timers: {enable(options: {apis: Array<"setTimeout" | "Date">; now: number}): void; tick(ms: number): void; reset(): void}}}, row: ParityRow) {
+  const now = Date.parse("2026-12-01T10:00:00Z");
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now});
+  const clock = t.mock.timers as unknown as {setTime(ms: number): void; tick(ms: number): void};
+  t.after(() => t.mock.timers.reset());
+  const timeless = (value: unknown) => JSON.parse(JSON.stringify(value ?? null).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>"));
+  const run = async (way: "native" | "wire" | "broker") => {
+    const suffix = `${row.label.replace(/\W+/g, "-")}-${way}`;
+    // Each way from the same moment.
+    clock.setTime(now);
+    const topic = typeof row.topic === "function" ? row.topic(suffix) : row.topic;
+    const broker = fakeBroker();
+    builtNodes.set(`parity-broker-${suffix}`, broker);
+    const extra = row.before ? row.before(suffix) : {};
+    const node = new (runtime(row.register).Constructor)({id: `parity-${suffix}`, area: "test", name: "", ...row.settings, ...extra,
+      homeAssistant: "state", broker: `parity-broker-${suffix}`});
+    t.after(() => close(node));
+    assert.deepEqual(node.errors, [], `${row.label} ${way}`);
+    broker.connect();
+    assert.ok(broker.subscriptions.has(topic), `${row.label}: subscribes to ${topic}: ${[...broker.subscriptions.keys()].join(", ")}`);
+    node.sent.length = 0;
+    let sent: unknown[] = [];
+    // The topic settles before it is acted on: the native message waits as long.
+    if (way === "native") {
+      if (row.settleMs) clock.tick(row.settleMs);
+      sent = await receive(node, structuredClone(row.native));
+    } else {
+      if (way === "wire") sent = await receive(node, {topic, payload: row.payload});
+      else broker.deliver(topic, row.payload);
+      if (row.settleMs) clock.tick(row.settleMs);
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    const envelopes = [...sent, ...node.sent] as unknown[][];
+    const workflow = row.outputs.map((index) => envelopes.map((envelope) => (Array.isArray(envelope) ? envelope[index] : index === 0 ? envelope : null))
+      .filter((out) => out !== null && out !== undefined));
+    const holder = row.stateOf ? builtNodes.get(row.stateOf(suffix)) as RuntimeNode : node;
+    return {state: timeless(holder.context().get("state")), outputs: timeless(workflow), errors: node.errors};
+  };
+  const native = await run("native");
+  assert.deepEqual(native.errors, [], `${row.label}: native`);
+  assert.notDeepEqual(native.state, null, `${row.label}: the native message changed its state`);
+  for (const way of ["wire", "broker"] as const) {
+    const other = await run(way);
+    assert.deepEqual(other.errors, [], `${row.label}: ${way}`);
+    assert.deepEqual(other.state, native.state, `${row.label}: state, ${way} topic vs native`);
+    assert.deepEqual(other.outputs, native.outputs, `${row.label}: outputs, ${way} topic vs native`);
+  }
+}
+
+const houseFor = (suffix: string) => {
+  const house = new (runtime(registerHouse).Constructor)({id: `parity-house-${suffix}`, name: `parity-${suffix}`.toLowerCase(), wakeTime: "07:00", bedTime: "23:00"});
+  assert.deepEqual(house.errors, [], `the house schedule for ${suffix}`);
+  return {schedule: `parity-house-${suffix}`};
+};
+
+const PARITY: ParityRow[] = [
+  {label: "motion enabled", register: registerMotion, settings: {}, topic: "home/test/motion/enabled/set", payload: "OFF",
+    native: {source: "area-enabled", payload: false}, outputs: [0]},
+  {label: "motion delay", register: registerMotion, settings: {}, topic: "home/test/motion/delay/set", payload: "300",
+    native: {source: "delay", payload: 300}, outputs: [0]},
+  {label: "circadian", register: registerCircadian, settings: {}, topic: "home/test/circadian/set", payload: "OFF",
+    native: {lighting: {kind: "circadian", enabled: false}}, outputs: [0]},
+  {label: "sleep", register: registerCircadian, settings: {}, topic: "home/test/sleep/set", payload: "ON",
+    native: {lighting: {kind: "sleep", enabled: true}}, outputs: [0]},
+  {label: "circadian wake time", register: registerCircadian, settings: {}, topic: "home/test/wake-time/set", payload: "06:30",
+    native: {lighting: {kind: "schedule", wakeTime: "06:30"}}, outputs: [0]},
+  {label: "house schedule wake time", register: registerHouseMqtt, settings: {},
+    topic: (suffix) => `home/parity-${suffix}/schedule/wake-time/set`.toLowerCase(), payload: "06:30",
+    native: {lighting: {kind: "schedule", wakeTime: "06:30"}}, outputs: [], before: houseFor, stateOf: (suffix) => `parity-house-${suffix}`},
+  {label: "cover open", register: registerCover, settings: {topicName: "left"}, topic: "home/test/cover/left/set", payload: "OPEN",
+    native: {payload: "open", source: "home-assistant"}, outputs: [0, 1, 2]},
+  {label: "cover position", register: registerCover, settings: {topicName: "left"}, topic: "home/test/cover/left/position/set", payload: "40",
+    native: {payload: 40, source: "home-assistant"}, outputs: [0, 1, 2]},
+  {label: "receiver volume", register: registerAvr, settings: {}, topic: "home/test/receiver/volume/set", payload: "-35",
+    native: {avr: {kind: "volume", requestId: `mqtt-volume-${Date.parse("2026-12-01T10:00:00Z") + 300}-1`, mode: "absolute", valueDb: -35}},
+    outputs: [0, 1], settleMs: 300},
+  {label: "scene", register: registerScene, settings: {name: "Exercise mode", lights: "[{\"area\":\"test\",\"target\":\"main\",\"state\":\"OFF\"}]"},
+    topic: "home/test/scene/exercise_mode/set", payload: "ON", native: {scene: {kind: "start"}}, outputs: [0, 1]},
+  {label: "theatre request", register: registerTheatreStateContract, settings: {activities: "[\"off\",\"tv\"]"}, topic: "home/test/theatre/request",
+    payload: "{\"requestId\":\"parity-1\",\"activity\":\"tv\"}", native: {theatre: {kind: "request", requestId: "parity-1", activity: "tv"}}, outputs: [0]}
+];
+
+for (const row of PARITY) {
+  test(`S2 parity: ${row.label}, its set topic by wire or through the Broker, and its own wired message, give the same outcome`, async (t) => {
+    if (row.register === registerHouseMqtt) {
+      // Its topic is named after its house schedule: one per run, so read it there.
+      const probe = fakeBroker();
+      builtNodes.set("parity-house-probe-broker", probe);
+      const extra = houseFor("probe");
+      const node = new (runtime(registerHouseMqtt).Constructor)({id: "parity-house-mqtt-probe", area: "", name: "", ...extra, homeAssistant: "state", broker: "parity-house-probe-broker"});
+      t.after(() => close(node));
+      probe.connect();
+      assert.ok([...probe.subscriptions.keys()].some((topic) => topic.endsWith("/schedule/wake-time/set")), `${JSON.stringify(node.errors)} ${[...probe.subscriptions.keys()].join(", ")}`);
+    }
+    await parity(t, row);
+  });
+}
