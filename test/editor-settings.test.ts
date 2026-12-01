@@ -599,3 +599,62 @@ test("a display node saved before Projector power shows the toggles it still sen
   fresh.oneditprepare!.call({projectorPower: "set-power"});
   assert.equal($2.values["#node-input-projectorPower"], "set-power");
 });
+
+// A stand-in jQuery that keeps change handlers and runs them on trigger, as
+// the editor's dialog does: enough to see what a dialog's handlers trigger.
+function liveDialog() {
+  const handlers = new Map<string, Array<(event: {target: {id: string}}) => void>>();
+  const values: Record<string, unknown> = {};
+  const triggered: string[] = [];
+  let depth = 0;
+  const $ = (selector: unknown) => {
+    const ids = typeof selector === "string" ? selector.split(",").map((part) => part.trim()).filter((part) => part.startsWith("#")) : [];
+    const self = {
+      length: ids.length,
+      val(value?: unknown) {
+        if (value === undefined) return values[ids[0] ?? ""];
+        for (const id of ids) values[id] = value;
+        return self;
+      },
+      on(event: string, handler: (event: {target: {id: string}}) => void) {
+        if (event === "change") for (const id of ids) handlers.set(id, [...(handlers.get(id) ?? []), handler]);
+        return self;
+      },
+      trigger(event: string) {
+        if (event !== "change") return self;
+        for (const id of ids) {
+          triggered.push(id);
+          depth += 1;
+          if (depth > 50) throw new RangeError("Maximum call stack size exceeded");
+          for (const handler of handlers.get(id) ?? []) handler({target: {id: id.slice(1)}});
+          depth -= 1;
+        }
+        return self;
+      },
+      toggle() { return self; }, prop() { return self; }, closest() { return self; }, hide() { return self; }, show() { return self; },
+      text() { return self; }, html() { return self; }, append() { return self; }, empty() { return self; }, attr() { return self; },
+      typedInput() { return self; }, find() { return self; }, each() { return self; }, is() { return false; }, addClass() { return self; },
+      removeClass() { return self; }, click() { return self; }, data() { return undefined; }, off() { return self; }, trigger_() { return self; },
+      change() { return self; }, parent() { return self; }, first() { return self; }, last() { return self; }, css() { return self; }, children() { return self; }
+    };
+    return self;
+  };
+  return {$, triggered};
+}
+
+test("a dialog's Publish and Broker handlers never re-trigger their own field: opening it ends, and Publish revalidates the broker (#290)", () => {
+  for (const file of ["room-controller.html", "circadian-policy.html", "motion-policy.html", "occupancy-fusion.html", "cover-controller.html",
+    "avr-controller.html", "scene.html"]) {
+    const {$, triggered} = liveDialog();
+    const definition = editorDefinition(file, $);
+    definition.oneditprepare!.call({homeAssistant: "state", broker: "", area: "test", targets: "[]", sources: "{}", lights: "[]"});
+    // Changing Publish: the broker is revalidated once, and that ends there.
+    triggered.length = 0;
+    $("#node-input-homeAssistant").trigger("change");
+    assert.equal(triggered.filter((id) => id === "#node-input-broker").length, 1, file);
+    // Changing the broker: nothing triggers it again.
+    triggered.length = 0;
+    $("#node-input-broker").trigger("change");
+    assert.equal(triggered.filter((id) => id === "#node-input-broker").length, 1, `${file}: only its own change`);
+  }
+});

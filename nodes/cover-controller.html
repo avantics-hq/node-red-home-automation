@@ -102,13 +102,16 @@
         $("#node-input-homeAssistant").val(publishChoice(this));
         // The broker only while it publishes, the prefix only with discovery.
         var outputBefore = throughOutput(this);
-        function publishRows() {
+        function publishRows(event) {
           var broker = $("#node-input-broker").val();
           $(".publish-through-output").toggle($("#node-input-homeAssistant").val() !== "off" && outputBefore && (!broker || broker === "_ADD_"));
           var choice = $("#node-input-homeAssistant").val();
           $(".publish-broker").toggle(choice !== "off");
           $(".publish-discovery").toggle(choice === "discovery");
-          $("#node-input-area, #node-input-broker").trigger("change");
+          // Revalidates the area, and the broker when Publish changed: never the broker
+          // from its own change, which would call this again without end (#290).
+          $("#node-input-area").trigger("change");
+          if (!event || event.target.id !== "node-input-broker") $("#node-input-broker").trigger("change");
         }
         $("#node-input-homeAssistant, #node-input-broker").on("change", publishRows);
         publishRows();

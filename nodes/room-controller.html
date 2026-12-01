@@ -174,13 +174,16 @@
         // room that publishes through its output, that it does until given a
         // broker.
         var outputBefore = throughOutput(node);
-        function follow() {
+        function follow(event) {
           var choice = $("#node-input-homeAssistant").val();
           var broker = $("#node-input-broker").val();
           $(".room-broker").toggle(choice !== "off");
           $(".room-through-output").toggle(choice !== "off" && outputBefore && (!broker || broker === "_ADD_"));
           $(".room-discovery").toggle(choice === "discovery");
-          $("#node-input-area, #node-input-broker").trigger("change");
+          // Revalidates the area, and the broker when Publish changed: never the broker
+          // from its own change, which would call this again without end (#290).
+          $("#node-input-area").trigger("change");
+          if (!event || event.target.id !== "node-input-broker") $("#node-input-broker").trigger("change");
         }
         $("#node-input-homeAssistant, #node-input-broker").on("change", follow);
         follow();
