@@ -166,7 +166,8 @@ const registerRoomController: NodeInitializer = (RED) => {
         text: (status.styled ? "styled" : "unstyled") + " · " + status.onCount + " on · " + status.manualCount + " manual" +
           (status.overriddenCount ? " · " + status.overriddenCount + " overridden" : "") +
           (status.offlineCount ? " · " + status.offlineCount + " offline" : "") +
-          (warned.has(COLOUR_AND_TEMPERATURE) ? " · colour and temperature refused" : "")
+          (warned.has(COLOUR_AND_TEMPERATURE) ? " · colour and temperature refused" : "") +
+          (warned.has(UNKNOWN_LIGHT_FIELDS) ? " · unnamed light fields left out" : "")
       });
     }
 
@@ -179,8 +180,9 @@ const registerRoomController: NodeInitializer = (RED) => {
         "colour {hue 0-360, saturation 0-100} and transitionSeconds 0 or more"],
       [COLOUR_AND_TEMPERATURE, "lighting values with both colour and colorTempKelvin are left out: a light can't show both. " +
         "Send one or the other"],
-      [UNKNOWN_LIGHT_FIELDS, "lighting values the light contract doesn't name were passed to the light as they are: deprecated, " +
-        "and refused from 7.0. Use brightnessPct, colorTempKelvin, colour {hue, saturation} and transitionSeconds"],
+      [UNKNOWN_LIGHT_FIELDS, "lighting values the light contract doesn't name (such as effect, a color {x, y} or Zigbee2MQTT's " +
+        "transition) were removed in 7.0 and are left out: use brightnessPct, colorTempKelvin, colour {hue, saturation} and " +
+        "transitionSeconds. An effect has no named field yet"],
       [ON_OFF_ONLY, "lighting values sent to a light marked onOffOnly are left out: it only switches on and off"],
       [MOVED_TO_CIRCADIAN, "circadian, sleep and schedule messages go to the circadian lighting policy since 6.0: this room ignores them"]
     ];

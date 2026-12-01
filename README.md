@@ -100,7 +100,7 @@ restyle the light already shows.
 | `home-z2m-sensor` | Connects one Zigbee2MQTT motion, presence or light sensor: its occupancy and presence to occupancy fusion, its light level to the motion policy. |
 | `home-device-z2m-button` | Connects one button of a Zigbee2MQTT button or remote to the switch policy: its presses, from a fixed list per supported model (SONOFF SNZB-01 and SNZB-01P, IKEA RODRET and BILRESA, Philips Hue tap dial switch), as single, double and long gestures. |
 | `home-everything-presence-one`, `home-apollo-r-pro-1` | Connect those ESPHome presence sensors the same way, one node per device, finding their entities from the device's own MQTT discovery (or the node's preset without it); while the device is online, its retained state at a restart is the room's starting point. |
-| `home-motion-lighting-policy` | Converts occupancy and illuminance into lighting intent. A `delay` message (in seconds) or `illuminance-cut-off` message overrides its settings until they are changed and redeployed. The house-wide `global-enabled` is deprecated and removed in 7.0: send `area-enabled` to each policy instead. |
+| `home-motion-lighting-policy` | Converts occupancy and illuminance into lighting intent. A `delay` message (in seconds) or `illuminance-cut-off` message overrides its settings until they are changed and redeployed. The house-wide `global-enabled` was removed in 7.0 and isn't acted on: send `area-enabled` to each policy instead. |
 | `home-switch-lighting-policy` | Converts raw edges or pre-classified button actions into lighting intent while exposing input freshness and availability. |
 | `home-circadian-lighting-policy` | Styles rooms over the day: brightness and colour temperature from wake and bed times, sleep mode, and circadian and sleep switches for Home Assistant. |
 | `home-room-lighting-controller` | Owns the room's light commands, manual and held lights, and lighting state, and applies the style it is sent. |
@@ -1275,9 +1275,9 @@ An intent's `values` use the package's own units: `brightnessPct` (0-100),
 `colorTempKelvin`, `colour` (`{hue: 0-360, saturation: 0-100}`) and
 `transitionSeconds`. Each light's adapter converts them for the light (a
 zigbee2mqtt light, to its 1-254 brightness, mireds and `color`). Any other
-field, such as Zigbee2MQTT's `effect`, is still passed on as it is, but the
-room warns once per deploy: a device's own vocabulary on the neutral contract
-is deprecated, and refused from 7.0. `colour` together with `colorTempKelvin` is
+field, such as an `effect` or Zigbee2MQTT's `transition`, was removed in 7.0:
+it is left out and never reaches the light, the rest of the intent is acted
+on, and the room warns once per deploy. An effect has no named field yet. `colour` together with `colorTempKelvin` is
 refused, both left out, with a warning: a light can't show both. A colour on a
 light the room runs is replaced by the next circadian style; to keep it, send
 it from a scene, which holds its lights, or as a person's change
@@ -1403,7 +1403,7 @@ msg.light = {
   colorTempKelvin?: number,    // above 0
   transitionSeconds?: number,  // the fade
   colour?: {hue: 210, saturation: 80},  // hue 0-360, saturation 0-100
-  extra?: {effect: "blink"},   // fields the contract doesn't name: deprecated, refused from 7.0
+  extra?: {effect: "blink"},   // fields the contract doesn't name: the room never sends them since 7.0
   restyle?: true,              // a restyle of a light already on (see "skipped")
   source: "motion",            // who asked
   id: "42"                     // the room's id for this command

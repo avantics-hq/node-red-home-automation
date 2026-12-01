@@ -325,20 +325,20 @@ test("motion adapter emits intents and persists standard traces", async (t) => {
   assert.equal(node.errors.length, 0);
 });
 
-test("the switch policy still takes a device's own report as an action, deprecated: a warning once and a status note (L6)", async (t) => {
+test("7.0: the switch policy refuses a device's own report as an action visibly: not acted on, a warning once and a status note (D9)", async (t) => {
   const node = new (runtime(registerSwitch).Constructor)({id: "switch-device-report", area: "room", targets: "[\"main\"]", switchWindowMs: 500});
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
   // {action} alone, as the zigbee2mqtt button sends it: no warning.
   assert.equal((await receive<WireMessage>(node, {source: "switch-action", payload: {action: "single"}})).length, 1);
   assert.deepEqual(node.warnings, []);
-  // A Zigbee2MQTT state wired in: still acted on, twice, and said once.
+  // A Zigbee2MQTT state wired in: not acted on, twice, and said once.
   for (let i = 0; i < 2; i += 1) {
     const sent = await receive<WireMessage>(node, {source: "switch-action", payload: {action: "single", battery: 90, linkquality: 120}});
-    assert.equal(sent.length, 1);
+    assert.deepEqual(sent, []);
   }
-  assert.equal(node.warnings.filter((warning) => /device's own report as a switch-action payload .* is deprecated/.test(String(warning))).length, 1);
-  assert.match((node.statuses.at(-1) as {text: string}).text, / · device report is deprecated$/);
+  assert.equal(node.warnings.filter((warning) => /^a device's own report as a switch-action payload .* was removed in 7\.0 and isn't acted on: wire a zigbee2mqtt button node/.test(String(warning))).length, 1);
+  assert.match((node.statuses.at(-1) as {text: string}).text, / · device report not used: send \{action\}$/);
 });
 
 test("the switch policy says once that it doesn't use a long press, rather than ignoring it in silence (L6 B1)", async (t) => {
@@ -390,11 +390,11 @@ test("occupancy adapter emits normalised occupancy and standard traces", async (
   });
 
   assert.deepEqual(
-    await receive<WireMessage>(node, {source: "presence", payload: {presence: true}}),
+    await receive<WireMessage>(node, {source: "presence", payload: true}),
     []
   );
   // Occupancy events on its one output (its publication output was removed in 7.0).
-  const sent = await receive<[WireMessage]>(node, {source: "motion", payload: {motion: true}});
+  const sent = await receive<[WireMessage]>(node, {source: "motion", payload: true});
   assert.equal(sent.length, 1);
   assert.equal(sent[0]?.length, 1);
   assert.equal(sent[0]?.[0]?.source, "occupancy");
@@ -2151,13 +2151,16 @@ test("the motion policy reads a light's msg.light reading; a device's own report
   await receive(motion, {light: {kind: "observed", target: "main", on: false, fields: [], showsLast: true, observedAt: new Date().toISOString()}});
   assert.equal((motion.context().get("state") as {offTimerDueAt: number | null}).offTimerDueAt, null);
   assert.deepEqual(motion.warnings, [], "the neutral reading: no warning");
-  await receive(motion, {source: "light", payload: {state: "OFF"}});
-  await receive(motion, {source: "light", payload: {state: "OFF"}});
-  assert.equal(motion.warnings.filter((warning) => /source "light" with a device's own state report is deprecated/.test(String(warning))).length, 1);
-  assert.match((motion.statuses.at(-1) as {text: string}).text, / · light payload is deprecated$/);
+  // 7.0 (D7): a device's own report on source "light" is refused visibly, and changes nothing.
+  await receive(motion, {source: "occupancy", payload: {occupied: true}});
+  await receive(motion, {source: "occupancy", payload: {occupied: false}});
+  for (let i = 0; i < 2; i += 1) await receive(motion, {source: "light", payload: {state: "OFF"}});
+  assert.ok((motion.context().get("state") as {offTimerDueAt: number | null}).offTimerDueAt !== null, "the timer stands");
+  assert.equal(motion.warnings.filter((warning) => /^source "light" with a device's own state report was removed in 7\.0 and isn't acted on: wire the light's msg\.light/.test(String(warning))).length, 1);
+  assert.match((motion.statuses.at(-1) as {text: string}).text, / · light payload not used: wire msg\.light$/);
 });
 
-test("global-enabled still works but is deprecated: one warning per deploy, and a note on the status", async (t) => {
+test("7.0: global-enabled is refused visibly, and a false it left in global context is ignored and said (D6)", async (t) => {
   const motionRuntime = runtime(registerMotion);
   const motion = new motionRuntime.Constructor({id: "motion-global", area: "", onTargets: "[\"main\"]", offTargets: "[\"main\"]"});
   t.after(() => close(motion));
@@ -2166,27 +2169,33 @@ test("global-enabled still works but is deprecated: one warning per deploy, and 
   await receive(motion, {source: "global-enabled", payload: false});
   await receive(motion, {source: "global-enabled", payload: true});
   assert.equal(motion.warnings.length, 1, "once per deploy");
-  assert.match(String(motion.warnings[0]), /global-enabled is deprecated and will be removed in 7\.0: send area-enabled/);
-  assert.match((motion.statuses.at(-1) as {text: string}).text, /global-enabled is deprecated$/);
-  // Unchanged: it still sets the shared enable every policy reads.
-  assert.equal(motion.context().global.get("MOTION_ENABLED_STATE"), true);
-  // A new deploy (a new node) warns again.
-  const redeployed = new motionRuntime.Constructor({id: "motion-global", area: "", onTargets: "[\"main\"]", offTargets: "[\"main\"]"});
-  t.after(() => close(redeployed));
-  await receive(redeployed, {source: "global-enabled", payload: true});
-  assert.equal(redeployed.warnings.length, 1);
+  assert.match(String(motion.warnings[0]), /^global-enabled was removed in 7\.0 and isn't acted on: send area-enabled/);
+  assert.match((motion.statuses.at(-1) as {text: string}).text, / · global-enabled not used: send area-enabled$/);
+  assert.equal((motion.context().get("state") as {areaEnabled: boolean}).areaEnabled, true, "nothing changed");
+  assert.equal(motion.context().global.get("MOTION_ENABLED_STATE"), true, "and nothing written");
+  // A false left by 6.x: ignored, and said as the node starts.
+  motion.context().global.set("MOTION_ENABLED_STATE", false);
+  const leftover = new motionRuntime.Constructor({id: "motion-leftover", area: "", onTargets: "[\"main\"]", offTargets: "[\"main\"]"});
+  t.after(() => close(leftover));
+  assert.equal(leftover.warnings.filter((warning) => /^A false left in global context by global-enabled \(MOTION_ENABLED_STATE\) is ignored since 7\.0/.test(String(warning))).length, 1);
+  await receive(leftover, {source: "illuminance", payload: 10});
+  const sent = await receive<SendEnvelope>(leftover, {source: "occupancy", payload: {occupied: true}});
+  assert.ok(sent.some((envelope) => envelope[0]), "motion still lights the room");
+  assert.match((leftover.statuses.at(-1) as {text: string}).text, / · global-enabled false ignored: send area-enabled$/);
+  motion.context().global.set("MOTION_ENABLED_STATE", true);
 });
 
-test("occupancy fusion warns once, and notes on its status, when a payload is a device's own report (L5)", async (t) => {
+test("7.0: occupancy fusion refuses a device's own report as the payload visibly: not acted on, a warning once, a note (D8)", async (t) => {
   const fusion = new (runtime(registerOccupancy).Constructor)({id: "fusion-device", area: "", presenceMode: "none"});
   t.after(() => close(fusion));
   assert.deepEqual(fusion.errors, []);
   await receive(fusion, {source: "motion", payload: true});
   assert.deepEqual(fusion.warnings, [], "true or false: no warning");
-  await receive(fusion, {source: "motion", payload: {occupancy: false}});
-  await receive(fusion, {source: "motion", payload: {occupancy: true}});
-  assert.equal(fusion.warnings.filter((warning) => /device's own report as msg\.payload .* is deprecated/.test(String(warning))).length, 1);
-  assert.match((fusion.statuses.at(-1) as {text: string}).text, / · device payload is deprecated$/);
+  await receive(fusion, {source: "motion", payload: false});
+  for (let i = 0; i < 2; i += 1) assert.deepEqual(await receive(fusion, {source: "motion", payload: {occupancy: true}}), [], "not acted on");
+  assert.equal((fusion.context().get("state") as {occupied: boolean}).occupied, false);
+  assert.equal(fusion.warnings.filter((warning) => /^a device's own report as msg\.payload .* was removed in 7\.0 and isn't acted on: send true or false/.test(String(warning))).length, 1);
+  assert.match((fusion.statuses.at(-1) as {text: string}).text, / · device payload not used: send true or false$/);
 });
 
 test("7.0: a device node with no Broker is an invalid configuration; a logic node set to publish without one keeps running, publishing nothing, and says so (E1)", async (t) => {
@@ -2249,16 +2258,19 @@ test("a room passes an activity's observe to its named lights, and says once whe
   assert.match((node.statuses.at(-1) as {text: string}).text, / · unknown light observed$/);
 });
 
-test("a room warns once per deploy when an intent carries a light field the contract doesn't name (L3)", async (t) => {
+test("7.0: a room leaves out a light field the contract doesn't name, effects included, visibly: a warning once and a note (L3, D10)", async (t) => {
   const node = new (runtime(registerRoom).Constructor)({id: "room-extras", area: "test", targets: "[{\"id\":\"main\"}]", homeAssistant: "off"});
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
   for (const effect of ["blink", "okay"]) {
-    await receive(node, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "scene", values: {effect}}});
+    const sent = await receive<SendEnvelope>(node, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "scene", values: {effect, brightnessPct: 30}}});
+    const light = (sent.flatMap((envelope) => (envelope as unknown as Array<Array<{light?: Record<string, unknown>}> | null>)[1] ?? []))[0]?.light;
+    assert.deepEqual([light?.state, light?.brightnessPct, light?.extra], ["ON", 30, undefined], "the intent acted on, without the effect");
   }
-  const warnings = node.warnings.filter((warning) => /doesn't name were passed to the light as they are: deprecated/.test(String(warning)));
+  const warnings = node.warnings.filter((warning) => /doesn't name \(such as effect, .*\) were removed in 7\.0 and are left out/.test(String(warning)));
   assert.equal(warnings.length, 1);
-  assert.match(String(warnings[0]), /colour \{hue, saturation\} and transitionSeconds/);
+  assert.match(String(warnings[0]), /colour \{hue, saturation\} and transitionSeconds\. An effect has no named field yet$/);
+  assert.match((node.statuses.at(-1) as {text: string}).text, / · unnamed light fields left out$/);
 });
 
 test("a room refuses an intent's colour with a colour temperature visibly: a warning once, and a note on its status (L3 C1)", async (t) => {
@@ -2813,7 +2825,7 @@ test("occupancy publishing: off unless switched on; then its state, availability
   const quiet = new occupancyRuntime.Constructor({id: "o1", area: "Den"});
   t.after(() => close(quiet));
   occupancyRuntime.events.emit("flows:started");
-  const quietMotion = await receive<SendEnvelope>(quiet, {source: "motion", payload: {motion: true}});
+  const quietMotion = await receive<SendEnvelope>(quiet, {source: "motion", payload: true});
   assert.equal(quietMotion.length, 1, "only the occupancy event");
   assert.deepEqual(quiet.sent, [], "nothing at start either");
 
@@ -2837,7 +2849,7 @@ test("occupancy publishing: off unless switched on; then its state, availability
   assert.deepEqual(started.slice(1).map(({payload}) => payload), ["online", "OFF"]);
 
   let from = broker.published.length;
-  const occupied = await receive<SendEnvelope>(node, {source: "motion", payload: {motion: true}});
+  const occupied = await receive<SendEnvelope>(node, {source: "motion", payload: true});
   assert.equal((occupied[0]?.[0] as WireMessage | undefined)?.source, "occupancy");
   assert.equal(occupied[1], undefined, "its publication output quiet");
   assert.deepEqual(mqttOut(broker, from), [{topic: "home/den/occupancy/state", payload: "ON", retain: true}]);

@@ -755,11 +755,11 @@ test("motion does not switch off a light a person set after the room went vacant
     result.outputs.some((entry) => entry.lighting_command && (entry.payload as {state?: string}).state === "OFF");
 
   let roomResult = room(undefined, {kind: "intent", targets: ["cooking"], state: "ON", source: "motion"}, 0);
-  let motion = transitionMotion(undefined, {source: "occupancy", payload: {occupied: false}}, motionConfig, true, motionAt(10));
+  let motion = transitionMotion(undefined, {source: "occupancy", payload: {occupied: false}}, motionConfig, motionAt(10));
   const edge = transitionSwitchPolicy(undefined, {source: "switch", payload: {state: true}}, switchConfig, motionAt(20));
   const double = transitionSwitchPolicy(edge.state, {source: "switch", payload: {state: false}}, switchConfig, motionAt(20.2));
   for (const lighting of intents(double.effects as never)) roomResult = room(roomResult.state as RoomState, lighting, 20.2);
-  motion = transitionMotion(motion.state, {source: "off-timer", generation: motion.state.offTimerGeneration}, motionConfig, true, motionAt(40));
+  motion = transitionMotion(motion.state, {source: "off-timer", generation: motion.state.offTimerGeneration}, motionConfig, motionAt(40));
   const off = intents(motion.effects as never)[0]!;
   assert.equal(off.vacantSince, at(10).toISOString());
   const afterVacancy = room(roomResult.state as RoomState, off, 40);
@@ -1104,7 +1104,7 @@ test("after a restart, a light's reading it didn't ask for counts as the answer 
   assert.equal(unasked.state.desired.main, false);
 });
 
-test("an intent's colour and transitionSeconds are named light fields; any other is passed on, and traced as unknown (L3)", () => {
+test("an intent's colour and transitionSeconds are named light fields; since 7.0 any other is left out, and traced (L3, D10)", () => {
   const intent = (values: Record<string, unknown>) =>
     transitionRoom(undefined, {lighting: {kind: "intent", targets: ["cooking"], state: "ON", source: "scene", values}} as RoomMessage, config, now);
   const commandOf = (result: ReturnType<typeof intent>) => {
@@ -1120,22 +1120,23 @@ test("an intent's colour and transitionSeconds are named light fields; any other
   assert.deepEqual([commandOf(result).colour, commandOf(result).transitionSeconds], [undefined, config.initialTransitionSeconds]);
   assert.deepEqual(result.traces.find(({reason}) => reason === "invalid-light-values")?.details, {target: "cooking", dropped: ["colour", "transitionSeconds"],
     values: {colour: {hue: 400, saturation: 50}, transitionSeconds: -1}});
-  // A field the contract doesn't name still reaches the light in 6.x, traced so the node warns.
-  result = intent({effect: "blink"});
-  assert.deepEqual(commandOf(result).extra, {effect: "blink"});
-  assert.deepEqual(result.traces.find(({reason}) => reason === "unknown-light-fields")?.details, {target: "cooking", passed: ["effect"]});
+  // A field the contract doesn't name never reaches the light, traced so the node says so.
+  result = intent({effect: "blink", brightnessPct: 40});
+  assert.deepEqual([commandOf(result).extra, commandOf(result).brightnessPct], [undefined, 40]);
+  assert.deepEqual(result.traces.find(({reason}) => reason === "unknown-light-fields")?.details, {target: "cooking", dropped: ["effect"]});
 });
 
-test("the contract's colour with a colour temperature is refused, both left out; a device's own color extra with one still passes in 6.x (L3 C1)", () => {
+test("the contract's colour with a colour temperature is refused, both left out; a device's own color is left out since 7.0 (L3 C1, D10)", () => {
   const intent = (values: Record<string, unknown>) =>
     transitionRoom(undefined, {lighting: {kind: "intent", targets: ["cooking"], state: "ON", source: "scene", values}} as RoomMessage, config, now);
   let result = intent({colour: {hue: 120, saturation: 80}, colorTempKelvin: 3000, brightnessPct: 50});
   const command = result.commands[0] as LightCommandMessage;
   assert.deepEqual([command.colour, command.colorTempKelvin, command.brightnessPct], [undefined, undefined, 50]);
   assert.deepEqual(result.traces.find(({reason}) => reason === "colour-and-temperature")?.details, {target: "cooking", dropped: ["colour", "colorTempKelvin"]});
-  // Legacy: Zigbee2MQTT's own color beside a temperature, as before (warned as an unknown field; for 7.0).
+  // Zigbee2MQTT's own color beside a temperature: the color is left out, as a field the contract doesn't name.
   result = intent({color: {hue: 120, saturation: 80}, colorTempKelvin: 3000});
   const legacy = result.commands[0] as LightCommandMessage;
-  assert.deepEqual([legacy.extra, legacy.colorTempKelvin], [{color: {hue: 120, saturation: 80}}, 3000]);
+  assert.deepEqual([legacy.extra, legacy.colorTempKelvin], [undefined, 3000]);
   assert.equal(result.traces.some(({reason}) => reason === "colour-and-temperature"), false);
+  assert.deepEqual(result.traces.find(({reason}) => reason === "unknown-light-fields")?.details, {target: "cooking", dropped: ["color"]});
 });

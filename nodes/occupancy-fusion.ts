@@ -19,6 +19,7 @@ import {ID_SCHEMES, discoveryPrefixSetting} from "../lib/ha-discovery";
 import {optionalBooleanSetting, optionalChoiceSetting, textSetting} from "../lib/settings";
 import {publishingArea} from "../lib/topic-names";
 import {invalidConfig, onInput, optionalArea, runReducer, type InputMessage, type Send} from "./adapter";
+import {inputNotice} from "./input-notice";
 import {publishesState} from "../lib/publishing-node";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
@@ -75,9 +76,9 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
       return;
     }
 
-    // A device's own report as the payload is deprecated (refused from
-    // 7.0): told once per deploy, and on the status.
-    let usedDevicePayload = false;
+    // A device's own report as the payload was removed in 7.0: refused,
+    // told once per deploy, and on the status.
+    const tell = inputNotice(node, {area: fusionConfig.area, component: "occupancy-fusion"});
 
     function updateStatus(status: OccupancyStatus) {
       const details = [status.occupied ? "occupied" : "vacant"];
@@ -86,7 +87,7 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
       node.status({
         fill: status.occupied ? "green" : "grey",
         shape: "dot",
-        text: details.join(" · ") + (usedDevicePayload ? " · device payload is deprecated" : "")
+        text: details.join(" · ")
       });
     }
 
@@ -130,13 +131,12 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
         send([{...output, payload: output.payload}]);
         lifecycle.publish(send, occupancyStateOutputs(publishing, output.payload.occupied));
       }
-      if (!usedDevicePayload && result.traces.some(({reason}) => reason === DEVICE_OCCUPANCY_PAYLOAD)) {
-        usedDevicePayload = true;
-        node.warn("a device's own report as msg.payload (an object, such as {occupancy: true}) is deprecated and will be " +
-          "refused from 7.0: send true or false, as the sensor nodes do (zigbee2mqtt sensor, Everything Presence One, " +
-          "Apollo R PRO-1)");
-      }
       updateStatus(result.status);
+      if (result.traces.some(({reason}) => reason === DEVICE_OCCUPANCY_PAYLOAD)) {
+        tell(DEVICE_OCCUPANCY_PAYLOAD, "a device's own report as msg.payload (an object, such as {occupancy: true}) was " +
+          "removed in 7.0 and isn't acted on: send true or false, as the sensor nodes do (zigbee2mqtt sensor, Everything " +
+          "Presence One, Apollo R PRO-1), or a change node to a boolean", "device payload not used: send true or false", {}, false);
+      }
     }
     onInput(node, (msg, send) => {
       // With a broker, a Status node still wired in changes nothing.

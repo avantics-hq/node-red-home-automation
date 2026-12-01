@@ -16,8 +16,8 @@ export function run() {
     {source: "illuminance", payload: 35},
     {source: "occupancy", payload: {occupied: true, trigger: "motion"}}
   ];
-  let result = transitionMotion(undefined, inputs[0], configuration, true, 1000);
-  result = transitionMotion(result.state, inputs[1], configuration, result.globalEnabled, 2000);
+  let result = transitionMotion(undefined, inputs[0], configuration, 1000);
+  result = transitionMotion(result.state, inputs[1], configuration, 2000);
   const outputs = result.effects
     .filter(({kind}) => kind === "send")
     .map(({message}) => message);
