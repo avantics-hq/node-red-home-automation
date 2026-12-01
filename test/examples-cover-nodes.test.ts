@@ -28,27 +28,31 @@ test("every node type the package registers, config nodes aside, is in an exampl
   assert.deepEqual(types.filter((type) => !used.has(type)).sort(), [], "node types with no example");
 });
 
+// The node types 7.0 renamed, by their names before it.
+const RENAMED_BEFORE_7 = ["home-activity-lighting-controller", "home-apollo-r-pro-1", "home-avr-controller", "home-backlighting-controller", "home-circadian-lighting-policy", "home-display-mode-controller", "home-everything-presence-one", "home-motion-lighting-policy", "home-occupancy-fusion", "home-room-lighting-controller", "home-scene", "home-shelly-cover", "home-shelly-power", "home-shelly-switch", "home-sony-bravia", "home-source-capability-controller", "home-switch-lighting-policy", "home-wled", "home-z2m-cover", "home-z2m-light", "home-z2m-power", "home-z2m-sensor"];
+
 // 7.0's shapes, so an example can't ship a path 7.0 removed.
 test("every example is on 7.0's shapes: a Broker on every node that talks MQTT, no MQTT in, out or Status nodes, no removed settings", () => {
   // Node types that always talk MQTT, and publishing nodes, which do when set to publish.
-  const devices = ["home-z2m-light", "home-z2m-cover", "home-shelly-cover", "home-shelly-switch", "home-wled", "home-z2m-button",
-    "home-z2m-sensor", "home-z2m-power", "home-shelly-power", "home-everything-presence-one", "home-apollo-r-pro-1",
+  const devices = ["home-device-z2m-light", "home-device-z2m-cover", "home-device-shelly-cover", "home-device-shelly-switch", "home-device-wled", "home-device-z2m-button",
+    "home-device-z2m-sensor", "home-device-z2m-power", "home-device-shelly-power", "home-device-everything-presence-one", "home-device-apollo-r-pro-1",
     "home-house-schedule-mqtt", "home-theatre-state-contract"];
   const problems: string[] = [];
   for (const file of readdirSync(resolve(root, "examples")).filter((name) => name.endsWith(".json"))) {
     for (const node of JSON.parse(readFileSync(resolve(root, "examples", file), "utf8")) as Array<Record<string, unknown> & {type: string; id: string}>) {
       const say = (what: string) => problems.push(`${file}: ${node.type} ${node.id}: ${what}`);
+      // 7.0's names: a type renamed in 7.0 appears under its new name.
+      if (RENAMED_BEFORE_7.includes(node.type)) say("its name before 7.0");
       if (["mqtt in", "mqtt out", "status"].includes(node.type)) say("MQTT in, out or Status node");
       const publishes = node.homeAssistant === "state" || node.homeAssistant === "discovery";
       if ((devices.includes(node.type) || (node.type.startsWith("home-") && publishes)) && !node.broker) say("no Broker");
-      if (node.type === "home-avr-controller" && node.receiverCommands !== "neutral") say("Receiver commands not neutral");
-      if (node.type === "home-display-mode-controller") {
+      if (node.type === "home-theatre-avr-controller" && node.receiverCommands !== "neutral") say("Receiver commands not neutral");
+      if (node.type === "home-theatre-display-controller") {
         if (node.projectorPower !== "set-power") say("Projector power not set power");
         for (const host of ["tvHost", "screenHost", "projectorPowerMeterHost", "projectorMeterHost"]) if (node[host]) say(`${host} set`);
-        if (((node.wires as string[][] | undefined)?.[0] ?? []).length) say("output 1 wired (unused since 7.0)");
       }
-      if (node.type === "home-backlighting-controller" && node.drives !== "light") say("Drives not a light");
-      if (node.type === "home-wled" && !node.target) say("no Target");
+      if (node.type === "home-theatre-backlighting-controller" && node.drives !== "light") say("Drives not a light");
+      if (node.type === "home-device-wled" && !node.target) say("no Target");
     }
   }
   assert.deepEqual(problems, []);

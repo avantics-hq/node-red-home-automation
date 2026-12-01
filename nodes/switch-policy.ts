@@ -11,6 +11,7 @@ import {
 } from "../lib/switch-policy";
 import {guarded, invalidConfig, onInput, optionalArea, runReducer, type Send} from "./adapter";
 import {inputNotice} from "./input-notice";
+import {registerRenamed} from "./renamed";
 import {jsonSetting, numberSetting} from "../lib/settings";
 
 interface SwitchLightingPolicyConfig extends NodeDef {
@@ -148,7 +149,9 @@ const registerSwitchPolicy: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-switch-lighting-policy", HomeSwitchLightingPolicy);
+  RED.nodes.registerType("home-lighting-switch-policy", HomeSwitchLightingPolicy);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-switch-lighting-policy", newType: "home-lighting-switch-policy"}, HomeSwitchLightingPolicy as never);
 };
 
 export = registerSwitchPolicy;

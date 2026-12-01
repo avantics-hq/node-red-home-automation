@@ -10,7 +10,7 @@
   },
   {
     "id": "example-presence-motion-z2m-sensor",
-    "type": "home-z2m-sensor",
+    "type": "home-device-z2m-sensor",
     "name": "",
     "broker": "example-mqtt-broker",
     "baseTopic": "zigbee2mqtt",
@@ -29,7 +29,7 @@
   },
   {
     "id": "example-presence-motion-ep1",
-    "type": "home-everything-presence-one",
+    "type": "home-device-everything-presence-one",
     "name": "",
     "broker": "example-mqtt-broker",
     "device": "your-everything-presence-one",
@@ -47,7 +47,7 @@
   },
   {
     "id": "example-presence-motion-apollo",
-    "type": "home-apollo-r-pro-1",
+    "type": "home-device-apollo-r-pro-1",
     "name": "",
     "broker": "example-mqtt-broker",
     "device": "your-apollo-r-pro-1",
@@ -65,7 +65,7 @@
   },
   {
     "id": "example-presence-motion-fusion",
-    "type": "home-occupancy-fusion",
+    "type": "home-lighting-occupancy",
     "name": "",
     "area": "",
     "presenceMode": "hold",
@@ -83,7 +83,7 @@
   },
   {
     "id": "example-presence-motion-motion",
-    "type": "home-motion-lighting-policy",
+    "type": "home-lighting-motion-policy",
     "name": "",
     "area": "",
     "onTargets": "[\"main\"]",

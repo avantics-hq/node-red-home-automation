@@ -4,6 +4,7 @@ import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {normaliseZ2mSensorConfig, transitionZ2mSensor, z2mSensorTopics, type Z2mSensorConfig, type Z2mSensorState} from "../lib/z2m-sensor";
 import {invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
+import {registerRenamed} from "./renamed";
 import type {BrokerNode} from "./mqtt-broker-link";
 
 interface Z2mSensorNodeConfig extends NodeDef {
@@ -65,7 +66,9 @@ const registerZ2mSensor: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-z2m-sensor", HomeZ2mSensor);
+  RED.nodes.registerType("home-device-z2m-sensor", HomeZ2mSensor);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-z2m-sensor", newType: "home-device-z2m-sensor"}, HomeZ2mSensor as never);
 };
 
 export = registerZ2mSensor;

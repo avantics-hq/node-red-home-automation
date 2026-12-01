@@ -1,5 +1,5 @@
 <script type="text/javascript">
-  RED.nodes.registerType("home-sony-bravia", {
+  RED.nodes.registerType("home-device-sony-bravia", {
     category: "home devices",
     paletteLabel: "sony bravia",
     color: "#c7d9f1",
@@ -22,7 +22,7 @@
   });
 </script>
 
-<script type="text/html" data-template-name="home-sony-bravia">
+<script type="text/html" data-template-name="home-device-sony-bravia">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-host">Host</label><input type="text" id="node-input-host" placeholder="the TV's address, or host:port"></div>
   <div class="form-row"><label for="node-input-psk">Pre-shared key</label><input type="password" id="node-input-psk"></div>
@@ -30,7 +30,7 @@
   <div class="form-tips">On the TV: turn on IP control, with pre-shared key authentication, and set the key.</div>
 </script>
 
-<script type="text/html" data-help-name="home-sony-bravia">
+<script type="text/html" data-help-name="home-device-sony-bravia">
   <p>A Sony Bravia TV's power, for a <b>home display mode controller</b>, over the TV's own local REST API (it has no
     MQTT).</p>
   <h3>Wiring</h3>
@@ -56,4 +56,9 @@
   <p>The TV pushes nothing, so it is read only when the controller asks. The pre-shared key stays in Node-RED's
     encrypted credential store and is never sent in a message or shown on the status. Its <b>Timeout</b> bounds each
     request; keep it below the controller's <b>Query timeout milliseconds</b>.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-sony-bravia", "home-device-sony-bravia");
 </script>

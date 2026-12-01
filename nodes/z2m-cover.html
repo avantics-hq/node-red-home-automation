@@ -1,5 +1,5 @@
 <script type="text/javascript">
-  RED.nodes.registerType("home-z2m-cover", {
+  RED.nodes.registerType("home-device-z2m-cover", {
     category: "home devices",
     color: "#e2d96e",
     defaults: {
@@ -51,15 +51,15 @@
       else if (this.publishesThroughOutput !== false) this.publishesThroughOutput = true;
     },
     inputs: 1,
-    outputs: 2,
-    outputLabels: ["unused since 7.0: MQTT goes through the Broker", "to the cover controller"],
+    outputs: 1,
+    outputLabels: ["to the cover controller"],
     icon: "font-awesome/fa-exchange",
     label: function () { return this.name || this.friendlyName || "zigbee2mqtt cover"; },
     paletteLabel: "zigbee2mqtt cover"
   });
 </script>
 
-<script type="text/html" data-template-name="home-z2m-cover">
+<script type="text/html" data-template-name="home-device-z2m-cover">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
   <div class="form-tips">It subscribes to its device's topics and publishes on them only through its broker (7.0).</div>
@@ -68,7 +68,7 @@
   <div class="form-row"><label for="node-input-friendlyName">Friendly name</label><input type="text" id="node-input-friendlyName" placeholder="the device's name in Zigbee2MQTT"></div>
 </script>
 
-<script type="text/html" data-help-name="home-z2m-cover">
+<script type="text/html" data-help-name="home-device-z2m-cover">
   <p>Connects a Zigbee2MQTT cover (a blind, shutter or curtain motor) to a <b>home cover controller</b>, over
     Zigbee2MQTT's MQTT messages: no function nodes, and never Home Assistant.</p>
   <p>The devices: <a href="https://www.zigbee2mqtt.io/supported-devices/" target="_blank">Zigbee2MQTT's supported devices</a>.</p>
@@ -110,4 +110,9 @@
   </ul>
   <h3>By wire</h3>
   <p>A flow sends it this package's own messages (above). It reads its device's topics itself, through its Broker: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node's message is refused the same way, with <code>Status node not used</code> on its status: since 7.0 the node runs its startup as its Broker connects. Remove the Status node.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-z2m-cover", "home-device-z2m-cover", {dropped: {outputs: 2, outputLabels: ["unused since 7.0: MQTT goes through the Broker", "to the cover controller"]}});
 </script>

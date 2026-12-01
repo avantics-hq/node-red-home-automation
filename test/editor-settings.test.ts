@@ -157,8 +157,8 @@ test("JSON fields with no sensible default are flagged until filled in, matching
     (JSON.parse(readFileSync(resolve(__dirname, "../../examples", file), "utf8")) as Array<Record<string, unknown>>)
       .map((node) => [String(node.type), node])));
   const fields = [
-    ["activity-lighting-controller.html", "profiles", "home-activity-lighting-controller"],
-    ["source-capability-controller.html", "sources", "home-source-capability-controller"],
+    ["activity-lighting-controller.html", "profiles", "home-theatre-lighting-controller"],
+    ["source-capability-controller.html", "sources", "home-theatre-source-controller"],
     ["theatre-activity-controller.html", "activityProfiles", "home-theatre-activity-controller"],
     ["theatre-state-contract.html", "activities", "home-theatre-state-contract"]
   ] as const;
@@ -289,23 +289,23 @@ test("a cover starts with publishing off, named after the node, and has three ou
   assert.deepEqual([cover.outputs, cover.outputLabels], [3, ["device commands", "state and results", "moving"]]);
 });
 
-test("the shelly cover adapter has no default device and two labelled outputs", () => {
+test("the shelly cover adapter has no default device and one labelled output", () => {
   const definition = editorDefinition("shelly-cover.html");
   assert.deepEqual([definition.defaults.topicPrefix!.value, definition.defaults.channel!.value], ["", 0]);
   const valid = (key: string, value: unknown) => definition.defaults[key]!.validate!.call({}, value);
   assert.deepEqual([valid("topicPrefix", ""), valid("topicPrefix", "shellyplus2pm-a8032ab12345"), valid("topicPrefix", "a/#")], [false, true, false]);
   assert.deepEqual([valid("channel", 1), valid("channel", "-1"), valid("channel", "1.5")], [true, false, false]);
-  assert.deepEqual([definition.outputs, definition.outputLabels], [2, ["unused since 7.0: MQTT goes through the Broker", "to the cover controller"]]);
+  assert.deepEqual([definition.outputs, definition.outputLabels], [1, ["to the cover controller"]]);
 });
 
-test("the shelly switch adapter has no default device, a mode as the device is set up, no default Target, and three labelled outputs", () => {
+test("the shelly switch adapter has no default device, a mode as the device is set up, no default Target, and two labelled outputs", () => {
   const definition = editorDefinition("shelly-switch.html");
   assert.deepEqual([definition.defaults.topicPrefix!.value, definition.defaults.channel!.value, definition.defaults.mode!.value], ["", 0, "auto"]);
   const valid = (key: string, value: unknown) => definition.defaults[key]!.validate!.call({}, value);
   assert.deepEqual([valid("topicPrefix", ""), valid("topicPrefix", "shellyplus1-a8032ab12345"), valid("topicPrefix", "a/+")], [false, true, false]);
   assert.deepEqual([valid("channel", 2), valid("channel", "-1")], [true, false]);
   assert.deepEqual([definition.outputs, definition.outputLabels],
-    [3, ["unused since 7.0: MQTT goes through the Broker", "to the switch policy (detached), or the relay's state", "to the room lighting controller (with a Target)"]]);
+    [2, ["to the switch policy (detached), or the relay's state", "to the room lighting controller (with a Target)"]]);
   assert.equal(definition.defaults.target!.value, "", "not a room light unless set");
 });
 
@@ -358,13 +358,13 @@ test("the WLED adapter needs a broker, its device topic and (since 7.0) its Targ
   assert.deepEqual([definition.outputs, definition.outputLabels], [1, ["light readings (msg.light), to the backlighting controller"]]);
 });
 
-test("the zigbee2mqtt cover adapter defaults the base topic, has no default device, and two labelled outputs", () => {
+test("the zigbee2mqtt cover adapter defaults the base topic, has no default device, and one labelled output", () => {
   const definition = editorDefinition("z2m-cover.html");
   assert.deepEqual([definition.defaults.baseTopic!.value, definition.defaults.friendlyName!.value], ["zigbee2mqtt", ""]);
   const valid = (key: string, value: unknown) => definition.defaults[key]!.validate!.call({}, value);
   assert.deepEqual([valid("friendlyName", ""), valid("friendlyName", "garden/blind"), valid("friendlyName", "a+b")], [false, true, false]);
   assert.deepEqual([valid("baseTopic", ""), valid("baseTopic", "z2m"), valid("baseTopic", "z2m/#")], [false, true, false]);
-  assert.deepEqual([definition.outputs, definition.outputLabels], [2, ["unused since 7.0: MQTT goes through the Broker", "to the cover controller"]]);
+  assert.deepEqual([definition.outputs, definition.outputLabels], [1, ["to the cover controller"]]);
 });
 
 test("7.0: a display node keeps its removed hosts' keys, so a saved one is carried and named, with no validator, no TV key, and output 1 unused (D2-D5)", () => {
@@ -374,8 +374,8 @@ test("7.0: a display node keeps its removed hosts' keys, so a saved one is carri
   }
   for (const key of ["tvHost", "screenHost", "projectorPowerMeterHost"]) assert.equal(definition.defaults[key]!.validate, undefined, key);
   assert.equal((definition as Definition & {credentials?: unknown}).credentials, undefined, "the TV's key is its sony bravia node's");
-  assert.equal(definition.outputs, 3);
-  assert.deepEqual(definition.outputLabels, ["unused since 7.0: projector power goes on output 3 as set_power", "state and results", "device commands: the TV's, the screen's, the projector's set_power, and its power queries"]);
+  assert.equal(definition.outputs, 2);
+  assert.deepEqual(definition.outputLabels, ["state and results", "device commands: the TV's, the screen's, the projector's set_power, and its power queries"]);
   // A new node sends set_power; a node saved before (undefined) still says toggles, which send nothing until switched.
   assert.equal(definition.defaults.projectorPower!.value, "set-power");
 });
@@ -531,28 +531,26 @@ test("saving a 5.x room's dialog keeps only its lights' ids in Targets JSON", ()
   assert.equal(unchanged.values["#node-input-targets"], "[{\"id\":\"ceiling\"}]");
 });
 
-test("\"Create Zigbee2MQTT light nodes\" adds a light per Zigbee2MQTT target, wired to the room and its MQTT out, in one undo step", () => {
-  const room = {id: "room1", type: "home-room-lighting-controller", z: "tab", x: 300, y: 100};
-  const out = {id: "out1", type: "mqtt out", broker: "broker1"};
-  const store = {nodes: [room, out] as Array<Record<string, unknown>>, links: [{source: room, sourcePort: 0, target: out}] as Array<{source: unknown; sourcePort: number; target: unknown}>};
-  const {definition, history} = roomEditorWith(store);
-  const plan = (definition.lightPlan as (targets: unknown[]) => unknown[])([
-    {id: "ceiling", stateTopic: "z2m/ceiling", commandTopic: "z2m/ceiling/set"},
-    {id: "lamp", stateTopic: "home/lamp/state", commandTopic: "home/lamp/command"}
-  ]);
-  assert.equal((definition.createLights as (id: string, plan: unknown[]) => number)("room1", plan), 1, "only the Zigbee2MQTT one");
-  const light = store.nodes.find((n) => n.type === "home-z2m-light")!;
-  assert.deepEqual([light.target, light.baseTopic, light.friendlyName, light.z], ["ceiling", "z2m", "ceiling", "tab"]);
-  const mqttIn = store.nodes.find((n) => n.type === "mqtt in")!;
-  assert.deepEqual([mqttIn.topic, mqttIn.broker, mqttIn.datatype], ["z2m/ceiling/#", "broker1", "auto-detect"]);
-  const linked = (source: unknown, port: number, target: unknown) => store.links.some((l) => l.source === source && l.sourcePort === port && l.target === target);
-  assert.ok(linked(room, 1, light), "room's light commands → the light");
-  assert.ok(linked(light, 1, room), "the light's readings → room");
-  assert.ok(linked(light, 0, out), "the light's publications → the room's MQTT out");
-  assert.ok(linked(mqttIn, 0, light), "its MQTT in → the light");
-  assert.equal(history.length, 1);
-  assert.deepEqual((history[0] as {nodes: string[]}).nodes.sort(), [light.id, mqttIn.id].sort());
-  assert.equal((history[0] as {links: unknown[]}).links.length, 4);
+test("\"Create Zigbee2MQTT light nodes\" adds a light per Zigbee2MQTT target on the room's broker, wired to the room, in one undo step", () => {
+  const plan = [{id: "ceiling", stateTopic: "z2m/ceiling", commandTopic: "z2m/ceiling/set"}, {id: "lamp", stateTopic: "home/lamp/state", commandTopic: "home/lamp/command"}];
+  // A room of its type before 7.0 that fed an MQTT out (whose broker the light takes), and one of its 7.0 type with a Broker.
+  for (const [room, commandsPort, broker] of [[{id: "room1", type: "home-room-lighting-controller", z: "tab", x: 300, y: 100}, 1, "broker1"],
+    [{id: "room2", type: "home-lighting-room-controller", z: "tab", x: 300, y: 100, broker: "broker2"}, 0, "broker2"]] as const) {
+    const out = {id: "out1", type: "mqtt out", broker: "broker1"};
+    const store = {nodes: [room, out] as Array<Record<string, unknown>>, links: [{source: room, sourcePort: 0, target: out}] as Array<{source: unknown; sourcePort: number; target: unknown}>};
+    const {definition, history} = roomEditorWith(store);
+    assert.equal((definition.createLights as (id: string, plan: unknown[]) => number)(room.id, (definition.lightPlan as (targets: unknown[]) => unknown[])(plan)), 1,
+      "only the Zigbee2MQTT one");
+    const light = store.nodes.find((n) => n.type === "home-device-z2m-light")!;
+    assert.deepEqual([light.target, light.baseTopic, light.friendlyName, light.z, light.broker], ["ceiling", "z2m", "ceiling", "tab", broker], room.type);
+    assert.equal(store.nodes.filter((n) => n.type === "mqtt in").length, 0, "no MQTT in: 7.0's lights read their device through their Broker");
+    const linked = (source: unknown, port: number, target: unknown) => store.links.some((l) => l.source === source && l.sourcePort === port && l.target === target);
+    assert.ok(linked(room, commandsPort, light), `${room.type}: the room's light commands → the light`);
+    assert.ok(linked(light, 0, room), "the light's readings → room");
+    assert.equal(history.length, 1);
+    assert.deepEqual((history[0] as {nodes: string[]}).nodes, [light.id]);
+    assert.equal((history[0] as {links: unknown[]}).links.length, 2);
+  }
 });
 
 test("a 5.x room's topic targets survive an editor deploy (Targets JSON is one setting), so the runtime still refuses it until migrated", () => {
@@ -592,9 +590,19 @@ test("7.0: a publishing node's MQTT output is removed where it was the last; the
     assert.equal(labels.length, outputs, file);
     assert.ok(!labels.some((label) => /MQTT|publication/i.test(label)), `${file}: ${labels.join(", ")}`);
   }
-  // Removing an earlier port would shift the later wires: kept, unused, until the renamed types.
-  for (const file of ["room-controller.html", "z2m-light.html", "z2m-cover.html", "shelly-cover.html", "shelly-switch.html"]) {
-    assert.equal((editorDefinition(file).outputLabels as string[])[0], unused, file);
+  // Where the port wasn't the last, the renamed type dropped it, and the name before 7.0 keeps it, unused, so a saved
+  // flow's wires stay where they are.
+  for (const [file, outputs, unusedLabel] of [["room-controller.html", 2, unused], ["z2m-light.html", 1, unused], ["z2m-cover.html", 1, unused],
+    ["shelly-cover.html", 1, unused], ["shelly-switch.html", 2, unused],
+    ["display-mode-controller.html", 2, "unused since 7.0: projector power goes on output 3 as set_power"]] as const) {
+    const definition = editorDefinition(file);
+    assert.equal(definition.outputs, outputs, file);
+    assert.ok(!(definition.outputLabels as string[]).some((label) => /unused/.test(label)), file);
+    const html = readFileSync(resolve(__dirname, "../../nodes", file), "utf8");
+    const old = /HomeRenamed\.register\("[^"]+", "[^"]+", \{dropped: \{outputs: (\d+), outputLabels: (\[[^\]]*\])\}\}\);/.exec(html);
+    assert.ok(old, `${file}: its name before 7.0 keeps its first output`);
+    const labels = JSON.parse(old[2]!) as string[];
+    assert.deepEqual([Number(old[1]), labels[0], labels.slice(1)], [outputs + 1, unusedLabel, definition.outputLabels], file);
   }
 });
 

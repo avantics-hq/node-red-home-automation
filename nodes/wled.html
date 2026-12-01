@@ -1,5 +1,5 @@
 <script type="text/javascript">
-  RED.nodes.registerType("home-wled", {
+  RED.nodes.registerType("home-device-wled", {
     category: "home devices",
     color: "#e2d96e",
     defaults: {
@@ -33,7 +33,7 @@
   });
 </script>
 
-<script type="text/html" data-template-name="home-wled">
+<script type="text/html" data-template-name="home-device-wled">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
   <div class="form-row"><label for="node-input-deviceTopic">Device topic</label><input type="text" id="node-input-deviceTopic" placeholder="WLED's Device Topic, as in its Sync settings"></div>
@@ -43,7 +43,7 @@
     <code>ON</code> and <code>OFF</code> itself: no MQTT in or out nodes.</div>
 </script>
 
-<script type="text/html" data-help-name="home-wled">
+<script type="text/html" data-help-name="home-device-wled">
   <p>A WLED light strip as a light on the light contract, on/off only, for a <b>home backlighting controller</b>, over
     WLED's own MQTT messages: no function nodes, and never Home Assistant.</p>
   <p>The device: <a href="https://kno.wled.ge/" target="_blank">WLED</a>.</p>
@@ -79,4 +79,9 @@
     Target.</p>
   <h3>By wire</h3>
   <p>A flow sends it this package's own messages (above). It reads its device's topics itself, through its Broker: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node's message is refused the same way, with <code>Status node not used</code> on its status: since 7.0 the node runs its startup as its Broker connects. Remove the Status node.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-wled", "home-device-wled");
 </script>

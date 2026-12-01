@@ -59,45 +59,37 @@
         return target && target.onOffOnly === true ? {id: target.id, onOffOnly: true} : {id: target && target.id};
       });
     }
-    // Adds a zigbee2mqtt light for each light the plan can, wired to the room
-    // (its light commands in, readings back) and to the MQTT out nodes the
-    // room publishes through, with an MQTT in node on each light's topics
-    // when their broker is known. One undo step.
+    // Adds a zigbee2mqtt light for each light the plan can, on the room's
+    // Broker (or the broker of an MQTT out the room fed before 7.0), wired to
+    // the room: its light commands in, readings back. One undo step.
     function createLights(roomId, plan) {
       var room = RED.nodes.node(roomId);
       if (!room) return 0;
-      var outs = [];
+      // The room's light commands: output 1 since 7.0, output 2 on its 6.x type.
+      var commandsPort = room.type === "home-lighting-room-controller" ? 0 : 1;
+      var broker = room.broker || "";
       RED.nodes.eachLink(function (link) {
-        if (link.source === room && link.sourcePort === 0 && link.target.type === "mqtt out") outs.push(link.target);
+        if (!broker && link.source === room && link.sourcePort === 0 && link.target.type === "mqtt out") broker = link.target.broker;
       });
-      var broker = outs.length ? outs[0].broker : "";
       var add = [];
       plan.filter(function (entry) { return entry.z2m; }).forEach(function (entry, index) {
-        var lightId = RED.nodes.id();
-        var y = room.y + 80 * (index + 1);
-        add.push({id: lightId, type: "home-z2m-light", z: room.z, x: room.x + 260, y: y, name: "", target: entry.id,
-          baseTopic: entry.z2m.baseTopic, friendlyName: entry.z2m.friendlyName, group: false, wires: [[], []]});
-        if (broker) {
-          add.push({id: RED.nodes.id(), type: "mqtt in", z: room.z, x: room.x + 40, y: y, name: "", broker: broker,
-            topic: entry.z2m.baseTopic + "/" + entry.z2m.friendlyName + "/#", qos: "1", datatype: "auto-detect", nl: false,
-            rap: true, rh: 0, inputs: 0, wires: [[lightId]]});
-        }
+        add.push({id: RED.nodes.id(), type: "home-device-z2m-light", z: room.z, x: room.x + 260, y: room.y + 80 * (index + 1), name: "",
+          target: entry.id, baseTopic: entry.z2m.baseTopic, friendlyName: entry.z2m.friendlyName, group: false, broker: broker, wires: [[]]});
       });
       if (!add.length) return 0;
       var wasDirty = RED.nodes.dirty();
       var imported = RED.nodes.import(add, {generateIds: false});
       var links = imported.links.slice();
-      imported.nodes.filter(function (n) { return n.type === "home-z2m-light"; }).forEach(function (light) {
-        [{source: room, sourcePort: 1, target: light}, {source: light, sourcePort: 1, target: room}].concat(outs.map(function (out) {
-          return {source: light, sourcePort: 0, target: out};
-        })).forEach(function (link) { RED.nodes.addLink(link); links.push(link); });
+      imported.nodes.forEach(function (light) {
+        [{source: room, sourcePort: commandsPort, target: light}, {source: light, sourcePort: 0, target: room}]
+          .forEach(function (link) { RED.nodes.addLink(link); links.push(link); });
       });
       RED.history.push({t: "add", nodes: imported.nodes.map(function (n) { return n.id; }), links: links, dirty: wasDirty});
       RED.nodes.dirty(true);
       RED.view.redraw(true);
-      return imported.nodes.filter(function (n) { return n.type === "home-z2m-light"; }).length;
+      return imported.nodes.length;
     }
-    RED.nodes.registerType("home-room-lighting-controller", {
+    RED.nodes.registerType("home-lighting-room-controller", {
       category: "home lighting",
       paletteLabel: "room lighting",
       color: "#ffd27f",
@@ -233,15 +225,15 @@
       neutralTargets: neutralTargets,
       createLights: createLights,
       inputs: 1,
-      outputs: 3,
-      outputLabels: ["unused since 7.0: MQTT goes through the Broker", "light commands (to each light's adapter)", "light readings (to activity lighting)"],
+      outputs: 2,
+      outputLabels: ["light commands (to each light's adapter)", "light readings (to activity lighting)"],
       icon: "font-awesome/fa-lightbulb-o",
       label: function () { return this.name || (this.area ? this.area + " " : "") + "lighting controller"; }
     });
   })();
 </script>
 
-<script type="text/html" data-template-name="home-room-lighting-controller">
+<script type="text/html" data-template-name="home-lighting-room-controller">
   <div class="form-tips" id="room-moved-circadian" style="display:none; margin-bottom:12px;">
     <b>Circadian lighting moved to its own node in 6.0.</b> Add a <i>circadian lighting policy</i>, wire its first
     output to this room, and set its fields to this room's settings from before: <span id="room-moved-circadian-values"></span>.
@@ -251,8 +243,8 @@
     <b>Lights are reached through light adapters in 6.0.</b> Each light below needs a <i>zigbee2mqtt light</i> node:
     <ul id="room-moved-lights-list"></ul>
     <button type="button" class="red-ui-button" id="room-create-lights">Create Zigbee2MQTT light nodes</button>
-    It adds and wires one per light (and an MQTT in node on its topics when the room's MQTT out shows the broker).
-    Delete the old MQTT in nodes on the lights' state and command topics. Saving this dialog keeps only each
+    It adds and wires one per light, on the room's Broker (or the broker of the MQTT out the room fed). Delete the old
+    MQTT in and out nodes on the lights' topics. Saving this dialog keeps only each
     Zigbee2MQTT light's id in Targets JSON. A light whose topics aren't Zigbee2MQTT's keeps them, and the room stays
     an invalid configuration naming it: set up its adapter by hand on the neutral light contract, then remove its
     topics from Targets JSON.
@@ -276,7 +268,7 @@
   <div class="form-row"><label for="node-input-initialTransitionSeconds">Turn-on transition seconds</label><input type="number" id="node-input-initialTransitionSeconds"></div>
 </script>
 
-<script type="text/html" data-help-name="home-room-lighting-controller">
+<script type="text/html" data-help-name="home-lighting-room-controller">
   <p>Owns a room's lights: it turns intents from policies (motion, wall switches, activities) into light commands,
     keeps track of who controls each light, and styles the lights it controls with the style it is sent.</p>
   <h3>Style</h3>
@@ -404,4 +396,9 @@
     adapter has reported it), and the room's availability and discovery.</p>
   <h3>By wire</h3>
   <p>A flow sends it this package's own messages (above). A Status node's message isn't acted on: since 7.0 the node runs its startup as its Broker connects. It warns once per deploy and shows <code>Status node not used</code> on its status. Remove the Status node.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-room-lighting-controller", "home-lighting-room-controller", {dropped: {outputs: 3, outputLabels: ["unused since 7.0: MQTT goes through the Broker", "light commands (to each light's adapter)", "light readings (to activity lighting)"]}});
 </script>

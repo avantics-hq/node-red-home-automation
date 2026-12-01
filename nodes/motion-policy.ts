@@ -29,6 +29,7 @@ import {publishesState} from "../lib/publishing-node";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
 import {publishingChoice} from "../lib/home-assistant-setting";
+import {registerRenamed} from "./renamed";
 import {refusedEnables} from "./refused-enable";
 
 interface MotionPolicyConfig extends NodeDef {
@@ -239,7 +240,9 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-motion-lighting-policy", HomeMotionLightingPolicy);
+  RED.nodes.registerType("home-lighting-motion-policy", HomeMotionLightingPolicy);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-motion-lighting-policy", newType: "home-lighting-motion-policy"}, HomeMotionLightingPolicy as never);
 };
 
 export = registerMotionPolicy;

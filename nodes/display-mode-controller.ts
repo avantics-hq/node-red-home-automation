@@ -16,6 +16,7 @@ import {
   type DisplayState
 } from "../lib/display-mode-controller";
 import {screenCoverCommand, screenFromCover, type SentScreenCommand} from "../lib/display-screen-cover";
+import {registerRenamed} from "./renamed";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
 
 interface DisplayControllerConfig extends NodeDef {
@@ -27,7 +28,7 @@ interface DisplayControllerConfig extends NodeDef {
   projectorPowerMeterHost?: string;
   // The meter host's name before 5.0.
   projectorMeterHost?: string;
-  // "set-power" (a new node's): set_power on output 3. Anything else, as a
+  // "set-power" (a new node's): set_power on its device output. Anything else, as a
   // node saved before it existed or with "toggle" (removed in 7.0): the
   // projector is sent nothing until it is switched (its IR node is still on
   // output 1, and can't use set_power).
@@ -72,19 +73,20 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
     // and on its status, naming what to do. The rest of its job carries on.
     const saved = (value: unknown) => String(value ?? "").trim() !== "";
     const projectorSwitched = config.projectorPower === "set-power";
+    // Its device output is its last (output 3 on its 6.x type, 2 since).
     const removed: Array<[boolean, string, string]> = [
-      [!projectorSwitched, "projector: wire broadlink ir to output 3, then set Projector power to set power",
+      [!projectorSwitched, "projector: wire broadlink ir to its device output, then set Projector power to set power",
         "Projector power by toggle (output 1) was removed in 7.0, so this node sends the projector nothing: move its broadlink " +
-        "ir node from output 1 to output 3 and set its Confirm press after, then set Projector power to set power"],
-      [saved(config.tvHost), "TV host: add a sony bravia node on output 3",
-        "TV host was removed in 7.0 and is ignored: wire a sony bravia node (with the TV's pre-shared key) from output 3 back " +
-        "into this node, then clear TV host"],
-      [saved(config.screenHost), "screen host: add a shelly cover node on output 3",
+        "ir node from output 1 to its device output (the last) and set its Confirm press after, then set Projector power to set power"],
+      [saved(config.tvHost), "TV host: add a sony bravia node on its device output",
+        "TV host was removed in 7.0 and is ignored: wire a sony bravia node (with the TV's pre-shared key) from its device output " +
+        "(the last) back into this node, then clear TV host"],
+      [saved(config.screenHost), "screen host: add a shelly cover node on its device output",
         "Screen controller host was removed in 7.0 and is ignored: wire a cover node for the screen, such as shelly cover " +
-        "(calibrated, on a metered channel), from output 3 back into this node, then clear the host"],
-      [saved(config.projectorPowerMeterHost) || saved(config.projectorMeterHost), "meter host: add a shelly power node on output 3",
+        "(calibrated, on a metered channel), from its device output (the last) back into this node, then clear the host"],
+      [saved(config.projectorPowerMeterHost) || saved(config.projectorMeterHost), "meter host: add a shelly power node on its device output",
         "Projector power meter host was removed in 7.0 and is ignored: wire a power meter node, such as shelly power " +
-        "(Switch ID 1, with MQTT on on the Shelly), from output 3 back into this node, then clear the host"]
+        "(Switch ID 1, with MQTT on on the Shelly), from its device output (the last) back into this node, then clear the host"]
     ];
     const notes = removed.filter(([on]) => on).map(([, note]) => note);
     for (const [on, , warning] of removed) if (on) node.warn(warning);
@@ -118,20 +120,21 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
       }), delay);
     }
 
-    // Every device's commands go out on output 3, to its device node, which
-    // answers back into this node. Output 1 sends nothing since 7.0 (it
-    // stays so no saved wire moves).
+    // Every device's commands go out on its last output, to its device node,
+    // which answers back into this node. Its 6.x type keeps a first output
+    // that sends nothing since 7.0 (renamed.ts puts it back, so no saved wire
+    // moves).
     function dispatch(command: DisplayCommand) {
       if (command.device === "projector" && command.operation === "query_power") {
         // power: {kind: "read"} too, so a power meter node (such as a
         // zigbee2mqtt power node) can be wired straight to it.
-        node.send([null, null, {payload: "query", display_command: command, power: {kind: "read"}}]);
+        node.send([null, {payload: "query", display_command: command, power: {kind: "read"}}]);
         return;
       }
       if (command.device === "projector") {
         // To the projector's device node (broadlink ir), which presses; none
         // until Projector power is switched (above).
-        if (projectorSwitched) node.send([null, null, {payload: "set", display_command: command}]);
+        if (projectorSwitched) node.send([null, {payload: "set", display_command: command}]);
         return;
       }
       if (command.device === "screen") {
@@ -139,12 +142,12 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
         const coverCommand = screenCoverCommand(command);
         if (!coverCommand) throw new Error(`no cover command for the screen's ${command.operation}`);
         sentScreen = {operation: command.operation};
-        node.send([null, null, {payload: coverCommand.operation, cover_command: coverCommand}]);
+        node.send([null, {payload: coverCommand.operation, cover_command: coverCommand}]);
         return;
       }
       // To the TV's device node, such as sony bravia, which answers with
       // msg.display.
-      node.send([null, null, {payload: command.operation === "query_power" ? "query" : "set", display_command: command}]);
+      node.send([null, {payload: command.operation === "query_power" ? "query" : "set", display_command: command}]);
     }
 
     function process(msg: DisplayMessage, send: Send) {
@@ -152,7 +155,7 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
         (saved: Partial<DisplayState> | undefined, now) => transitionDisplay(saved, msg, controllerConfig, now));
       const outputs = [...result.events, ...result.targetStates, ...result.observations];
       if (outputs.length) {
-        send([null, outputs.map((event) => ({payload: undefined, ...event})), null]);
+        send([outputs.map((event) => ({payload: undefined, ...event})), null]);
       }
       updateStatus(result.status);
       schedule(result.state);
@@ -186,7 +189,9 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-display-mode-controller", HomeDisplayModeController);
+  RED.nodes.registerType("home-theatre-display-controller", HomeDisplayModeController);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-display-mode-controller", newType: "home-theatre-display-controller", droppedFirstOutput: true}, HomeDisplayModeController as never);
 };
 
 export = registerDisplayModeController;

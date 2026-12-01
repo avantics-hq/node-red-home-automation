@@ -4,6 +4,7 @@ import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {normaliseZ2mPowerConfig, transitionZ2mPower, z2mPowerTopics, type Z2mPowerConfig, type Z2mPowerState} from "../lib/z2m-power";
 import {invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
+import {registerRenamed} from "./renamed";
 import type {BrokerNode} from "./mqtt-broker-link";
 
 interface Z2mPowerNodeConfig extends NodeDef {
@@ -56,7 +57,9 @@ const registerZ2mPower: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-z2m-power", HomeZ2mPower);
+  RED.nodes.registerType("home-device-z2m-power", HomeZ2mPower);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-z2m-power", newType: "home-device-z2m-power"}, HomeZ2mPower as never);
 };
 
 export = registerZ2mPower;

@@ -82,7 +82,7 @@
   },
   {
     "id": "example-scene-plug-power",
-    "type": "home-z2m-power",
+    "type": "home-device-z2m-power",
     "name": "",
     "broker": "example-mqtt-broker",
     "baseTopic": "zigbee2mqtt",
@@ -224,7 +224,7 @@
   },
   {
     "id": "example-scene-scene",
-    "type": "home-scene",
+    "type": "home-lighting-scene",
     "name": "Exercise mode",
     "safetyHours": 4,
     "lights": "[{\"area\":\"<your room's area>\",\"target\":\"main\",\"state\":\"OFF\"},{\"area\":\"<your room's area>\",\"target\":\"tv\",\"state\":\"ON\"}]",

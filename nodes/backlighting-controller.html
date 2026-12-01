@@ -1,5 +1,5 @@
 <script type="text/javascript">
-  RED.nodes.registerType("home-backlighting-controller", {
+  RED.nodes.registerType("home-theatre-backlighting-controller", {
     category: "home theatre",
     paletteLabel: "backlighting",
     color: "#c7d9f1",
@@ -40,7 +40,7 @@
   });
 </script>
 
-<script type="text/html" data-template-name="home-backlighting-controller">
+<script type="text/html" data-template-name="home-theatre-backlighting-controller">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
   <div class="form-row"><label for="node-input-drives">Drives</label><select id="node-input-drives">
@@ -56,7 +56,7 @@
   <div class="form-row"><label for="node-input-maxAttempts">Attempts</label><input type="number" id="node-input-maxAttempts"></div>
 </script>
 
-<script type="text/html" data-help-name="home-backlighting-controller">
+<script type="text/html" data-help-name="home-theatre-backlighting-controller">
   <p>Owns semantic TV backlight power intent with bounded command retries and observation-gated confirmation.</p>
   <p><b>Drives</b>: <i>a light</i> (a new node's) drives the backlight through the light contract: output 1 sends
     <code>msg.light</code> commands for its <b>Target</b> (ids <code>backlighting:&lt;generation&gt;:&lt;attempt&gt;</code>),
@@ -76,4 +76,9 @@
     <code>msg.theatre = {kind: "target_observation", target, observedAt, values}</code>, what the device shows.</p>
   <p>For a WLED backlight, a <b>wled</b> node with a <b>Target</b> is the light: wire output 1 into it and its output
     back into this node.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-backlighting-controller", "home-theatre-backlighting-controller");
 </script>
