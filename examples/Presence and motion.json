@@ -78,8 +78,7 @@
     "wires": [
       [
         "example-presence-motion-motion"
-      ],
-      []
+      ]
     ]
   },
   {
@@ -101,8 +100,7 @@
     "wires": [
       [
         "example-presence-motion-intents"
-      ],
-      []
+      ]
     ]
   },
   {

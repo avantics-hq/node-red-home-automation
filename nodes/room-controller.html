@@ -12,10 +12,10 @@
       if (node.homeAssistant === "off" || node.homeAssistant === "state" || node.homeAssistant === "discovery") return node.homeAssistant;
       return !on(node.publishState) ? "off" : on(node.discovery) ? "discovery" : "state";
     }
-    // Whether it publishes through its output, as before 6.2: a room saved
+    // Whether it published through its output before 7.0: a room saved
     // before the Publish choice that published, or one opened and saved since
-    // without a broker (publishesThroughOutput). It needs no broker until
-    // one is chosen; from saved values only, not the open dialog.
+    // without a broker (publishesThroughOutput). Only its tip, saying what to
+    // delete, reads it; from saved values only.
     function throughOutput(node) {
       if (node.publishesThroughOutput === true) return true;
       var saved = node.homeAssistant === null || node.homeAssistant === undefined;
@@ -118,20 +118,19 @@
         // this setting, read from the two below. New nodes start off (onadd).
         homeAssistant: {value: null},
         // Node-RED's MQTT broker node, through which it publishes itself.
-        // Needed unless Publish is "Don't publish". The editor offers the first
-        // broker when the dialog is opened and saved, not when the node is
-        // dropped.
-        broker: {value: "", type: "mqtt-broker", required: false, validate: function (v) {
-          return choiceOf(this) === "off" || (Boolean(v) && v !== "_ADD_") || throughOutput(this) ? true : "choose a broker, or set Publish to Don't publish";
-        }},
+        // Without one, with Publish on, it runs without
+        // publishing (7.0, E1), with no red triangle: its tip and status say so.
+        // The editor offers the first broker when the dialog is opened and
+        // saved, not when the node is dropped.
+        broker: {value: "", type: "mqtt-broker", required: false},
         // The two settings the choice replaced, kept with no form rows so the
         // editor carries a saved room's: null means "not set", which kept
         // publishing (on) before the choice.
         publishState: {value: null},
         discovery: {value: null},
-        // true for a room that publishes through its output, as before 6.2,
-        // and was opened and saved without a broker: it stays valid until a
-        // broker is chosen. No form row.
+        // true for a room that published through its output before 7.0
+        // and was saved without a broker: kept so the editor keeps the key and
+        // its tip says what to delete. No form row.
         publishesThroughOutput: {value: false},
         // How Home Assistant IDs are named. null means "not set": a node saved
         // before this setting, which keeps its area-named entities. New nodes
@@ -173,12 +172,11 @@
         // The broker only for publishing, the prefix only for discovery; for a
         // room that publishes through its output, that it does until given a
         // broker.
-        var outputBefore = throughOutput(node);
         function follow() {
           var choice = $("#node-input-homeAssistant").val();
           var broker = $("#node-input-broker").val();
           $(".room-broker").toggle(choice !== "off");
-          $(".room-through-output").toggle(choice !== "off" && outputBefore && (!broker || broker === "_ADD_"));
+          $(".room-through-output").toggle(choice !== "off" && (!broker || broker === "_ADD_"));
           $(".room-discovery").toggle(choice === "discovery");
           $("#node-input-area, #node-input-broker").trigger("change");
         }
@@ -216,7 +214,7 @@
         var node = this;
         // The two settings it replaced, kept in step.
         var choice = $("#node-input-homeAssistant").val();
-        // Through its output until a broker is chosen (read before the
+        // Published through its output until a broker is chosen (read before the
         // dialog's values are applied).
         var broker = $("#node-input-broker").val();
         node.publishesThroughOutput = throughOutput(node) && (!broker || broker === "_ADD_");
@@ -233,7 +231,7 @@
       createLights: createLights,
       inputs: 1,
       outputs: 3,
-      outputLabels: ["MQTT publications (MQTT out)", "light commands (to each light's adapter)", "light readings (to activity lighting)"],
+      outputLabels: ["unused since 7.0: MQTT goes through the Broker", "light commands (to each light's adapter)", "light readings (to activity lighting)"],
       icon: "font-awesome/fa-lightbulb-o",
       label: function () { return this.name || (this.area ? this.area + " " : "") + "lighting controller"; }
     });
@@ -267,10 +265,8 @@
     </select>
   </div>
   <div class="form-row room-broker"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
-  <div class="form-tips room-broker">With a broker, the room publishes itself: an MQTT out on its first output, and a
-    Status node, are no longer needed and can be deleted.</div>
-  <div class="form-tips room-through-output">This room publishes through its first output, as before 6.2, and keeps
-    working that way. Choose a Broker to let it publish itself.</div>
+  <div class="form-tips room-broker">It publishes only through its broker (7.0).</div>
+  <div class="form-tips room-through-output">Without a Broker this room publishes nothing (7.0), but keeps controlling its lights: its status says so. Choose its Broker, or set Publish to Don't publish. Saved before 7.0, it may still have an MQTT out on its first output (now unused) or a Status node wired to it: delete them.</div>
   <div class="form-row"><label for="node-input-displayName">Display name</label><input type="text" id="node-input-displayName"></div>
   <div class="form-row room-discovery"><label for="node-input-discoveryPrefix">Discovery prefix</label><input type="text" id="node-input-discoveryPrefix"></div>
   <div class="form-row"><label for="node-input-targets">Targets JSON</label><input type="text" id="node-input-targets"></div>
@@ -317,14 +313,11 @@
       reconnects included, and each time Home Assistant comes back (<code>online</code> on
       <code>&lt;prefix&gt;/status</code>), it clears what it no longer publishes and announces its entities,
       availability and every light's control state, so they come back by themselves. Each connect also runs its
-      startup, as a Status node's "connected" did without a broker: each light is asked for a reading. <code>offline</code> as it stops;
-      deleted, everything it published is cleared. An MQTT out on output 1 and a Status node are then no longer needed:
-      output 1 sends nothing, and a Status node still wired in is ignored. Needed for a new room unless Publish is <i>Don't publish</i>;
-      opening and saving the room offers the first broker in your flows. A room saved before 6.2 that publishes keeps
-      publishing through output 1 and needs no broker until you choose one. Without one, the room publishes through output 1 as
-      before: once the flows start and at its startup message, which a Status node watching your MQTT out sends each
-      time it connects, with <code>offline</code> getting through only when this node is deployed on its own, so set
-      the MQTT broker node's Birth, Close and Will messages to the same (see the README).</dd>
+      startup: each light is asked for a reading. <code>offline</code> as it stops; deleted, everything it published
+      is cleared. Since 7.0 a room set to publish without a Broker keeps controlling its lights but publishes nothing: it warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status. With
+      Publish set to <i>Don't publish</i> it talks no MQTT and needs none. Opening and saving the room offers the
+      first broker in your flows. A room saved before 7.0 that published through output 1 needs its Broker chosen;
+      then delete the MQTT out on output 1 and any Status node wired to it.</dd>
     <dt>Discovery prefix</dt><dd>the topic prefix Home Assistant listens on for discovery: <code>homeassistant</code>
       unless you changed it in Home Assistant's MQTT settings. Shown with Home Assistant discovery.</dd>
   </dl>
@@ -389,11 +382,8 @@
   </dl>
   <h3>Outputs</h3>
   <ol class="node-ports">
-    <li>MQTT publications, for an MQTT out node, when it has no <b>Broker</b> (with one, it publishes itself and this
-      output sends nothing): unless <b>Publish</b> is <i>Don't publish</i>, on startup and whenever a target's
-      control state or availability changes, a retained message on <code>home/&lt;area&gt;/lighting/&lt;target&gt;/control</code>
-      with payload <code>{"state": "in-control" | "overridden" | "manual", "owner": string | null, "available"?: boolean}</code>
-      (<code>available</code> once its adapter has reported it), and the room's availability and discovery.</li>
+    <li>Unused since 7.0, and sends nothing: the room publishes through its <b>Broker</b>. Delete the wire from it,
+      and the MQTT out it fed.</li>
     <li>Light commands, <code>msg.light</code>, for the lights' adapters: <code>{kind: "command", target, state,
       brightnessPct?, colorTempKelvin?, transitionSeconds?, extra?, restyle?, source, id}</code>, and
       <code>{kind: "observe", target}</code> at its startup message, and <code>{kind: "observe", target, refresh: true}</code>
@@ -401,12 +391,12 @@
     <li>Each light's reading, <code>msg.light</code>, passed on with <code>control</code> and <code>manual</code>, for
       activity lighting.</li>
   </ol>
-  <h3>When MQTT out connects (without a Broker)</h3>
-  <p>With a <b>Broker</b>, the node runs its startup as the broker connects, and a Status node's message isn't acted
-    on. Without one, wire a <b>Status node</b> whose scope is your MQTT out node into this node. Each time MQTT out shows
-    "connected", this node takes it as its startup message (<code>msg.lighting = {kind: "startup"}</code>) and announces itself again:
-    Node-RED's MQTT broker node drops what it is given before it connects, so what the node sends as the flows
-    start is lost on a first start, a full deploy or a restart. Any other status message is ignored.</p>
+  <h3>What it publishes</h3>
+  <p>Unless <b>Publish</b> is <i>Don't publish</i>, it publishes through its Broker, on startup and whenever a
+    target's control state or availability changes, a retained message on
+    <code>home/&lt;area&gt;/lighting/&lt;target&gt;/control</code> with payload <code>{"state": "in-control" |
+    "overridden" | "manual", "owner": string | null, "available"?: boolean}</code> (<code>available</code> once its
+    adapter has reported it), and the room's availability and discovery.</p>
   <h3>By wire</h3>
-  <p>With a Broker, a Status node wired in isn't needed (the node announces itself whenever the broker connects): it isn't acted on, and the node says so, on its status and in a warning once per deploy.</p>
+  <p>A flow sends it this package's own messages (above). A Status node's message isn't acted on: since 7.0 the node runs its startup as its Broker connects. It warns once per deploy and shows <code>Status node not used</code> on its status. Remove the Status node.</p>
 </script>

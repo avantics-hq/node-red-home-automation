@@ -9,7 +9,7 @@ import {
   type ShellySwitchMessage,
   type ShellySwitchState
 } from "../lib/shelly-switch";
-import {guarded, invalidConfig, onInput, runReducer, whenFlowsStarted, type InputMessage, type Send} from "./adapter";
+import {guarded, invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
 import type {BrokerNode} from "./mqtt-broker-link";
 
@@ -74,13 +74,11 @@ const registerShellySwitch: NodeInitializer = (RED) => {
     }
 
     node.status({fill: "grey", shape: "ring", text: "reading the device's configuration"});
-    // Once the flows have started, so the MQTT out node is there to send through.
-    if (!side.broker) whenFlowsStarted(RED, node, () => process({shellySwitch: {kind: "startup"}}, node.send.bind(node)));
     onInput(node, (msg, send) => {
       // With a broker, its device's messages come from the broker: an MQTT
       // in or a Status node still wired in changes nothing.
       if (!side.fromBroker(msg)) process(msg as ShellySwitchMessage, send);
-    }, side.broker ? undefined : {message: {shellySwitch: {kind: "startup"}}, trace: trace});
+    });
     node.on("close", (_removed: boolean, done: () => void) => {
       clearTimeout(timer);
       done();

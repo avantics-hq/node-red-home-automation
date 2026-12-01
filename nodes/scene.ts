@@ -89,8 +89,6 @@ const registerScene: NodeInitializer = (RED) => {
       possible: {owner: publishing, topics: () => publishesState(publishing) ? sceneRetainedTopics({...publishing, discovery: true}) : []},
       starting: () => sceneStartingOutputs(publishing, active()),
       stopping: () => sceneStoppingOutputs(publishing),
-      output: 2,
-      outputs: 3,
       startupMessage: {scene: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
       // A reconnect: its startup only refreshes.
@@ -106,7 +104,7 @@ const registerScene: NodeInitializer = (RED) => {
       // Owner intents and releases for room controllers on output 1, owner
       // pauses for motion policies on output 2.
       if (result.lighting.length || result.motion.length) {
-        send([result.lighting.length ? result.lighting : null, result.motion.length ? result.motion : null, null] as Parameters<Send>[0]);
+        send([result.lighting.length ? result.lighting : null, result.motion.length ? result.motion : null] as Parameters<Send>[0]);
       }
       if (result.state.active !== wasActive) lifecycle.publish(send, sceneStateOutputs(publishing, result.state.active));
       node.status(result.status as Parameters<Node["status"]>[0]);
@@ -146,7 +144,7 @@ const registerScene: NodeInitializer = (RED) => {
       // With a broker, its set topic comes from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
       lifecycle.input(msg, send, handle);
-    }, lifecycle.startupOption({scene: {kind: "startup"}}));
+    });
 
     node.on("close", (removed: boolean, done: () => void) => {
       clearTimeout(timer);

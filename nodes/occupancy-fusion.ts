@@ -105,8 +105,6 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
       possible: {owner: publishing, topics: () => publishesState(publishing) ? occupancyRetainedTopics({...publishing, publishState: true, discovery: true}) : []},
       starting: () => occupancyStartingOutputs(publishing, occupied()),
       stopping: () => occupancyStoppingOutputs(publishing),
-      output: 1,
-      outputs: 2,
       startupMessage: {source: "startup"},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
       // A reconnect: its startup only refreshes.
@@ -129,7 +127,7 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
       const result = runReducer(node, {area: fusionConfig.area, component: "occupancy-fusion"},
         (saved: Partial<OccupancyState> | undefined) => transitionOccupancy(saved, input, fusionConfig));
       for (const output of result.outputs) {
-        send([{...output, payload: output.payload}, null]);
+        send([{...output, payload: output.payload}]);
         lifecycle.publish(send, occupancyStateOutputs(publishing, output.payload.occupied));
       }
       if (!usedDevicePayload && result.traces.some(({reason}) => reason === DEVICE_OCCUPANCY_PAYLOAD)) {
@@ -143,7 +141,7 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
     onInput(node, (msg, send) => {
       // With a broker, a Status node still wired in changes nothing.
       lifecycle.input(msg, send, handle);
-    }, lifecycle.startupOption({source: "startup"}));
+    });
 
   }
 

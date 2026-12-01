@@ -122,8 +122,6 @@ const registerCoverController: NodeInitializer = (RED) => {
       possible: {owner: publishing, topics: () => publishesState(publishing) ? coverRetainedTopics({...publishing, discovery: true}) : []},
       starting: () => coverStartingOutputs(publishing, model.view(saved())),
       stopping: () => coverStoppingOutputs(publishing),
-      output: 3,
-      outputs: 4,
       startupMessage: {cover: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
       // A reconnect: its startup would abandon a request in flight.
@@ -191,7 +189,7 @@ const registerCoverController: NodeInitializer = (RED) => {
       // With a broker, its set topics come from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
       lifecycle.input(msg, send, handle);
-    }, lifecycle.startupOption({cover: {kind: "startup"}}));
+    });
 
     function handleRequest(msg: InputMessage, send: Send) {
       requests += 1;
@@ -221,7 +219,7 @@ const registerCoverController: NodeInitializer = (RED) => {
             observedAt: new Date().toISOString(),
             details: {request: msg.payload},
             failure: {reason: invalid}
-          })}, null]);
+          })}]);
         }
         return;
       }

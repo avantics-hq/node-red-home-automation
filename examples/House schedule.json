@@ -41,9 +41,7 @@
     "idScheme": "node",
     "x": 340,
     "y": 120,
-    "wires": [
-      []
-    ],
+    "wires": [],
     "broker": "example-mqtt-broker",
     "homeAssistant": "discovery"
   },
@@ -69,8 +67,7 @@
     "wires": [
       [
         "example-house-schedule-living"
-      ],
-      []
+      ]
     ],
     "broker": "example-mqtt-broker",
     "homeAssistant": "off"
@@ -97,8 +94,7 @@
     "wires": [
       [
         "example-house-schedule-bedroom"
-      ],
-      []
+      ]
     ],
     "broker": "example-mqtt-broker",
     "homeAssistant": "off"

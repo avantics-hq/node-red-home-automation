@@ -39,6 +39,6 @@
 <ul class="rule-list"><li><strong>waiting for the device</strong> (grey ring) until its first report.</li><li>Its last gesture, <strong>single</strong>, <strong>double</strong> or <strong>long</strong> (green dot).</li><li><strong>offline</strong> (grey ring): the device reported itself unavailable.</li><li><strong>unsupported model &lt;model&gt;</strong> (red ring): a Model this version doesn’t list.</li><li><strong>invalid configuration</strong> (red ring): a setting is missing or unusable, including no Broker or no Button for a model with several; the reason is in the log.</li></ul>
 </section>
 <section id="by-wire"><h2>By wire</h2>
-<p>A flow sends it nothing: it only reports. With its Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way.</p>
+<p>A flow sends it nothing: it only reports. Through its Broker, it reads its device’s topics itself: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node’s message is refused the same way, with <code>Status node not used</code> on its status: since 7.0 the node runs its startup as its Broker connects. Remove the Status node.</p>
 </section>
 <p class="caption">Sources: nodes/z2m-button.html, nodes/z2m-button.ts, lib/z2m-button.ts; Zigbee2MQTT’s device pages for each model.</p>

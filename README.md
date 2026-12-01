@@ -81,9 +81,9 @@ light** node per Zigbee2MQTT light or group. Wire the room's second output into
 every light's node and each node's second output back into the room, and give
 each light's node a **Broker** (Node-RED's MQTT broker node): it subscribes to
 the light's topics and publishes its commands itself, and reads the light each
-time the broker connects. (Without a Broker, as before 6.2, its first output
-goes to MQTT out unchanged and an MQTT in node on the light's
-`<base>/<friendly name>/#` feeds it.) The light's node tells the room's
+time the broker connects. Since 7.0 the Broker is required, and the light's
+node has no MQTT in or MQTT out around it: its first output is unused and sends
+nothing. The light's node tells the room's
 own commands from other people's on the light's `/set` topic, so a function
 that rewrites them on the way makes them look like someone else's. To stop that
 becoming a loop, a bare ON or OFF that arrives within 5 seconds of one of its
@@ -109,9 +109,8 @@ restyle the light already shows.
 
 A Shelly Gen2 or later relay behind a wall switch wires straight in through the
 Shelly switch adapter, with no function nodes: give it a **Broker** and it
-subscribes to the device's `<prefix>/#` and publishes to it itself (without
-one, an MQTT in node on `<prefix>/#` feeds it and its first output goes to an
-MQTT out node). It reads the device's own configuration for its channel (with
+subscribes to the device's `<prefix>/#` and publishes to it itself (since 7.0
+it requires one, and its first output is unused). It reads the device's own configuration for its channel (with
 `Shelly.GetConfig`, the reply addressed under the device's prefix so its own
 subscription receives it) each time the broker connects and whenever the device comes online, and shows what it found. In
 detached mode, the switch's
@@ -307,8 +306,7 @@ controller through the Shelly cover adapter, with no function nodes: give it a
 **Broker** and it subscribes to the device's `<prefix>/#` and publishes to it
 itself, and reads the cover each time the broker connects; the controller's
 device commands go to it, and its second output goes back to the controller.
-(Without a Broker, an MQTT in node on `<prefix>/#` feeds it and its first
-output goes to an MQTT out node.) It speaks the device's own MQTT API, never
+(Since 7.0 it requires a Broker, and its first output is unused.) It speaks the device's own MQTT API, never
 Home Assistant: it sends `pos,<0-100>`, `open`, `close`, `stop`, and `status_update` (for a fresh
 reading) on `<prefix>/command/cover:<id>` (the device's MQTT Control, on by
 default), and turns the device's status and
@@ -320,8 +318,8 @@ Example: [`Shelly cover.json`](https://github.com/avantics-hq/node-red-home-auto
 A Zigbee2MQTT cover wires the same way through the Zigbee2MQTT cover adapter:
 set its base topic (`zigbee2mqtt` by default), the device's friendly name and
 its **Broker**, and it subscribes to `<base>/<friendly name>` and its
-`/availability` itself (without a Broker, MQTT in nodes on those feed it and
-its first output goes to an MQTT out node). It sends
+`/availability` itself (since 7.0 it requires a Broker, and its first output
+is unused). It sends
 `{"position": n}` and `{"state": "OPEN" | "CLOSE" | "STOP"}` on the device's
 `/set`, and asks for a fresh reading on its `/get`. Each state report becomes a
 position reading, with motion from `motor_state` or `moving` where the device
@@ -375,13 +373,16 @@ Add the installed nodes from the five **home …** sections of the Node-RED pale
 config node, the one MQTT in and out nodes use): the device adapters subscribe
 to their devices' topics and publish to them, and the publishing nodes publish
 their state and Home Assistant discovery and read their set topics, each by
-itself. No MQTT in, MQTT out or Status nodes are needed around them, and each
-announces itself again every time the broker connects. A node's edit dialog
-offers the first broker in your flows. Nodes saved before 6.2 keep working
-through their MQTT in and out nodes until you choose one, but say once per
-deploy, in a warning and a note on their status, to choose a Broker before
-upgrading to 7.0, which requires one;
-the example flows use one broker node, "your MQTT broker", whose host you set.
+itself. No MQTT in, MQTT out or Status nodes go around them, and each runs its
+startup and announces itself again every time the broker connects. Since 7.0 a
+device node is an invalid configuration without a Broker. A publishing node set
+to publish without one keeps running its job but publishes nothing and reads no
+set topics: it warns once per deploy and shows "not publishing: choose a Broker"
+on its status. Set to *Don't publish*, it talks no MQTT and needs none. A node's edit dialog offers the first broker in your flows. A flow
+sends a node this package's own messages: an MQTT set topic or a Status node's
+message wired into a node isn't acted on, and the node says so in a warning once
+per deploy and a note on its status. The example flows use one broker node,
+"your MQTT broker", whose host you set.
 
 ### 6.8.1
 
@@ -1091,7 +1092,8 @@ Version 3.0 changed some behaviour, and later versions added to it. Check these 
   ignored, so a Status node watching every node on the flow works too. Since 6.1.0; before
   that, the examples sent the startup message from an inject node 3 seconds after a deploy, which is lost if the
   broker takes longer. A node still takes its own startup message (each node's section gives it). From 6.2, choose a
-  **Broker** on the node instead: it runs its startup on every connect itself, with no Status node.
+  **Broker** on the node instead: it runs its startup on every connect itself, with no Status node. Since 7.0 the
+  Broker is required and a Status node's message isn't used.
 - **Removing entities:** deleting a node clears its Home Assistant entities and retained state, but only when you
   deploy with "Modified nodes" or "Modified flows". On a full deploy (the deploy button's default), Node-RED stops the
   MQTT out node at the same moment, so the clearing never reaches the broker. Disabling a node or its flow keeps its
@@ -1355,21 +1357,19 @@ itself: each time the broker connects, reconnects included, and each time Home
 Assistant comes back (`online` on `<prefix>/status`, its birth message), it
 clears what it no longer publishes and announces its entities, availability and
 every light's control state, so they come back by themselves (each connect runs
-its startup, as a Status node's "connected" did, so each light is also asked
-for a reading); `offline` as it
-stops, and everything cleared when it is deleted. The MQTT out on its first
-output and the Status node are then no longer needed: the first output sends
-nothing, and a Status node still wired in is ignored. The editor shows a room
-that publishes and has no Broker as needing one; opening and saving the
-room offers the first broker in your flows. Without a Broker, the room sends
-these on its first output, for an MQTT out node, as before; flows that filter
-that output by topic must pass the `/control` topics through.
+its startup, so each light is also asked for a reading); `offline` as it
+stops, and everything cleared when it is deleted. Since 7.0 a room publishes
+only through its Broker: set to publish without one, it keeps controlling its
+lights, publishes nothing, warns once per deploy and shows "not publishing:
+choose a Broker" on its status. Opening and saving the room offers the first
+broker in your flows. Its first
+output is unused since 7.0 and sends nothing: delete the MQTT out it fed, and
+any Status node wired into the room.
 
 The circadian lighting policy publishes the circadian state on
 `home/<area>/circadian/state`, and acts on ON or OFF sent to
 `home/<area>/circadian/set`, which is where the Home Assistant circadian switch
-sends them: with a **Broker** the policy reads it itself (without one, wire an
-MQTT in node subscribed to that topic into the policy). In
+sends them: the policy reads it itself, through its **Broker**. In
 the same way it publishes and acts on sleep (`home/<area>/sleep/state` and
 `/set`, ON or OFF) and its wake and bed times (`home/<area>/wake-time/state`
 and `/set`, likewise `bed-time`, as `HH:MM:SS`); subscribing to

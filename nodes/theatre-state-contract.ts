@@ -94,8 +94,6 @@ const registerTheatreStateContract: NodeInitializer = (RED) => {
       retainedTopics: () => theatreRetainedTopics(controllerConfig),
       starting: () => theatreStartingPublications(controllerConfig),
       stopping: () => theatreStoppingPublications(controllerConfig),
-      output: 1,
-      outputs: 2,
       startupMessage: {theatreStateContract: {kind: "startup"}},
       statusTopic: controllerConfig.discovery ? controllerConfig.discoveryPrefix + "/status" : null,
       // A reconnect: its startup only refreshes.
@@ -111,11 +109,10 @@ const registerTheatreStateContract: NodeInitializer = (RED) => {
           transitionTheatreStateContract(saved, msg, controllerConfig, now));
       if (result.requests.length) {
         send([
-          result.requests.map((request) => ({payload: undefined, ...request})),
-          null
+          result.requests.map((request) => ({payload: undefined, ...request}))
         ]);
       }
-      // With a broker, its publications go to it, and output 2 is quiet.
+      // Its publications go to its Broker.
       if (result.publications.length) lifecycle.publish(send, result.publications);
       node.status({
         fill: result.status.phase === "published" ? "green" : result.status.phase === "requested" ? "blue" : "grey",
@@ -142,7 +139,7 @@ const registerTheatreStateContract: NodeInitializer = (RED) => {
       // With a broker, its requests come from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
       lifecycle.input(msg, send, handle);
-    }, lifecycle.startupOption({theatreStateContract: {kind: "startup"}}));
+    });
 
     // Available again as soon as this node runs, as after a redeploy of it
     // alone, rather than waiting for the flow's startup message.

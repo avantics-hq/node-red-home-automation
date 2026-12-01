@@ -1,17 +1,15 @@
 "use strict";
 
-// A device adapter's MQTT side, either way it is set up:
-// - with a Broker (Node-RED's mqtt-broker node), it subscribes to its
-//   device's topics and publishes on them itself (mqtt-broker-link.ts): its
-//   device output is quiet, and a device message arriving on its input (an
-//   MQTT in still wired in) or a Status node's message is ignored with a
-//   trace, so nothing is doubled. Its own commands come back through its
-//   subscription, as through an MQTT in node before, so its echo handling
-//   is unchanged.
-// - without one, as before 6.2: device messages from an MQTT in node, and
-//   its publications on output 1 for an MQTT out node.
+// A device adapter's MQTT side, through its Broker (Node-RED's mqtt-broker
+// node), required since 7.0 (deviceBroker): it subscribes to its device's
+// topics and publishes on them itself (mqtt-broker-link.ts). Its output 1,
+// once for an MQTT out node, stays quiet so no saved wire moves; a device
+// message arriving on its input (an MQTT in still wired in) or a Status
+// node's message is refused visibly, so nothing is doubled. Its own commands
+// come back through its subscription, as through an MQTT in node before, so
+// its echo handling is unchanged.
 
-import {NO_BROKER, NO_BROKER_NOTE, inputNotice, noBrokerWarning} from "./input-notice";
+import {NO_BROKER_REQUIRED, STATUS_NODE_REFUSED, inputNotice} from "./input-notice";
 import type {Node} from "node-red";
 import type {TraceMetadata} from "../lib/bounded-trace";
 import {objectField, type InputMessage, type Send} from "./adapter";
@@ -25,14 +23,13 @@ export interface DevicePublication {
 
 export interface DeviceSide {
   broker: boolean;
-  // Its publications: to the broker, with null for output 1; without a
-  // broker, the messages for output 1 (null when none).
+  // Its publications, to the broker: always null, for its quiet output 1.
   publish(publications: readonly DevicePublication[]): Array<Record<string, unknown>> | null;
-  // Whether a message is one it now gets from the broker itself, ignored
-  // with a trace; always false without a broker.
+  // Whether a message is one it gets from the broker itself: refused, and
+  // said.
   fromBroker(msg: InputMessage): boolean;
   // Subscribes to one more topic, as one learned after start (an ESPHome
-  // device's discovered state topics); nothing without a broker.
+  // device's discovered state topics).
   subscribe(topic: string): void;
 }
 
@@ -46,7 +43,7 @@ function text(payload: unknown): string {
 
 export function deviceSide(
   node: Node,
-  broker: BrokerNode | null,
+  broker: BrokerNode,
   // Every topic of its device lies under this prefix (or is it): a message
   // on its input there is one it now gets from the broker.
   prefix: string,
@@ -58,17 +55,6 @@ export function deviceSide(
   // On each connect, reconnects included: whatever it does at startup.
   onConnected?: () => void
 ): DeviceSide {
-  if (!broker) {
-    // Its device's topics through MQTT in and out (a node saved before 6.2),
-    // which 7.0 removes (D13): said once.
-    inputNotice(node, trace)(NO_BROKER, noBrokerWarning("It reaches its device through MQTT in and out nodes"), NO_BROKER_NOTE, {}, false, true);
-    return {
-      broker: false,
-      publish: (publications) => publications.length ? publications.map((publication) => ({...publication})) : null,
-      fromBroker: () => false,
-      subscribe: () => {}
-    };
-  }
   const link = brokerLink(broker, node.id, (error) => node.error(error));
   const tell = inputNotice(node, trace);
   const subscribe = (topic: string) => {
@@ -91,7 +77,7 @@ export function deviceSide(
     fromBroker(msg) {
       const status = objectField<{source?: unknown; text?: unknown}>(msg, "status");
       if (status && status.source && typeof status.source === "object") {
-        tell("status-node", "A Status node wired into this node isn't needed with a Broker set: the node announces itself whenever the broker connects. Remove it", "Status node not needed", {status: String(status.text ?? "")});
+        tell("status-node", STATUS_NODE_REFUSED, "Status node not used", {status: String(status.text ?? "")});
         return true;
       }
       const device = typeof msg.topic === "string" && (msg.topic === prefix || msg.topic.startsWith(prefix + "/"));
@@ -103,12 +89,12 @@ export function deviceSide(
   };
 }
 
-// The Broker setting of an adapter: the mqtt-broker node, or null without
-// one (as before 6.2, through MQTT in and out nodes).
-export function deviceBroker(RED: {nodes: {getNode(id: string): unknown}}, value: unknown): BrokerNode | null {
+// The Broker setting of an adapter: the mqtt-broker node, required.
+export function deviceBroker(RED: {nodes: {getNode(id: string): unknown}}, value: unknown): BrokerNode {
   const id = typeof value === "string" ? value.trim() : "";
-  if (!id) return null;
+  // 7.0 (E1): a device node talks MQTT only through its Broker.
+  if (!id) throw new Error(NO_BROKER_REQUIRED);
   const broker = RED.nodes.getNode(id) as BrokerNode | null;
-  if (!broker) throw new Error("its MQTT broker node isn't in the flows: choose one, or none to use MQTT in and out nodes");
+  if (!broker) throw new Error("its MQTT broker node isn't in the flows: choose one");
   return broker;
 }

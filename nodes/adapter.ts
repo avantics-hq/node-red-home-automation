@@ -17,12 +17,6 @@ export function objectField<T>(msg: InputMessage, key: string): T | undefined {
   return value && typeof value === "object" ? value as T : undefined;
 }
 
-// The status an MQTT out node shows each time its broker connects, as
-// Node-RED's Status node passes it on (Node-RED 5.0.10:
-// nodes/core/network/10-mqtt.js, setStatusConnected; runtime/lib/flows/Flow.js,
-// handleStatus, which adds status.source).
-const MQTT_CONNECTED = "node-red:common.status.connected";
-
 // A Status node's message: msg.status with the node it came from as
 // status.source.
 export function fromStatusNode(msg: InputMessage): boolean {
@@ -30,49 +24,11 @@ export function fromStatusNode(msg: InputMessage): boolean {
   return Boolean(status?.source && typeof status.source === "object");
 }
 
-// Whether a message is a Status node's report that an MQTT out node has
-// connected: until then, the broker drops what it is given to publish.
-export function mqttConnected(msg: InputMessage): boolean {
-  const status = objectField<{text?: unknown; source?: {type?: unknown}}>(msg, "status");
-  return fromStatusNode(msg) && status?.text === MQTT_CONNECTED && status.source?.type === "mqtt out";
-}
-
 // Handle each input; an error is reported against the message and ends it.
-// With a startup message, a node that announces itself takes a Status
-// node's "MQTT out connected" as that startup message, so it announces again
-// once the broker can take it. The first per deploy is its start; a later
-// one is a reconnect, which runs `reconnect` when given (an announcement
-// only, so work in flight carries on) and the startup message otherwise.
-// Any other Status node message is ignored, and traced. Any other message
-// is handled as it is.
-export function onInput(
-  node: Node,
-  handle: (msg: InputMessage, send: Send) => void,
-  startup?: {message: Record<string, unknown>; trace: TraceMetadata; reconnect?: (send: Send) => void;
-    // Told each time a Status node's "connected" stands in for the startup,
-    // which 7.0 removes with the Broker-less path.
-    viaStatusNode?: () => void}
-): void {
-  let connectedBefore = false;
+export function onInput(node: Node, handle: (msg: InputMessage, send: Send) => void): void {
   node.on("input", (msg, send, done) => {
     try {
-      const input = msg as InputMessage;
-      if (startup && mqttConnected(input)) {
-        startup.viaStatusNode?.();
-        if (connectedBefore && startup.reconnect) {
-          startup.reconnect(send);
-          appendTrace(node.context(), startup.trace, [{event: "broker", outcome: "reconnected", reason: "announced", details: {}}]);
-        } else {
-          connectedBefore = true;
-          handle(structuredClone(startup.message) as InputMessage, send);
-        }
-      } else if (startup && fromStatusNode(input)) {
-        const status = input.status as {text?: unknown; source: {type?: unknown}};
-        appendTrace(node.context(), startup.trace, [{event: "input", outcome: "ignored", reason: "status-message",
-          details: {text: status.text, source: status.source.type}}]);
-      } else {
-        handle(input, send);
-      }
+      handle(msg as InputMessage, send);
       done();
     } catch (error) {
       // done(error) reports it against the message, once, so a Catch node

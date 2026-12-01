@@ -166,8 +166,7 @@
     "wires": [
       [
         "example-room-lighting-room-lighting-controller"
-      ],
-      []
+      ]
     ],
     "broker": "example-mqtt-broker",
     "homeAssistant": "off"

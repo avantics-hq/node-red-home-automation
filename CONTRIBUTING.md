@@ -19,9 +19,10 @@ privately, as described in [SECURITY.md](SECURITY.md), not in a public issue.
 3. Make your change and run `npm test` (build, unit tests and contract
    examples). If you changed a node or an example flow, also run the Node-RED
    smoke that CI runs, which loads the packed package and every example flow in
-   an embedded Node-RED, and checks that a publishing node announces itself
-   again when a Status node reports MQTT out connected (with no broker or
-   socket):
+   an embedded Node-RED, and checks that a device node without a Broker is an
+   invalid configuration while a room set to publish without one keeps running
+   and says "not publishing: choose a Broker"
+   (with no broker connection):
 
    ```sh
    smoke="$(mktemp -d)"
