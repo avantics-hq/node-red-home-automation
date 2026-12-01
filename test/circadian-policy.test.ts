@@ -103,7 +103,7 @@ test("a time set at runtime lasts until the setting changes; following a house, 
 });
 
 const publishing: CircadianPublishingConfig = {
-  area: "Living Room", publishState: true, discovery: true, discoveryPrefix: "homeassistant", nodeId: "c1", idScheme: "node", timesFrom: "own"
+  topicRoot: "home", area: "Living Room", publishState: true, discovery: true, discoveryPrefix: "homeassistant", nodeId: "c1", idScheme: "node", timesFrom: "own"
 };
 
 test("its entities keep the room's topics, are named after the node, and come after the old room entries are cleared, in one batch", () => {
@@ -155,7 +155,7 @@ test("following a house, it has no time entities or time state, and clears its o
   assert.deepEqual(cleared.slice(4), ["homeassistant/time/nrha_c1_wake_time/config", "homeassistant/time/nrha_c1_bed_time/config"]);
   assert.ok(!starting.some(({topic, payload}) => /time/.test(topic) && payload !== ""));
   assert.ok(!circadianRetainedTopics(house).some((topic) => /(wake|bed)-time/.test(topic)));
-  assert.deepEqual(circadianStateTopics("den"), ["home/den/circadian/state", "home/den/sleep/state", "home/den/wake-time/state", "home/den/bed-time/state"]);
+  assert.deepEqual(circadianStateTopics({topicRoot: "home", area: "den"}), ["home/den/circadian/state", "home/den/sleep/state", "home/den/wake-time/state", "home/den/bed-time/state"]);
 });
 
 test("Home Assistant's set topics become its events; retained and unreadable ones are ignored", () => {

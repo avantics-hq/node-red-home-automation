@@ -11,20 +11,20 @@
 
 import type {TraceEntry} from "./bounded-trace";
 import {discoveryEntry, publishesState, publishingNode, retainedText, type OptInPublishingConfig, type RetainedText} from "./publishing-node";
-import {areaId, homeTopic} from "./topic-names";
+import {areaId, homeTopic, type TopicPlace} from "./topic-names";
 
 export interface ScenePublishingConfig extends OptInPublishingConfig {
   // The scene's name, such as "Bath".
   name: string;
 }
 
-function sceneTopic(config: {area: string; name: string}, path: string): string {
-  return homeTopic(config.area, "scene", areaId(config.name), path);
+function sceneTopic(config: TopicPlace & {name: string}, path: string): string {
+  return homeTopic(config, "scene", areaId(config.name), path);
 }
 
-export const sceneStateTopic = (config: {area: string; name: string}) => sceneTopic(config, "state");
-export const sceneCommandTopic = (config: {area: string; name: string}) => sceneTopic(config, "set");
-export const sceneAvailabilityTopic = (config: {area: string; name: string}) => sceneTopic(config, "availability");
+export const sceneStateTopic = (config: TopicPlace & {name: string}) => sceneTopic(config, "state");
+export const sceneCommandTopic = (config: TopicPlace & {name: string}) => sceneTopic(config, "set");
+export const sceneAvailabilityTopic = (config: TopicPlace & {name: string}) => sceneTopic(config, "availability");
 
 export function sceneDiscovery(config: ScenePublishingConfig): RetainedText[] {
   return [
@@ -51,7 +51,7 @@ export function sceneStateOutputs(config: ScenePublishingConfig, active: boolean
 
 const scene = publishingNode<boolean, ScenePublishingConfig>({
   entries: sceneDiscovery,
-  availabilityTopic: (_area, config) => sceneAvailabilityTopic(config),
+  availabilityTopic: (config) => sceneAvailabilityTopic(config),
   stateTopics: (config) => [sceneStateTopic(config)],
   stateOutputs: sceneStateOutputs
 });

@@ -9,12 +9,12 @@ import {roomAvailabilityTopic, roomControlTopic, roomDiscovery} from "../lib/roo
 const {version} = JSON.parse(readFileSync(resolve(__dirname, "../../package.json"), "utf8")) as {version: string};
 
 test("room topics follow the room's area", () => {
-  assert.equal(roomAvailabilityTopic("Living Room"), "home/living_room/lighting/availability");
-  assert.equal(roomControlTopic("kitchen", "cooking"), "home/kitchen/lighting/cooking/control");
+  assert.equal(roomAvailabilityTopic({topicRoot: "home", area: "Living Room"}), "home/living_room/lighting/availability");
+  assert.equal(roomControlTopic({topicRoot: "home", area: "kitchen"}, "cooking"), "home/kitchen/lighting/cooking/control");
 });
 
 test("the room's Home Assistant entities are each light's control state, on one device", () => {
-  const [control, ...others] = roomDiscovery({area: "kitchen", displayName: "Kitchen", discoveryPrefix: "homeassistant"}, ["cooking", "dining"]);
+  const [control, ...others] = roomDiscovery({topicRoot: "home", area: "kitchen", displayName: "Kitchen", discoveryPrefix: "homeassistant"}, ["cooking", "dining"]);
   assert.equal(others.length, 1);
   assert.equal(control?.topic, "homeassistant/sensor/kitchen_cooking_control/config");
   assert.equal(control?.retain, true);
@@ -37,6 +37,6 @@ test("the room's Home Assistant entities are each light's control state, on one 
     },
     origin: {name: "@avantics/node-red-home-automation", sw: version, url: "https://github.com/avantics-hq/node-red-home-automation"}
   });
-  assert.equal(roomDiscovery({area: "kitchen", displayName: "Kitchen", discoveryPrefix: "ha/discovery"}, ["cooking"])[0]?.topic,
+  assert.equal(roomDiscovery({topicRoot: "home", area: "kitchen", displayName: "Kitchen", discoveryPrefix: "ha/discovery"}, ["cooking"])[0]?.topic,
     "ha/discovery/sensor/kitchen_cooking_control/config");
 });

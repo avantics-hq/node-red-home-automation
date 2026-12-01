@@ -1,6 +1,6 @@
 "use strict";
 
-import {configureTopicRoot} from "./topic-root";
+import {topicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {DEVICE_OCCUPANCY_PAYLOAD, 
   transitionOccupancy,
@@ -45,7 +45,6 @@ interface OccupancyFusionNode extends Node {}
 
 const registerOccupancyFusion: NodeInitializer = (RED) => {
   // Its topics' root, from settings.js.
-  configureTopicRoot(RED);
   function HomeOccupancyFusion(this: OccupancyFusionNode, config: OccupancyFusionConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -64,6 +63,7 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
       if (publish.needsArea) publishingArea(area, true);
       broker = brokerSetting(RED, config.broker, publish.publishState);
       publishing = {
+        topicRoot: topicRoot(RED),
         area,
         publishState: publish.publishState,
         discovery: publish.discovery,

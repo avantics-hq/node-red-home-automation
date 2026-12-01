@@ -6,7 +6,8 @@ import {transitionRoom, type RoomConfig} from "../lib/room-controller";
 import {publishRoom, roomStartingOutputs, withoutCircadianState} from "../lib/room-publishing";
 import {houseRetainedTopics} from "../lib/house-schedule-publishing";
 
-const config: RoomConfig = {
+const config: RoomConfig & {topicRoot: string} = {
+  topicRoot: "home",
   area: "kitchen",
   displayName: "Kitchen",
   targets: [{id: "cooking"}],
@@ -64,7 +65,7 @@ test("the circadian lighting policy's state topics are never the room's to clear
 test("a house and a room of the same name don't share topics: the room's clear leaves the house's alone", () => {
   const room = {...config, area: "hall"};
   const cleared = publishRoom(undefined, {lighting: {kind: "startup"}}, room, now).outputs.filter(({payload}) => payload === "").map(({topic}) => topic);
-  const houseTopics = houseRetainedTopics({area: "hall", publishState: true, discovery: true, discoveryPrefix: "homeassistant", nodeId: "house1", idScheme: "node"});
+  const houseTopics = houseRetainedTopics({topicRoot: "home", area: "hall", publishState: true, discovery: true, discoveryPrefix: "homeassistant", nodeId: "house1", idScheme: "node"});
   assert.ok(houseTopics.includes("home/hall/schedule/wake-time/state"), houseTopics.join());
   assert.deepEqual(cleared.filter((topic) => houseTopics.includes(topic)), []);
 });

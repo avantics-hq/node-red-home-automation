@@ -34,6 +34,10 @@ export interface TheatreStateContractConfig {
   // device and entities: absent means the area scheme.
   nodeId?: string;
   idScheme?: IdScheme;
+  // The topic root (settings.js homeAutomation.topicRoot), read only to name
+  // the default base topic, <root>/<area>/theatre: normalised, the base
+  // topic is always given.
+  topicRoot?: string;
   area: string;
   displayName: string;
   baseTopic: string;
@@ -85,7 +89,8 @@ export function normaliseStateContractConfig(
     !config.baseTopic || (discovery && config.idScheme !== "node"));
   const displayName = String(config.displayName || area).trim();
   if (discovery && !displayName) throw new Error("displayName is required");
-  const baseTopic = String(config.baseTopic || homeTopic(area, "theatre")).replace(/^\/+|\/+$/g, "");
+  if (!config.baseTopic && !config.topicRoot) throw new Error("the topic root is required to name the default base topic");
+  const baseTopic = String(config.baseTopic || homeTopic({topicRoot: config.topicRoot!, area}, "theatre")).replace(/^\/+|\/+$/g, "");
   const discoveryPrefix = discoveryPrefixSetting(config.discoveryPrefix);
   if (!baseTopic || /[+#]/.test(baseTopic)) throw new Error("baseTopic must be a concrete MQTT topic");
   if (!Array.isArray(config.activities) || config.activities.length === 0) {

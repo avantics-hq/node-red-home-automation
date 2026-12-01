@@ -7,7 +7,7 @@
 
 import {VOLUME_STEP_DB} from "./denon-protocol";
 import type {AvrObserved} from "./avr-controller";
-import {homeTopic} from "./topic-names";
+import {homeTopic, type TopicPlace} from "./topic-names";
 import {
   discoveryEntry,
   publishesState,
@@ -31,8 +31,8 @@ const FIELDS: Field[] = ["power", "source", "volume"];
 
 const DEVICE = {kind: "receiver", label: "Receiver", model: "AV receiver controller"};
 
-export function receiverTopic(area: string, name: string): string {
-  return homeTopic(area, "receiver", name);
+export function receiverTopic(place: TopicPlace, name: string): string {
+  return homeTopic(place, "receiver", name);
 }
 
 // A field's state as published, or null while it isn't known.
@@ -47,14 +47,14 @@ function fieldValue(observed: Partial<AvrObserved> | undefined, field: Field): s
 // sets it, within the configured bounds, on one device per node.
 export function avrDiscovery(config: AvrPublishingConfig): AvrPublication[] {
   const entry = (component: string, id: string, name: string, fields: Record<string, unknown>) =>
-    discoveryEntry(config, DEVICE, receiverTopic(config.area, "availability"), {component, id, name, fields});
+    discoveryEntry(config, DEVICE, receiverTopic(config, "availability"), {component, id, name, fields});
   return [
-    entry("binary_sensor", "receiver_power", "Power", {device_class: "power", state_topic: receiverTopic(config.area, "power/state"), payload_on: "ON", payload_off: "OFF"}),
-    entry("sensor", "receiver_source", "Source", {icon: "mdi:import", state_topic: receiverTopic(config.area, "source/state")}),
+    entry("binary_sensor", "receiver_power", "Power", {device_class: "power", state_topic: receiverTopic(config, "power/state"), payload_on: "ON", payload_off: "OFF"}),
+    entry("sensor", "receiver_source", "Source", {icon: "mdi:import", state_topic: receiverTopic(config, "source/state")}),
     entry("number", "receiver_volume", "Volume", {
       icon: "mdi:volume-high",
-      state_topic: receiverTopic(config.area, "volume/state"),
-      command_topic: receiverTopic(config.area, "volume/set"),
+      state_topic: receiverTopic(config, "volume/state"),
+      command_topic: receiverTopic(config, "volume/set"),
       min: config.minVolumeDb,
       max: config.maxVolumeDb,
       step: VOLUME_STEP_DB,
@@ -77,7 +77,7 @@ export function avrVolumeRequest(
   msg: {topic?: unknown; payload?: unknown; retain?: unknown},
   config: AvrPublishingConfig
 ): {valueDb: number} | {ignored: string; payload: string} | null {
-  if (!publishesState(config) || msg.topic !== receiverTopic(config.area, "volume/set")) return null;
+  if (!publishesState(config) || msg.topic !== receiverTopic(config, "volume/set")) return null;
   const text = typeof msg.payload === "string" ? msg.payload.trim() : typeof msg.payload === "number" ? String(msg.payload) : "";
   if (msg.retain === true) return {ignored: "retained-message", payload: text};
   const value = text === "" ? NaN : Number(text);
@@ -95,14 +95,14 @@ export function avrStateOutputs(
   return FIELDS.flatMap((field) => {
     const value = fieldValue(observed, field);
     if (value === null || (before && fieldValue(before, field) === value)) return [];
-    return [retainedText(receiverTopic(config.area, field + "/state"), value)];
+    return [retainedText(receiverTopic(config, field + "/state"), value)];
   });
 }
 
 const receiver = publishingNode<Partial<AvrObserved> | undefined, AvrPublishingConfig>({
   entries: avrDiscovery,
-  availabilityTopic: (area) => receiverTopic(area, "availability"),
-  stateTopics: (config) => FIELDS.map((field) => receiverTopic(config.area, field + "/state")),
+  availabilityTopic: (config) => receiverTopic(config, "availability"),
+  stateTopics: (config) => FIELDS.map((field) => receiverTopic(config, field + "/state")),
   stateOutputs: (config, observed) => avrStateOutputs(config, observed)
 });
 

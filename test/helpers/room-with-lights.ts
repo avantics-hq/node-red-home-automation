@@ -38,11 +38,13 @@ function adaptersFor(config: TopicRoomConfig): Record<string, Z2mLightConfig> {
 export function publishRoom(
   saved: Partial<WithLights> | undefined,
   msg: RoomMessage & {lighting?: RoomMessage["lighting"] & {retained?: boolean}},
-  config: TopicRoomConfig & RoomPublishingConfig,
+  // Its topic root defaults to "home" here, the default a node passes.
+  config: TopicRoomConfig & Omit<RoomPublishingConfig, "topicRoot"> & {topicRoot?: string},
   now?: Date | string | number
 ) {
   const adapters = adaptersFor(config);
-  const roomConfig = {...config, targets: config.targets.map(({id, onOffOnly}) => ({id, ...(onOffOnly ? {onOffOnly} : {})}))};
+  const roomConfig = {...config, topicRoot: config.topicRoot ?? "home",
+    targets: config.targets.map(({id, onOffOnly}) => ({id, ...(onOffOnly ? {onOffOnly} : {})}))};
   const lights: Record<string, Partial<Z2mLightState> | undefined> = {...(saved?.lights ?? {})};
   let room: Partial<RoomState> | undefined = saved;
   const outputs: CommandOutput[] = [];

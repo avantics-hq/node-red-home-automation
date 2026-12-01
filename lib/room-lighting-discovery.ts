@@ -6,7 +6,7 @@
 // policy in 6.0 (circadian-publishing.ts).
 
 import {DISCOVERY_ORIGIN, OFFLINE, ONLINE, discoveryDevice, discoveryEntity, type DiscoveryOwner} from "./ha-discovery";
-import {homeTopic} from "./topic-names";
+import {homeTopic, type TopicPlace} from "./topic-names";
 
 export interface DiscoveryMessage {
   topic: string;
@@ -15,25 +15,27 @@ export interface DiscoveryMessage {
 }
 
 // The one place a room topic is named: home/<area ID>/<name>.
-export function roomTopic(area: string, name: string): string {
-  return homeTopic(area, name);
+export function roomTopic(place: TopicPlace, name: string): string {
+  return homeTopic(place, name);
 }
 
 // The room's own availability, online or offline, for Home Assistant.
-export function roomAvailabilityTopic(area: string): string {
-  return roomTopic(area, "lighting/availability");
+export function roomAvailabilityTopic(place: TopicPlace): string {
+  return roomTopic(place, "lighting/availability");
 }
 
-export function roomAvailabilityMessage(area: string, online: boolean): DiscoveryMessage {
-  return {topic: roomAvailabilityTopic(area), payload: online ? ONLINE : OFFLINE, retain: true};
+export function roomAvailabilityMessage(place: TopicPlace, online: boolean): DiscoveryMessage {
+  return {topic: roomAvailabilityTopic(place), payload: online ? ONLINE : OFFLINE, retain: true};
 }
 
 // A light's control state: in-control, overridden or manual.
-export function roomControlTopic(area: string, targetId: string): string {
-  return roomTopic(area, "lighting/" + targetId + "/control");
+export function roomControlTopic(place: TopicPlace, targetId: string): string {
+  return roomTopic(place, "lighting/" + targetId + "/control");
 }
 
 export interface RoomDiscoveryConfig extends DiscoveryOwner {
+  // Its topics' root (settings.js homeAutomation.topicRoot).
+  topicRoot: string;
   displayName: string;
 }
 
@@ -57,12 +59,12 @@ export function roomDiscovery(config: RoomDiscoveryConfig, targetIds: string[]):
         unique_id: ids.uniqueId,
         default_entity_id: ids.defaultEntityId,
         icon: "mdi:account-lock-outline",
-        state_topic: roomControlTopic(config.area, id),
+        state_topic: roomControlTopic(config, id),
         value_template: "{{ value_json.state }}",
-        json_attributes_topic: roomControlTopic(config.area, id),
+        json_attributes_topic: roomControlTopic(config, id),
         json_attributes_template: "{{ {'owner': value_json.owner, 'available': value_json.available} | tojson }}",
         entity_category: "diagnostic",
-        availability_topic: roomAvailabilityTopic(config.area),
+        availability_topic: roomAvailabilityTopic(config),
         device: roomDevice(config),
         origin: DISCOVERY_ORIGIN
       },

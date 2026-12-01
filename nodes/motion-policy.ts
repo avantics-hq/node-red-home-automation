@@ -1,6 +1,6 @@
 "use strict";
 
-import {configureTopicRoot} from "./topic-root";
+import {topicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {
   createMotionState,
@@ -59,7 +59,6 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 const registerMotionPolicy: NodeInitializer = (RED) => {
   // Its topics' root, from settings.js.
-  configureTopicRoot(RED);
   function HomeMotionLightingPolicy(this: MotionPolicyNode, config: MotionPolicyConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -79,6 +78,7 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
       if (publish.needsArea) publishingArea(area, true);
       broker = brokerSetting(RED, config.broker, publish.publishState);
       publishing = {
+        topicRoot: topicRoot(RED),
         area,
         publishState: publish.publishState,
         discovery: publish.discovery,
@@ -147,7 +147,7 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
       reconnect: "startup",
       // What a flow sends instead of a set topic.
       wiredForm: 'msg.source = "area-enabled" (true or false) or "delay" (seconds)',
-      setTopics: publishesState(publishing) ? [motionEnabledTopic(publishing.area, "set"), motionDelayTopic(publishing.area, "set")] : []
+      setTopics: publishesState(publishing) ? [motionEnabledTopic(publishing, "set"), motionDelayTopic(publishing, "set")] : []
     }, trace, (msg, send) => handle(msg, send));
 
     function process(input: MotionInput, send: Send, inboundTraces: ReturnType<typeof motionInbound> = null) {

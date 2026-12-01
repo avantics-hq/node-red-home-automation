@@ -20,7 +20,7 @@ import {
   type OptInPublishingConfig,
   type RetainedText
 } from "./publishing-node";
-import {areaId, homeTopic} from "./topic-names";
+import {areaId, homeTopic, type TopicPlace} from "./topic-names";
 
 export interface CoverPublishingConfig extends OptInPublishingConfig {
   // This cover's name in its topics, such as "left".
@@ -29,15 +29,15 @@ export interface CoverPublishingConfig extends OptInPublishingConfig {
   positions: boolean;
 }
 
-function coverTopic(config: {area: string; name: string}, path: string): string {
-  return homeTopic(config.area, "cover", areaId(config.name), path);
+function coverTopic(config: TopicPlace & {name: string}, path: string): string {
+  return homeTopic(config, "cover", areaId(config.name), path);
 }
 
-export const coverStateTopic = (config: {area: string; name: string}) => coverTopic(config, "state");
-export const coverPositionTopic = (config: {area: string; name: string}) => coverTopic(config, "position");
-export const coverCommandTopic = (config: {area: string; name: string}) => coverTopic(config, "set");
-export const coverSetPositionTopic = (config: {area: string; name: string}) => coverTopic(config, "position/set");
-export const coverAvailabilityTopic = (config: {area: string; name: string}) => coverTopic(config, "availability");
+export const coverStateTopic = (config: TopicPlace & {name: string}) => coverTopic(config, "state");
+export const coverPositionTopic = (config: TopicPlace & {name: string}) => coverTopic(config, "position");
+export const coverCommandTopic = (config: TopicPlace & {name: string}) => coverTopic(config, "set");
+export const coverSetPositionTopic = (config: TopicPlace & {name: string}) => coverTopic(config, "position/set");
+export const coverAvailabilityTopic = (config: TopicPlace & {name: string}) => coverTopic(config, "availability");
 
 function device(config: CoverPublishingConfig) {
   return {kind: "cover_" + areaId(config.name), label: "Cover " + config.name, model: "Cover controller"};
@@ -87,7 +87,7 @@ export function coverStateOutputs(config: CoverPublishingConfig, view: CoverView
 
 const cover = publishingNode<CoverView | null, CoverPublishingConfig>({
   entries: coverDiscovery,
-  availabilityTopic: (_area, config) => coverAvailabilityTopic(config),
+  availabilityTopic: (config) => coverAvailabilityTopic(config),
   stateTopics: (config) => [coverStateTopic(config), ...(config.positions ? [coverPositionTopic(config)] : [])],
   stateOutputs: coverStateOutputs
 });
