@@ -90,11 +90,18 @@
     },
     oneditprepare: function () {
       $("#node-input-homeAssistant").val(publishChoice(this));
-      // A node saved before the setting existed has none: it still writes
-      // Denon's text, so the dialog shows that.
+      // A node saved before the setting existed has none, which meant
+      // Denon's text: the dialog shows that, and since 7.0 says the node
+      // sends the receiver nothing until it is switched. The dialog never
+      // switches it by itself (its TCP node can't use neutral commands).
       if (this.receiverCommands === undefined || this.receiverCommands === null || this.receiverCommands === "") {
         $("#node-input-receiverCommands").val("denon");
       }
+      function receiverRows() {
+        $(".receiver-denon-removed").toggle($("#node-input-receiverCommands").val() === "denon");
+      }
+      $("#node-input-receiverCommands").on("change", receiverRows);
+      receiverRows();
       // The broker only while it publishes, the prefix only with discovery.
       function publishRows(event) {
         var broker = $("#node-input-broker").val();
@@ -133,8 +140,11 @@
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
   <div class="form-row"><label for="node-input-receiverCommands">Receiver commands</label><select id="node-input-receiverCommands">
     <option value="neutral">Neutral, for its device node (denon avr)</option>
-    <option value="denon">Denon text, for a TCP node (deprecated)</option>
+    <option value="denon">Denon text, for a TCP node (removed in 7.0: sends nothing)</option>
   </select></div>
+  <div class="form-tips receiver-denon-removed">Denon text was removed in 7.0, so this node sends the receiver nothing:
+    add a denon avr node (its host, and the Denon codes from Sources below as its Sources), wire output 1 to it and it back
+    into this node, remove the TCP nodes, then choose Neutral here. Sources then lists names.</div>
   <div class="form-row"><label for="node-input-sources">Sources</label><input type="text" id="node-input-sources" placeholder='neutral: ["shield", "playstation"]'></div>
   <div class="form-row"><label for="node-input-retryMs">Retry milliseconds</label><input type="number" id="node-input-retryMs"></div>
   <div class="form-row"><label for="node-input-maxAttempts">Maximum attempts</label><input type="number" id="node-input-maxAttempts"></div>
@@ -160,13 +170,16 @@
     <code>msg.avr_command = {operation: "query" | "power" | "main_zone" | "source" | "volume", power, mainZone, source,
     volumeDb, requestId, generation, attempt}</code>, for the receiver's device node, a <b>denon avr</b> node, which
     speaks its protocol and has its source codes; its readings come back as <code>msg.avr = {kind: "observed", power,
-    mainZone, source, volumeDb}</code>: wire its output back into this node. <b>Sources</b> is then a list of names. A
-    node saved before 6.7 writes Denon's text itself (deprecated, removed in 7.0, with a warning once per deploy and a
-    note on the status): its output 1 goes to a TCP node, and it reads the receiver's lines as
-    <code>msg.avr = {kind: "observed", line: msg.payload}</code>.</p>
+    mainZone, source, volumeDb}</code>: wire its output back into this node. <b>Sources</b> is a list of names.
+    Writing and reading Denon's text itself was removed in 7.0. A node saved with Receiver commands set to Denon text, or
+    saved before 6.7 without the setting, still has a TCP node on output 1 that can't use these commands, so it sends the
+    receiver nothing until the setting is switched: it warns once per deploy, and its status says
+    <code>receiver: add a denon avr node, then set Receiver commands to neutral</code>. Everything else it does carries
+    on. A Denon line wired into it (<code>msg.avr = {kind: "observed", line}</code>) isn't read: it warns once and shows
+    <code>Denon text not read</code>.</p>
   <p>Send activity requests as <code>msg.avr = {kind: "intent", requestId, generation, power: "on", source: "shield"}</code>. Omit <code>source</code> to preserve the current input, or use <code>power: "standby"</code> to stop the AVR.</p>
-  <p>Send volume requests as <code>msg.avr = {kind: "volume", requestId, mode: "absolute", valueDb: -50}</code> or use <code>mode: "relative"</code> with a positive or negative change. Volume is in dB, as are the bounds, results and published state; the receiver's 80 is 0 dB. A <code>value</code> in the receiver's own 0-98 was removed in 6.0: such a request is answered <code>volume_rejected</code> with reason <code>removed-volume-value</code>, with a warning in the log. A node saved before 5.0 with only its 0-98 bounds is an invalid configuration until <b>Minimum volume (dB)</b> and <b>Maximum volume (dB)</b> are set. The controller applies configured bounds, accumulates rapid relative requests, confirms fresh <code>MV</code> evidence and releases ownership so external adjustments are preserved.</p>
-  <p>Send <code>kind: "startup"</code> after deployment to discard stale observations and query the receiver; a volume request still pending then is reported as failed with reason <code>restart</code>. Send <code>kind: "refresh"</code> to re-read the receiver without disturbing work in flight. Output 1 connects to a denon avr node (or, with Denon text, a TCP output node); output 2 emits state plus ready, failed, rejected, superseded and volume results.</p>
+  <p>Send volume requests as <code>msg.avr = {kind: "volume", requestId, mode: "absolute", valueDb: -50}</code> or use <code>mode: "relative"</code> with a positive or negative change. Volume is in dB, as are the bounds, results and published state; the receiver's 80 is 0 dB. A <code>value</code> in the receiver's own 0-98 was removed in 6.0: such a request is answered <code>volume_rejected</code> with reason <code>removed-volume-value</code>, with a warning in the log. A node saved before 5.0 with only its 0-98 bounds is an invalid configuration until <b>Minimum volume (dB)</b> and <b>Maximum volume (dB)</b> are set. The controller applies configured bounds, accumulates rapid relative requests, confirms a fresh volume reading and releases ownership so external adjustments are preserved.</p>
+  <p>Send <code>kind: "startup"</code> after deployment to discard stale observations and query the receiver; a volume request still pending then is reported as failed with reason <code>restart</code>. Send <code>kind: "refresh"</code> to re-read the receiver without disturbing work in flight. Output 1 connects to a denon avr node (a node still set to Denon text sends nothing there); output 2 emits state plus ready, failed, rejected, superseded and volume results.</p>
   <p>While it has a request, output 2 also carries <code>msg.theatre = {kind: "target_state", target: "avr", requestId, generation, status, observedAt, details}</code>, so it can be wired straight back to a theatre activity controller. A ready state is stamped with the oldest receiver reading the request relies on, and a <code>refresh</code> is answered once the receiver reports again. A new request the receiver already satisfies is answered ready at once, from those readings; if one of them has never been taken, the receiver is read first.</p>
   <h3>Volume results</h3>
   <dl class="message-properties">

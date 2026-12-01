@@ -4,18 +4,33 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   REMOVED_VOLUME_VALUE,
-  QUERY_COMMAND,
-  formatVolumeCommand,
-  parseAvrLine,
-  transitionAvr,
+  transitionAvr as reduce,
   type AvrConfig,
+  type AvrMessage,
   type AvrState
 } from "../lib/avr-controller";
+import {QUERY_COMMAND, formatVolumeCommand, parseAvrLine} from "../lib/denon-protocol";
+import {denonCommand, denonReading, type NeutralAvrCommand} from "../lib/denon-avr";
+
+// The receiver speaks Denon's text; its device node (denon avr) translates.
+// These tests speak the receiver's text at the edges, through the device
+// node's own translation, and the controller in between is neutral.
+const receiver = {host: "receiver.invalid", port: 23, sources: {shield: "SAT/CBL", playstation: "GAME"}};
+function transitionAvr(state: Partial<AvrState> | undefined, msg: AvrMessage, avrConfig: AvrConfig, now: Date) {
+  const avr = msg.avr as {kind?: string; line?: unknown} | undefined;
+  if (avr?.kind === "observed" && typeof avr.line === "string") {
+    const readings = avr.line.split(/[\r\n]+/).filter(Boolean).map((line) => denonReading(line, receiver, now))
+      .filter((reading) => reading !== null)
+      .map(({kind: _kind, observedAt: _at, ...fields}) => fields);
+    msg = {avr: Object.assign({kind: "observed" as const}, ...readings)};
+  }
+  const result = reduce(state, msg, avrConfig, now);
+  return {...result, commands: result.commands.map((command) => ({...command, payload: denonCommand(command.avrCommand as NeutralAvrCommand, receiver)}))};
+}
 
 const config: AvrConfig = {
-  receiverCommands: "denon",
   area: "lounge",
-  sources: {shield: "SAT/CBL", playstation: "GAME"},
+  sources: {shield: "shield", playstation: "playstation"},
   retryMs: 1000,
   maxAttempts: 3,
   minVolumeDb: -80,
@@ -33,14 +48,14 @@ function readyState(lines = "PWON\rZMON\rSISAT/CBL\rMV31\r"): AvrState {
 }
 
 test("parses the Denon state used by the Lounge receiver", () => {
-  assert.deepEqual(parseAvrLine("PWON", config.sources), {field: "power", value: "on", line: "PWON"});
-  assert.deepEqual(parseAvrLine("PWSTANDBY", config.sources), {field: "power", value: "standby", line: "PWSTANDBY"});
-  assert.deepEqual(parseAvrLine("SISAT/CBL", config.sources), {
+  assert.deepEqual(parseAvrLine("PWON", receiver.sources), {field: "power", value: "on", line: "PWON"});
+  assert.deepEqual(parseAvrLine("PWSTANDBY", receiver.sources), {field: "power", value: "standby", line: "PWSTANDBY"});
+  assert.deepEqual(parseAvrLine("SISAT/CBL", receiver.sources), {
     field: "source", value: "shield", sourceCode: "SAT/CBL", line: "SISAT/CBL"
   });
-  assert.equal(parseAvrLine("MV315", config.sources)?.value, -48.5);
-  assert.equal(parseAvrLine("MV80", config.sources)?.value, 0);
-  assert.equal(parseAvrLine("MVMAX 96", config.sources), null);
+  assert.equal(parseAvrLine("MV315", receiver.sources)?.value, -48.5);
+  assert.equal(parseAvrLine("MV80", receiver.sources)?.value, 0);
+  assert.equal(parseAvrLine("MVMAX 96", receiver.sources), null);
 });
 
 test("formats whole and half-step volume commands", () => {
@@ -106,7 +121,7 @@ test("relative volume waits for fresh state and duplicate request IDs remain ine
     avr: {kind: "volume", requestId: "relative-query", mode: "relative", valueDb: -1}
   }, config, at(1));
   assert.equal(result.commands[0]!.payload, QUERY_COMMAND);
-  assert.equal(result.commands[0]!.avrCommand.operation, "volume-query");
+  assert.equal(result.commands[0]!.avrCommand.operation, "query", "a query, for the volume request");
 
   result = observed(result.state, "MV30", 1.1);
   assert.equal(result.commands[0]!.payload, "MV29\r");
@@ -350,7 +365,7 @@ test("a volume request is never confirmed by a reading from before the last comm
   assert.equal(result.commands[0]?.payload, "MV45\r");
   result = volume(result.state, "abs-40", "absolute", -40, 1.05);
   assert.deepEqual(volumeKinds(result), []);
-  assert.equal(result.commands[0]?.avrCommand.operation, "volume-query");
+  assert.equal(result.commands[0]?.avrCommand.operation, "query", "a query, for the volume request");
   // The receiver reports where the first command took it, then the new target.
   result = observed(result.state, "MV45", 1.2);
   assert.equal(result.commands[0]?.payload, "MV40\r");

@@ -145,7 +145,7 @@ return msg;</code></pre></div>
 <li><strong>Wire the sensor’s outputs.</strong><p>Output 1 (motion and presence) into the room’s occupancy fusion; output 2 (the light level) into its motion lighting policy.</p></li>
 <li><strong>Wire a power meter both ways.</strong><p>For a projector: the display controller’s output 3 into the power node, and its output back into the controller, which asks it for a reading when it needs one. For a scene’s End below: its output into the scene.</p></li>
 </ol>
-<p>The TV and the projector’s IR are wired the same way from the display controller: output 3 to a <a href="node-sony-bravia.html">sony bravia</a> node and back, and output 1 to a <a href="node-broadlink-ir.html">broadlink ir</a> node. See <a href="home-theatre.html">Run a home theatre</a>.</p>
+<p>The TV and the projector’s IR are wired the same way from the display controller: output 3 to a <a href="node-sony-bravia.html">sony bravia</a> node and back, and output 3 to a <a href="node-broadlink-ir.html">broadlink ir</a> node, with the controller’s <strong>Projector power</strong> set to set_power. Its output 1 sends nothing since 7.0. See <a href="home-theatre.html">Run a home theatre</a>.</p>
 </section>
 <section id="choose"><h2>Choose an adapter</h2>
 <div class="cards">
@@ -160,7 +160,7 @@ return msg;</code></pre></div>
 <div class="card"><h3>zigbee2mqtt power</h3><p>A Zigbee plug or meter paired with Zigbee2MQTT, as a power reading: a display controller’s projector power, or a scene’s End below.</p></div>
 <div class="card"><h3>shelly power</h3><p>A Shelly Gen2+ switch channel that meters power (<code>apower</code>), as a power reading for a display controller’s projector or a scene’s End below. It subscribes to the switch’s status, <code>events/rpc</code> and <code>online</code>.</p></div>
 <div class="card"><h3>sony bravia</h3><p>A Sony Bravia TV, for a display controller’s TV: its power over the TV’s own local REST API, with a pre-shared key. No broker.</p></div>
-<div class="card"><h3>broadlink ir</h3><p>A Broadlink RM4 mini infrared blaster, for a display controller’s projector power toggle: it sends learned codes over the local network. No broker.</p></div>
+<div class="card"><h3>broadlink ir</h3><p>A Broadlink RM4 mini infrared blaster, for a display controller’s projector power: it sends learned codes over the local network. No broker.</p></div>
 <div class="card"><h3>wled</h3><p>A WLED strip as a TV backlight, for a backlighting controller: on and off. It subscribes to its device topic’s <code>/g</code> and <code>/status</code>.</p></div>
 </div>
 <p>For any other device, the controller’s neutral commands and readings are the contract to map to; for a light, the room’s <a href="node-room-controller.html#light-contract">neutral light contract</a>.</p>

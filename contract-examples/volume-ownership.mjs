@@ -6,19 +6,20 @@ export const name = "volume-ownership";
 export function run() {
   const configuration = {
     area: "media-room",
-    sources: {streamer: "MEDIA"},
+    sources: {streamer: "streamer"},
     retryMs: 1000,
     maxAttempts: 2,
     // In dB; the receiver's 80 is 0 dB.
     minVolumeDb: -70,
     maxVolumeDb: -35
   };
+  // The receiver's device node's neutral readings.
   const inputs = [
-    {kind: "observed", line: "PWON\rZMON\rSIMEDIA\rMV30\r"},
+    {kind: "observed", power: "on", mainZone: "on", source: "streamer", volumeDb: -50},
     {kind: "volume", requestId: "volume-1", mode: "relative", valueDb: 1},
     {kind: "volume", requestId: "volume-2", mode: "relative", valueDb: 1},
-    {kind: "observed", line: "MV32"},
-    {kind: "observed", line: "MV28"}
+    {kind: "observed", volumeDb: -48},
+    {kind: "observed", volumeDb: -52}
   ];
 
   let result = transitionAvr(undefined, {avr: inputs[0]}, configuration, "2026-01-01T12:00:00.000Z");
@@ -30,12 +31,12 @@ export function run() {
       configuration,
       `2026-01-01T12:00:0${index + 1}.000Z`
     );
-    commands.push(...result.commands.map(({payload, avrCommand}) => ({payload, operation: avrCommand.operation})));
+    commands.push(...result.commands.map(({avrCommand}) => ({operation: avrCommand.operation, volumeDb: avrCommand.volumeDb})));
   }
 
   assert.deepEqual(commands, [
-    {payload: "MV31\r", operation: "volume"},
-    {payload: "MV32\r", operation: "volume"}
+    {operation: "volume", volumeDb: -49},
+    {operation: "volume", volumeDb: -48}
   ]);
   assert.equal(result.state.observed.volume, -52);
   assert.equal(result.state.volumeRequest, null);

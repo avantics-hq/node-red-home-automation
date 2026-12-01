@@ -256,6 +256,17 @@ function stopped(node: RuntimeNode, broker: ReturnType<typeof fakeBroker>, remov
   });
 }
 
+// A receiver's Denon lines as its device node (denon avr) reads them, and
+// the AVR controller's neutral commands as that node writes them: tests
+// speak the receiver's own text at the edges.
+const RECEIVER = {host: "receiver.invalid", port: 23, sources: {shield: "SAT/CBL", playstation: "GAME"}};
+function receiverReads(lines: string): Record<string, unknown> {
+  const fields = lines.split(/[\r\n]+/).filter(Boolean).map((line) => denonReading(line, RECEIVER, new Date()))
+    .filter((reading) => reading !== null).map(({kind: _kind, observedAt: _at, ...rest}) => rest);
+  return {avr: Object.assign({kind: "observed"}, ...fields)};
+}
+const receiverText = (message: unknown) => denonCommand((message as {avr_command: NeutralAvrCommand}).avr_command, RECEIVER);
+
 function traces(node: RuntimeNode): TraceRecord[] {
   return node.context().get("trace") as TraceRecord[];
 }
@@ -459,10 +470,11 @@ test("room adapter: a room saved before 6.0 is an invalid configuration until mi
   assert.notEqual((migrated.statuses.at(-1) as {text?: string} | undefined)?.text, "invalid configuration");
 });
 
-test("AVR adapter emits protocol commands and bounded traces", async (t) => {
+test("AVR adapter emits neutral commands and bounded traces", async (t) => {
   const {Constructor} = runtime(registerAvr);
   const node = new Constructor({
     area: "lounge",
+    receiverCommands: "neutral",
     sources: "{\"shield\":\"SAT/CBL\",\"playstation\":\"GAME\"}",
     retryMs: 2000,
     maxAttempts: 3
@@ -471,7 +483,7 @@ test("AVR adapter emits protocol commands and bounded traces", async (t) => {
 
   await receive<SendEnvelope>(
     node,
-    {avr: {kind: "observed", line: "PWON\rZMON\rSISAT/CBL\rMV31\r"}}
+    receiverReads("PWON\rZMON\rSISAT/CBL\rMV31\r")
   );
   const sent = await receive<SendEnvelope>(node, {
     avr: {
@@ -482,10 +494,10 @@ test("AVR adapter emits protocol commands and bounded traces", async (t) => {
       source: "playstation"
     }
   });
-  const payload = sent[0]?.[0]?.[0]?.payload;
-  assert.ok(Buffer.isBuffer(payload));
-  assert.equal(payload.toString(), "SIGAME\r");
-  assert.equal(sent[0]?.[0]?.[0]?.avr_command?.operation, "source");
+  const command = sent[0]?.[0]?.[0];
+  assert.equal(command?.payload, undefined, "no Denon text since 7.0");
+  assert.equal(receiverText(command), "SIGAME\r", "its device node's text");
+  assert.equal(command?.avr_command?.operation, "source");
   const trace = traces(node);
   assert.equal(trace.at(-1)?.component, "avr-controller");
   const accepted = trace.find((entry) => entry.event === "intent");
@@ -883,37 +895,96 @@ function fakeDisplayDevices(t: {after(fn: () => void): void}) {
 
 const displayConfig = {
   area: "lounge",
-  tvHost: "tv.invalid",
-  screenHost: "screen.invalid",
-  projectorPowerMeterHost: "projector.invalid",
+  projectorPower: "set-power",
   screenOpenPosition: 100
 };
 
-function powerToggles(node: RuntimeNode): number {
-  return (node.sent as Array<Array<Record<string, unknown> | null>>)
-    .filter((envelope) => envelope[0]?.payload === "power").length;
+// One of the example's display device nodes (by its type) answering a
+// message from the display's output 3, from the devices' values: the reply
+// that goes back into the display, or null when the message isn't its own.
+// Each change it makes is named in `changes`.
+const DISPLAY_DEVICE_TYPES = ["home-sony-bravia", "home-shelly-cover", "home-shelly-power", "home-device-broadlink-ir"];
+function displayDeviceAnswer(type: string, msg: Record<string, unknown>, devices: {tv: string; screen: number; projectorWatts: number},
+  changes: string[] = []): Record<string, unknown> | null {
+  const display = msg.display_command as (DisplayCommand & {power?: string}) | undefined;
+  const cover = msg.cover_command as {operation: string; position?: number} | undefined;
+  const observedAt = new Date().toISOString();
+  if (type === "home-shelly-cover" && cover) {
+    if (cover.operation !== "observe") {
+      changes.push("screen move");
+      devices.screen = cover.operation === "close" ? 0 : cover.operation === "open" ? 100 : cover.position ?? devices.screen;
+    }
+    return {cover: {kind: "observed", position: devices.screen, motion: "stopped", observedAt}};
+  }
+  if (type === "home-sony-bravia" && display?.device === "tv") {
+    if (display.operation === "set_power") {
+      changes.push("tv set power");
+      devices.tv = display.power!;
+    }
+    return {display: {kind: "observed", device: "tv", power: devices.tv, source: "device", generation: display.generation, observedAt}};
+  }
+  if (type === "home-shelly-power" && display?.device === "projector" && display.operation === "query_power") {
+    return {power: {kind: "observed", watts: devices.projectorWatts, observedAt}};
+  }
+  // The projector's IR node presses; its output isn't wired back.
+  if (type === "home-device-broadlink-ir" && display?.device === "projector" && display.operation === "set_power") changes.push("projector set power");
+  return null;
 }
 
-test("display node: without a TV host, the TV's commands go out on output 3 to a sony bravia node, whose readings it reads", async (t) => {
+// The projector's power commands, on output 3.
+function projectorPowerCommands(node: RuntimeNode): number {
+  return (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
+    .filter((msg) => {
+      const command = (msg as {display_command?: DisplayCommand}).display_command;
+      return command?.device === "projector" && command.operation === "set_power";
+    }).length;
+}
+
+// The display's device nodes (sony bravia, shelly cover, shelly power, and
+// broadlink ir, which answers nothing), answering what it has sent on output 3 since `from`, from
+// these devices' values. Returns how far it has served.
+async function serveDisplay(node: RuntimeNode, devices: {tv: "on" | "standby"; screen: number; watts: number}, from = 0): Promise<number> {
+  const sent = node.sent.length;
+  const commands = (node.sent as SendEnvelope[]).slice(from, sent).flatMap((envelope) => envelope[2] ?? []) as Array<Record<string, unknown>>;
+  const observedAt = new Date().toISOString();
+  for (const msg of commands) {
+    const display = msg.display_command as (DisplayCommand & {power?: string}) | undefined;
+    const cover = msg.cover_command as {operation: string; position?: number} | undefined;
+    if (cover) {
+      if (cover.operation === "set_position") devices.screen = cover.position ?? devices.screen;
+      else if (cover.operation === "open") devices.screen = 100;
+      else if (cover.operation === "close") devices.screen = 0;
+      await receive(node, {cover: {kind: "observed", position: devices.screen, motion: "stopped", observedAt}});
+    } else if (display?.device === "tv") {
+      if (display.operation === "set_power") devices.tv = display.power as "on" | "standby";
+      await receive(node, {display: {kind: "observed", device: "tv", power: devices.tv, source: "device", generation: display.generation, observedAt}});
+    } else if (display?.device === "projector" && display.operation === "query_power") {
+      await receive(node, {power: {kind: "observed", watts: devices.watts, observedAt}});
+    }
+    // The projector's set_power goes to its broadlink ir node, which presses: nothing comes back but its meter's reading.
+  }
+  return sent;
+}
+
+test("display node: the TV's commands go out on output 3 to a sony bravia node, whose readings it reads", async (t) => {
   const devices = fakeDisplayDevices(t);
   const asked: string[] = [];
-  const screenAndMeter = globalThis.fetch;
+  const bravia = globalThis.fetch;
   globalThis.fetch = ((url: string | URL | Request, init?: RequestInit) => {
     asked.push(String(url instanceof Request ? url.url : url));
-    return screenAndMeter(url, init);
+    return bravia(url, init);
   }) as typeof fetch;
-  const node = new (runtime(registerDisplay).Constructor)({...displayConfig, tvHost: ""});
+  const node = new (runtime(registerDisplay).Constructor)(displayConfig);
   const tv = new (runtime(registerSonyBravia, {psk: "synthetic"}).Constructor)({host: "tv.invalid"});
   t.after(() => close(node));
   t.after(() => close(tv));
-  assert.deepEqual(node.errors, [], "no TV host is valid");
-  assert.ok(!node.warnings.some((warning) => /TV host/.test(String(warning))), "and not deprecated");
+  assert.deepEqual([node.errors, node.warnings], [[], []]);
   await receive(node, {display: {kind: "startup"}});
   await wait(50);
-  const commands = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? []);
-  assert.deepEqual(commands.map((msg) => [msg.payload, (msg as {display_command?: DisplayCommand}).display_command?.device]), [["query", "tv"]]);
-  assert.ok(asked.some((url) => url.includes("Cover.GetStatus")) && !asked.some((url) => url.includes("tv.invalid")),
-    "the screen and meter still direct; the TV only through its node");
+  const commands = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
+    .filter((msg) => (msg as {display_command?: DisplayCommand}).display_command?.device === "tv");
+  assert.deepEqual(commands.map((msg) => msg.payload), ["query"]);
+  assert.equal(asked.length, 0, "the controller itself connects to nothing");
   // Wired on: the bravia node reads the TV and its reading goes back in.
   const readings: Array<Record<string, unknown>> = [];
   for (const command of commands) {
@@ -931,12 +1002,10 @@ test("display node: without a TV host, the TV's commands go out on output 3 to a
   assert.deepEqual(await receive(tv, {payload: "anything"}), []);
 });
 
-test("display node: without a screen host, the screen's commands go out on output 3 as cover commands, and a cover node's readings come back", async (t) => {
-  fakeDisplayDevices(t);
-  const node = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)({...displayConfig, screenHost: ""});
+test("display node: the screen's commands go out on output 3 as cover commands, and a cover node's readings come back", async (t) => {
+  const node = new (runtime(registerDisplay).Constructor)(displayConfig);
   t.after(() => close(node));
-  assert.deepEqual(node.errors, [], "no screen host is valid");
-  assert.ok(!node.warnings.some((warning) => /^Screen controller host/.test(String(warning))), "and not deprecated");
+  assert.deepEqual(node.errors, []);
   await receive(node, {display: {kind: "startup"}});
   await wait(50);
   const covers = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
@@ -946,22 +1015,15 @@ test("display node: without a screen host, the screen's commands go out on outpu
   await receive(node, {payload: 0, cover: {kind: "observed", position: 0, motion: "stopped", observedAt: new Date().toISOString()}});
   const screen = (savedState(node) as {observed: {screen: {position: number; state: string; source: string}}}).observed.screen;
   assert.deepEqual([screen.position, screen.state, screen.source], [0, "closed", "device"]);
-  // Its own screen host, when set, warns once.
-  const own = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(displayConfig);
-  t.after(() => close(own));
-  assert.equal(own.warnings.filter((warning) => /^Screen controller host is deprecated and will be removed in 7\.0/.test(String(warning))).length, 1);
 });
 
 test("a shelly power node through a broker answers a display controller's every projector query, steady draw included", async (t) => {
-  fakeDisplayDevices(t);
   const broker = fakeBroker();
   builtNodes.set("broker-shelly-power", broker);
   const meter = new (runtime(registerShellyPower).Constructor)({id: "projector-meter", topicPrefix: "shellyplus1pm-test", channel: 1, broker: "broker-shelly-power"});
-  const {projectorPowerMeterHost: _meter, ...withoutMeter} = displayConfig;
-  const display = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(withoutMeter);
+  const display = new (runtime(registerDisplay).Constructor)(displayConfig);
   for (const node of [meter, display]) t.after(() => close(node));
   assert.deepEqual(meter.errors, []);
-  assert.ok(!display.warnings.some((warning) => /^Projector power meter host/.test(String(warning))), "no meter host: not deprecated");
   assert.deepEqual([...broker.subscriptions.keys()].sort(),
     ["shellyplus1pm-test/events/rpc", "shellyplus1pm-test/online", "shellyplus1pm-test/status/switch:1"]);
   broker.connect();
@@ -969,7 +1031,9 @@ test("a shelly power node through a broker answers a display controller's every 
   let queried = 0;
   let answered = 0;
   const serve = async () => {
-    const queries = (display.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? []).slice(queried);
+    const queries = (display.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
+      .filter((msg) => (msg as {display_command?: DisplayCommand}).display_command?.operation === "query_power" &&
+        (msg as {display_command?: DisplayCommand}).display_command?.device === "projector").slice(queried);
     queried += queries.length;
     for (const query of queries) {
       await receive(meter, query as Record<string, unknown>);
@@ -993,29 +1057,36 @@ test("a shelly power node through a broker answers a display controller's every 
   const lonely = new (runtime(registerShellyPower).Constructor)({id: "shelly-power-lonely", topicPrefix: "x"});
   t.after(() => close(lonely));
   assert.match(String(lonely.errors[0]), /choose its MQTT broker/);
-  // Its own meter host, when set, warns once.
-  const own = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(displayConfig);
-  t.after(() => close(own));
-  assert.equal(own.warnings.filter((warning) => /^Projector power meter host is deprecated and will be removed in 7\.0/.test(String(warning))).length, 1);
 });
 
-test("display node: its own TV host still works but is deprecated: a warning once per deploy, and a note on the status", async (t) => {
-  fakeDisplayDevices(t);
-  const node = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(displayConfig);
-  t.after(() => close(node));
-  const tvWarnings = () => node.warnings.filter((warning) => /^TV host/.test(String(warning)));
-  assert.equal(tvWarnings().length, 1);
-  assert.match(String(tvWarnings()[0]), /TV host is deprecated and will be removed in 7\.0: clear it, and wire a sony bravia node/);
-  await receive(node, {display: {kind: "startup"}});
-  await wait(50);
-  // With the screen host set too, both are named.
-  // A node saved before the projector power setting keeps the toggles, deprecated too.
-  assert.match((node.statuses.at(-1) as {text: string}).text, / · TV host, screen host, meter host, power toggle are deprecated$/);
-  assert.equal(tvWarnings().length, 1);
-  const tvCommands = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
-    .filter((msg) => (msg as {display_command?: DisplayCommand}).display_command?.device === "tv");
-  assert.deepEqual(tvCommands, [], "its own connection answers the TV's commands");
-  assert.equal((savedState(node) as {observed: {tv?: {power: string}}}).observed.tv?.power, "standby");
+test("7.0: a display's own TV, screen and meter hosts are ignored, each said once, its status naming the node to add (D3-D5)", async (t) => {
+  const asked: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    asked.push(String(url));
+    return new Response("{}", {status: 200});
+  }) as typeof fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  // As saved by 6.x, the meter host under either name (the one before 5.0 included).
+  for (const meter of [{projectorPowerMeterHost: "meter.invalid"}, {projectorMeterHost: "old-meter.invalid"}]) {
+    const node = new (runtime(registerDisplay).Constructor)({...displayConfig, tvHost: "tv.invalid", screenHost: "screen.invalid", ...meter});
+    t.after(() => close(node));
+    assert.deepEqual(node.errors, [], "still valid");
+    for (const [pattern, host] of [[/^TV host was removed in 7\.0 and is ignored: wire a sony bravia node/, "TV"],
+      [/^Screen controller host was removed in 7\.0 and is ignored: wire a cover node/, "screen"],
+      [/^Projector power meter host was removed in 7\.0 and is ignored: wire a power meter node/, "meter"]] as const) {
+      assert.equal(node.warnings.filter((warning) => pattern.test(String(warning))).length, 1, host);
+    }
+    await receive(node, {display: {kind: "startup"}});
+    await wait(50);
+    assert.match((node.statuses.at(-1) as {text: string}).text,
+      / · TV host: add a sony bravia node on output 3 · screen host: add a shelly cover node on output 3 · meter host: add a shelly power node on output 3$/);
+    // Every device is still asked, through output 3; nothing directly.
+    const devices = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
+      .map((msg) => (msg as {display_command?: DisplayCommand}).display_command?.device ?? "screen").sort();
+    assert.deepEqual(devices, ["projector", "screen", "tv"]);
+    assert.deepEqual(asked, []);
+  }
 });
 
 // A Broadlink node on a blaster in memory, in place of UDP.
@@ -1068,14 +1139,27 @@ test("broadlink ir node: a projector's set_power on is one press; standby is a p
   assert.equal(single.device.sent.length, 1);
 });
 
-test("display node: a new node sends the projector's set_power on output 3; a node saved before keeps toggles on output 1, deprecated (L2)", async (t) => {
-  fakeDisplayDevices(t);
-  const fresh = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)({...displayConfig, projectorPower: "set-power"});
+test("7.0: a display saved with projector toggles sends the projector nothing until switched, says so, and runs the rest of its job (D2)", async (t) => {
+  const removed = (warning: unknown) => /^Projector power by toggle \(output 1\) was removed in 7\.0, so this node sends the projector nothing/.test(String(warning));
+  const fresh = new (runtime(registerDisplay).Constructor)(displayConfig);
   t.after(() => close(fresh));
-  assert.ok(!fresh.warnings.some((warning) => /Projector power by toggle/.test(String(warning))));
-  const saved = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(displayConfig);
-  t.after(() => close(saved));
-  assert.equal(saved.warnings.filter((warning) => /^Projector power by toggle \(output 1\) is deprecated and will be removed in 7\.0/.test(String(warning))).length, 1);
+  assert.deepEqual(fresh.warnings.filter(removed), []);
+  // Saved before the setting existed (which meant toggles), and saved with "toggle".
+  const {projectorPower: _power, ...unset} = displayConfig;
+  for (const saved of [unset, {...unset, projectorPower: "toggle"}]) {
+    const node = new (runtime(registerDisplay).Constructor)(saved);
+    t.after(() => close(node));
+    assert.deepEqual(node.errors, [], "still valid");
+    assert.equal(node.warnings.filter(removed).length, 1);
+    await receive(node, {display: {kind: "intent", requestId: "projector-1", generation: 1, mode: "projector"}});
+    const devices = {tv: "on" as const, screen: 0, watts: 2};
+    let served = 0;
+    for (let round = 0; round < 4; round += 1) served = await serveDisplay(node, devices, served);
+    assert.equal(projectorPowerCommands(node), 0, "no set_power for the projector");
+    assert.ok((node.sent as SendEnvelope[]).every((envelope) => !envelope[0]), "and nothing on output 1, where its IR node is");
+    assert.ok((node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? []).length > 0, "the other devices still asked");
+    assert.match((node.statuses.at(-1) as {text: string}).text, / · projector: wire broadlink ir to output 3, then set Projector power to set power$/);
+  }
 });
 
 test("broadlink ir node: no code, or a locked blaster, fails the toggle with the reason", async (t) => {
@@ -1120,36 +1204,16 @@ test("sony bravia node: an unreachable TV shows on its status and is reported to
   assert.ok(!JSON.stringify([failure, tv.statuses]).includes("synthetic"), "the key never leaves");
 });
 
-test("display node: a flow file naming only projectorMeterHost (removed in 6.0) is an invalid configuration that says what to set", async () => {
-  const {projectorPowerMeterHost: _new, ...base} = displayConfig;
-  const old = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)({...base, projectorMeterHost: "old-meter.invalid"});
-  assert.equal((old.statuses.at(-1) as {text?: string}).text, "invalid configuration");
-  assert.match(String(old.errors[0]), /projectorMeterHost was removed in 6\.0: set Projector power meter host/);
-  // Beside the new setting, the old name is ignored.
-  const both = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)({...base, projectorPowerMeterHost: "new-meter.invalid", projectorMeterHost: "old-meter.invalid"});
-  assert.deepEqual(both.errors, []);
-  await close(both);
-});
-
-test("display node: with no power meter host, it asks for the projector's power on output 3 and reads what the flow sends", async (t) => {
-  const devices = fakeDisplayDevices(t);
-  const asked: string[] = [];
-  const fakeFetch = globalThis.fetch;
-  globalThis.fetch = ((url: string | URL | Request, init?: RequestInit) => {
-    asked.push(String(url instanceof Request ? url.url : url));
-    return fakeFetch(url, init);
-  }) as typeof fetch;
-  const {projectorPowerMeterHost: _meter, ...withoutMeter} = displayConfig;
-  const node = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(withoutMeter);
+test("display node: it asks for the projector's power on output 3 and reads what the flow sends", async (t) => {
+  const node = new (runtime(registerDisplay).Constructor)(displayConfig);
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
   await receive(node, {display: {kind: "startup"}});
   await wait(50);
-  const queries = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? []);
+  const queries = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
+    .filter((msg) => (msg as {display_command?: DisplayCommand}).display_command?.device === "projector");
   assert.deepEqual(queries.map(({payload}) => payload), ["query"]);
   assert.equal((queries[0] as {display_command?: DisplayCommand}).display_command?.operation, "query_power");
-  assert.ok(!asked.some((url) => url.includes("Switch.GetStatus")), "no built-in meter");
-  assert.equal(devices.watts, 2);
   // The flow's reading, as any adapter would send it.
   await receive(node, {display: {kind: "observed", device: "projector", power: "standby", source: "plug"}});
   const state = savedState(node) as {observed: {projector: {power: string; watts: number | null; source: string}}};
@@ -1162,13 +1226,14 @@ test("display node: with no power meter host, it asks for the projector's power 
 });
 
 async function displayStartingProjector(t: {after(fn: () => void): void}) {
-  const devices = fakeDisplayDevices(t);
-  const {Constructor} = runtime(registerDisplay, {tvPsk: "synthetic"}, STORE);
+  const devices = {tv: "on" as "on" | "standby", screen: 0, watts: 2};
+  const {Constructor} = runtime(registerDisplay, {}, STORE);
   const before = new Constructor(displayConfig);
   await receive<SendEnvelope>(before, {display: {kind: "intent", requestId: "display-restart", generation: 1, mode: "projector"}});
-  await wait(200);
+  let served = 0;
+  for (let round = 0; round < 4; round += 1) served = await serveDisplay(before, devices, served);
   assert.equal((savedState(before).pending as Record<string, unknown>).operation, "projector_start");
-  assert.equal(powerToggles(before), 1);
+  assert.equal(projectorPowerCommands(before), 1);
   await close(before);
   return {Constructor, before, devices};
 }
@@ -1186,19 +1251,23 @@ test("display adapter recovers a projector start that timed out during a restart
 
   const after = new Constructor(displayConfig);
   t.after(() => close(after));
-  await wait(300);
+  await wait(50);
   assert.equal(savedState(after).failure, null);
   await receive<SendEnvelope>(after, {display: {kind: "startup"}});
-  await wait(300);
+  let served = 0;
+  for (let round = 0; round < 10 && savedState(after).phase !== "ready"; round += 1) {
+    served = await serveDisplay(after, devices, served);
+    await wait(20);
+  }
   const recovered = savedState(after);
   assert.equal(recovered.phase, "ready");
   assert.equal(recovered.failure, null);
   assert.equal(recovered.blockedGeneration, null);
-  assert.equal(powerToggles(after), 0);
+  assert.equal(projectorPowerCommands(after), 0);
   assert.equal(traces(after).some((entry) => entry.outcome === "failed"), false);
 });
 
-test("display adapter redeploy during warm-up never toggles the projector again", async (t) => {
+test("display adapter redeploy during warm-up never commands the projector again", async (t) => {
   // dev-review: a startup during warm-up used to re-issue the start toggle,
   // switching the warming projector off. The start in flight is now kept.
   const {Constructor, devices} = await displayStartingProjector(t);
@@ -1206,19 +1275,20 @@ test("display adapter redeploy during warm-up never toggles the projector again"
 
   const after = new Constructor(displayConfig);
   t.after(() => close(after));
-  await wait(300);
-  assert.equal(powerToggles(after), 0);
+  await wait(50);
+  assert.equal(projectorPowerCommands(after), 0);
   await receive<SendEnvelope>(after, {display: {kind: "startup"}});
-  await wait(300);
-  assert.equal(powerToggles(after), 0);
+  let served = 0;
+  for (let round = 0; round < 2; round += 1) served = await serveDisplay(after, devices, served);
+  assert.equal(projectorPowerCommands(after), 0);
   assert.equal((savedState(after).pending as Record<string, unknown>).operation, "projector_start");
 });
 
 test("AVR adapter recovers a source change whose retries ran out during a restart", async (t) => {
   const {Constructor} = runtime(registerAvr, {}, STORE);
-  const avrConfig = {area: "lounge", sources: "{\"shield\":\"SAT/CBL\",\"playstation\":\"GAME\"}", retryMs: 1000, maxAttempts: 3};
+  const avrConfig = {area: "lounge", receiverCommands: "neutral", sources: "{\"shield\":\"SAT/CBL\",\"playstation\":\"GAME\"}", retryMs: 1000, maxAttempts: 3};
   const before = new Constructor(avrConfig);
-  await receive<SendEnvelope>(before, {avr: {kind: "observed", line: "PWON\rZMON\rSISAT/CBL\rMV31\r"}});
+  await receive<SendEnvelope>(before, receiverReads("PWON\rZMON\rSISAT/CBL\rMV31\r"));
   await receive<SendEnvelope>(before, {avr: {kind: "intent", requestId: "avr-restart", generation: 1, power: "on", source: "playstation"}});
   await close(before);
   const state = savedState(before);
@@ -1231,7 +1301,7 @@ test("AVR adapter recovers a source change whose retries ran out during a restar
   t.after(() => close(after));
   await wait(50);
   await receive<SendEnvelope>(after, {avr: {kind: "startup"}});
-  await receive<SendEnvelope>(after, {avr: {kind: "observed", line: "PWON\rZMON\rSIGAME\rMV31\r"}});
+  await receive<SendEnvelope>(after, receiverReads("PWON\rZMON\rSIGAME\rMV31\r"));
   const recovered = savedState(after);
   assert.equal(recovered.phase, "ready");
   assert.equal(recovered.blockedGeneration, null);
@@ -1323,9 +1393,8 @@ test("wired contract and activity controller never lose a request to a recovery 
   assert.equal(contractState.generation, state.desired.generation);
 });
 
-test("AVR adapter rejects a configuration the reducer would reject, at deploy", () => {
+test("AVR adapter rejects a configuration the reducer would reject, at deploy (Denon codes are its device node's since 7.0)", () => {
   for (const [label, overrides, reason] of [
-    ["lowercase source code", {sources: "{\"shield\":\"sat/cbl\"}"}, /Denon source codes/],
     ["minimum volume above maximum", {minVolumeDb: -10, maxVolumeDb: -20}, /volume bounds/]
   ] as const) {
     const {Constructor} = runtime(registerAvr);
@@ -1423,12 +1492,8 @@ test("the example theatre flow reaches ready with no translation and stays ready
     const register = registers[entry.type];
     if (!register) continue;
     // What the example leaves for the user to fill in.
-    const config = entry.type === "home-display-mode-controller"
-      ? {...entry, tvHost: "tv.example", screenHost: "screen.example", projectorPowerMeterHost: "meter.example"}
-      : entry.type === "home-theatre-state-contract"
-        ? {...entry, area: "lounge"}
-        : entry;
-    const node = new (runtime(register, {tvPsk: "example"}).Constructor)(config);
+    const config = entry.type === "home-theatre-state-contract" ? {...entry, area: "lounge"} : entry;
+    const node = new (runtime(register).Constructor)(config);
     assert.deepEqual(node.errors, [], entry.type);
     nodes.set(entry.id, node);
     t.after(() => close(node));
@@ -1464,7 +1529,7 @@ test("the example theatre flow reaches ready with no translation and stays ready
         const code = query.slice(0, 2) as keyof typeof devices.avr;
         if (!query.endsWith("?")) devices.avr[code] = query.slice(2);
         const reading = denonReading(code + devices.avr[code], exampleReceiver, new Date());
-        queue.push([avrId, reading ? {avr: reading} : {avr: {kind: "observed", line: code + devices.avr[code]}}]);
+        if (reading) queue.push([avrId, {avr: reading}]);
       }
     } else if (name === "source commands") {
       const command = msg.sourceCommand as {operation: string; generation: number; sourceId: string};
@@ -1518,6 +1583,10 @@ test("the example theatre flow reaches ready with no translation and stays ready
           route(id, msg);
         } else if (entry.type === "debug") {
           device(String(entry.name), msg);
+        } else if (DISPLAY_DEVICE_TYPES.includes(entry.type)) {
+          // The display's device nodes, each answering back into the display.
+          const reply = displayDeviceAnswer(entry.type, msg, devices, undefined);
+          if (reply) queue.push([idOf("home-display-mode-controller"), reply]);
         } else if (entry.type === "home-device-denon-avr") {
           // The receiver, behind the example's denon avr node.
           device("avr commands", msg);
@@ -1649,12 +1718,8 @@ test("the example theatre flow, started with nothing saved while the devices sho
     const register = registers[entry.type];
     if (!register) continue;
     // What the example leaves for the user to fill in.
-    const config = entry.type === "home-display-mode-controller"
-      ? {...entry, tvHost: "tv.example", screenHost: "screen.example", projectorPowerMeterHost: "meter.example"}
-      : entry.type === "home-theatre-state-contract"
-        ? {...entry, area: "lounge"}
-        : entry;
-    const node = new (runtime(register, {tvPsk: "example"}).Constructor)(config);
+    const config = entry.type === "home-theatre-state-contract" ? {...entry, area: "lounge"} : entry;
+    const node = new (runtime(register).Constructor)(config);
     assert.deepEqual(node.errors, [], entry.type);
     nodes.set(entry.id, node);
     t.after(() => close(node));
@@ -1691,7 +1756,7 @@ test("the example theatre flow, started with nothing saved while the devices sho
         if (!query.endsWith("?")) changes.push(`avr ${query}`);
         if (!query.endsWith("?")) devices.avr[code] = query.slice(2);
         const reading = denonReading(code + devices.avr[code], exampleReceiver, new Date());
-        queue.push([avrId, reading ? {avr: reading} : {avr: {kind: "observed", line: code + devices.avr[code]}}]);
+        if (reading) queue.push([avrId, {avr: reading}]);
       }
     } else if (name === "source commands") {
       const command = msg.sourceCommand as {operation: string; generation: number; sourceId: string};
@@ -1745,6 +1810,10 @@ test("the example theatre flow, started with nothing saved while the devices sho
           route(id, msg);
         } else if (entry.type === "debug") {
           device(String(entry.name), msg);
+        } else if (DISPLAY_DEVICE_TYPES.includes(entry.type)) {
+          // The display's device nodes, each answering back into the display.
+          const reply = displayDeviceAnswer(entry.type, msg, devices, changes);
+          if (reply) queue.push([idOf("home-display-mode-controller"), reply]);
         } else if (entry.type === "home-device-denon-avr") {
           // The receiver, behind the example's denon avr node.
           device("avr commands", msg);
@@ -2005,12 +2074,10 @@ test("an Apollo R PRO-1 through a broker: its entities, a retained baseline whil
 });
 
 test("a display controller's every request gets its projector reading from a zigbee2mqtt power node, even with a steady draw", async (t) => {
-  fakeDisplayDevices(t);
   const broker = fakeBroker();
   builtNodes.set("broker-projector", broker);
   const meter = new (runtime(registerZ2mPower).Constructor)({id: "projector-power", baseTopic: "z2m", friendlyName: "projector", broker: "broker-projector"});
-  const {projectorPowerMeterHost: _meter, ...withoutMeter} = displayConfig;
-  const display = new (runtime(registerDisplay, {tvPsk: "synthetic"}).Constructor)(withoutMeter);
+  const display = new (runtime(registerDisplay).Constructor)(displayConfig);
   for (const node of [meter, display]) t.after(() => close(node));
   broker.connect();
   // Wired as the flow is: the display's queries (output 3) into the meter;
@@ -2019,7 +2086,9 @@ test("a display controller's every request gets its projector reading from a zig
   let queried = 0;
   let answered = 0;
   const serve = async () => {
-    const queries = (display.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? []).slice(queried);
+    const queries = (display.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
+      .filter((msg) => (msg as {display_command?: DisplayCommand}).display_command?.operation === "query_power" &&
+        (msg as {display_command?: DisplayCommand}).display_command?.device === "projector").slice(queried);
     queried += queries.length;
     for (const query of queries) {
       await receive(meter, query as Record<string, unknown>);
@@ -2211,7 +2280,7 @@ test("every adapter shows the same badge for a configuration it cannot use, and 
     ["source capability", registerSource, {area: "room", sources: "{not json"}, /JSON/],
     ["theatre activity", registerTheatreActivity, {area: "room", activityProfiles: "{not json"}, /JSON/],
     ["theatre state contract", registerTheatreStateContract, {area: "room", activities: "{not json"}, /./],
-    ["display", registerDisplay, {area: "room", tvHost: "", screenHost: "", projectorMeterHost: "old.invalid"}, /projectorMeterHost was removed in 6\.0/],
+    ["display", registerDisplay, {area: "room", pollMs: "often"}, /poll interval must be a number/],
     ["sony bravia", registerSonyBravia, {host: ""}, /host/],
     ["motion", registerMotion, {area: "room", onTargets: "[1]"}, /targets/],
     ["switch", registerSwitch, {area: "room", targets: "{not json"}, /JSON|targets/]
@@ -2229,7 +2298,7 @@ test("an emptied or non-numeric number setting is an invalid configuration that 
   // One node per family; the setting is otherwise valid config for that node.
   const cases: Array<[string, NodeInitializer, Record<string, unknown>, string]> = [
     ["receiver", registerAvr, {area: "a", sources: "{}", retryMs: ""}, "retry interval"],
-    ["display", registerDisplay, {area: "a", tvHost: "tv", screenHost: "s", projectorPowerMeterHost: "m", tvTimeoutMs: "  "}, "TV timeout"],
+    ["display", registerDisplay, {area: "a", tvTimeoutMs: "  "}, "TV timeout"],
     ["source", registerSource, {area: "a", sources: "{\"streamer\":{\"activation\":\"command\",\"deactivation\":\"command\",\"confirmation\":\"active\"}}", pollMs: "abc"}, "poll interval"],
     ["backlighting", registerBacklighting, {area: "a", maxAttempts: ""}, "max attempts"],
     ["activity lighting", registerActivityLighting, {area: "a", profiles: "{\"off\":{\"targets\":[],\"values\":{}}}", confirmationTimeoutMs: ""}, "confirmation timeout"],
@@ -2400,7 +2469,7 @@ test("an emptied JSON or text setting is an invalid configuration that names the
 });
 
 test("the display's projector fallback reads \"true\" as on", async (t) => {
-  const node = new (runtime(registerDisplay, {tvPsk: "key"}).Constructor)({tvHost: "tv", screenHost: "s", projectorPowerMeterHost: "m", projectorPowerFallback: "true"});
+  const node = new (runtime(registerDisplay).Constructor)({...displayConfig, projectorPowerFallback: "true"});
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
   assert.equal(normaliseDisplayConfig({projectorPowerFallback: "true"}).projectorPowerFallback, true);
@@ -2933,14 +3002,14 @@ test("a new theatre contract with discovery needs only a base topic and a displa
 test("receiver publishing: off unless switched on; then power, source and volume as they change", async (t) => {
   const avrRuntime = runtime(registerAvr);
   const sources = JSON.stringify({shield: "SAT/CBL", playstation: "GAME"});
-  const quiet = new avrRuntime.Constructor({id: "a0", area: "den", sources});
+  const quiet = new avrRuntime.Constructor({id: "a0", area: "den", receiverCommands: "neutral", sources});
   t.after(() => close(quiet));
   avrRuntime.events.emit("flows:started");
   assert.deepEqual(quiet.sent, []);
-  const quietReading = await receive<SendEnvelope>(quiet, {avr: {kind: "observed", line: "PWON\rZMON\rSISAT/CBL\rMV31\r"}});
+  const quietReading = await receive<SendEnvelope>(quiet, receiverReads("PWON\rZMON\rSISAT/CBL\rMV31\r"));
   assert.ok(quietReading.every((envelope) => !envelope[2]), "nothing on output 3");
 
-  const {config, broker} = withBroker({id: "a1", area: "den", sources, publishState: true, discovery: true});
+  const {config, broker} = withBroker({id: "a1", area: "den", receiverCommands: "neutral", sources, publishState: true, discovery: true});
   const node = new avrRuntime.Constructor(config);
   t.after(() => close(node));
   broker.connect();
@@ -2952,7 +3021,7 @@ test("receiver publishing: off unless switched on; then power, source and volume
     "home/den/receiver/availability"
   ], "nothing known yet, so no state");
   let from = broker.published.length;
-  const first = await receive<SendEnvelope>(node, {avr: {kind: "observed", line: "PWON\rZMON\rSISAT/CBL\rMV31\r"}});
+  const first = await receive<SendEnvelope>(node, receiverReads("PWON\rZMON\rSISAT/CBL\rMV31\r"));
   assert.ok(first.every((envelope) => !envelope[2]), "its publication output quiet");
   assert.deepEqual(mqttOut(broker, from).map(({topic, payload}) => [topic, payload]), [
     ["home/den/receiver/power/state", "ON"],
@@ -2960,11 +3029,11 @@ test("receiver publishing: off unless switched on; then power, source and volume
     ["home/den/receiver/volume/state", "-49"]
   ], "in dB");
   from = broker.published.length;
-  await receive<SendEnvelope>(node, {avr: {kind: "observed", line: "MV315\r"}});
+  await receive<SendEnvelope>(node, receiverReads("MV315\r"));
   assert.deepEqual(mqttOut(broker, from).map(({topic, payload}) => [topic, payload]),
     [["home/den/receiver/volume/state", "-48.5"]], "only what changed");
   from = broker.published.length;
-  await receive<SendEnvelope>(node, {avr: {kind: "observed", line: "MV315\r"}});
+  await receive<SendEnvelope>(node, receiverReads("MV315\r"));
   assert.deepEqual(mqttOut(broker, from), []);
   const entry = started[0]?.payload as Record<string, unknown>;
   assert.deepEqual([entry.name, entry.device_class, (entry.device as {name: string}).name], ["Power", "power", "den Receiver"]);
@@ -2973,7 +3042,7 @@ test("receiver publishing: off unless switched on; then power, source and volume
 test("receiver volume number: a set from Home Assistant takes the receiver's own bounded, confirmed volume path", async (t) => {
   const avrRuntime = runtime(registerAvr);
   const sources = JSON.stringify({shield: "SAT/CBL"});
-  const {config, broker} = withBroker({id: "a2", area: "den", sources, minVolumeDb: -70, maxVolumeDb: -30, publishState: true, discovery: true});
+  const {config, broker} = withBroker({id: "a2", area: "den", receiverCommands: "neutral", sources, minVolumeDb: -70, maxVolumeDb: -30, publishState: true, discovery: true});
   const node = new avrRuntime.Constructor(config);
   t.after(() => close(node));
   broker.connect();
@@ -2982,17 +3051,17 @@ test("receiver volume number: a set from Home Assistant takes the receiver's own
   assert.deepEqual([entry.command_topic, entry.state_topic, entry.min, entry.max, entry.step, entry.unit_of_measurement],
     ["home/den/receiver/volume/set", "home/den/receiver/volume/state", -70, -30, 0.5, "dB"]);
 
-  await receive(node, {avr: {kind: "observed", line: "PWON\rZMON\rSISAT/CBL\rMV31\r"}});
+  await receive(node, receiverReads("PWON\rZMON\rSISAT/CBL\rMV31\r"));
   const settled = () => new Promise((resolve) => setTimeout(resolve, 350));
   let sentBefore = node.sent.length;
   // From Home Assistant, through its Broker.
   broker.deliver("home/den/receiver/volume/set", "-45.0");
   assert.equal(node.sent.length, sentBefore, "held while newer sets may come");
   await settled();
-  const commands = (node.sent.slice(sentBefore) as SendEnvelope[]).flatMap((envelope) => envelope[0] ?? []).map(({payload}) => String(payload));
+  const commands = (node.sent.slice(sentBefore) as SendEnvelope[]).flatMap((envelope) => envelope[0] ?? []).map(receiverText);
   assert.deepEqual(commands, ["MV35\r"], "sent to the receiver as any volume request is");
   const from = broker.published.length;
-  const confirmed = await receive<SendEnvelope>(node, {avr: {kind: "observed", line: "MV35\r"}});
+  const confirmed = await receive<SendEnvelope>(node, receiverReads("MV35\r"));
   const results = confirmed.flatMap((envelope) => envelope[1] ?? []).map((message) => (message as {avr?: {kind: string}}).avr?.kind);
   assert.ok(results.includes("volume_ready"), JSON.stringify(results));
   assert.deepEqual(mqttOut(broker, from).map(({topic, payload}) => [topic, payload]),
@@ -3007,7 +3076,7 @@ test("receiver volume number: a set from Home Assistant takes the receiver's own
   }
 
   // With the receiver off, the request is rejected the usual way.
-  await receive(node, {avr: {kind: "observed", line: "PWSTANDBY\r"}});
+  await receive(node, receiverReads("PWSTANDBY\r"));
   sentBefore = node.sent.length;
   broker.deliver("home/den/receiver/volume/set", "-60");
   await settled();
@@ -3056,10 +3125,33 @@ test("a neutral AVR controller and a denon avr node, over a receiver's telnet po
   assert.deepEqual([state.observed.power, state.observed.mainZone], ["on", "on"]);
   // A source with no code in the denon node is an error naming it, not a silent drop.
   await assert.rejects(receive(denon, {avr_command: {operation: "source", source: "radio"}}), /no Denon source code for "radio"/);
-  // A controller saved before Receiver commands keeps Denon text, deprecated.
-  const saved = new (runtime(registerAvr).Constructor)({id: "avr-saved", area: "den", sources: "{\"shield\":\"SAT/CBL\"}", minVolumeDb: -70, maxVolumeDb: -30});
-  t.after(() => close(saved));
-  assert.equal(saved.warnings.filter((warning) => /^Receiver commands as Denon text .* are deprecated and will be removed in 7\.0/.test(String(warning))).length, 1);
+});
+
+test("7.0: an AVR controller saved with Denon text sends the receiver nothing until switched, says so, and runs the rest of its job (D1)", async (t) => {
+  const removed = (warning: unknown) => /^Receiver commands as Denon text were removed in 7\.0, so this node sends the receiver nothing: add a denon avr node/.test(String(warning));
+  // Saved before the setting existed (which meant Denon text), and saved with it.
+  for (const setting of [{}, {receiverCommands: "denon"}]) {
+    const {config, broker} = withBroker({id: "avr-saved", area: "den", sources: "{\"shield\":\"SAT/CBL\"}", minVolumeDb: -70, maxVolumeDb: -30,
+      homeAssistant: "state", ...setting});
+    const saved = new (runtime(registerAvr).Constructor)(config);
+    t.after(() => close(saved));
+    assert.deepEqual(saved.errors, [], "still valid");
+    assert.equal(saved.warnings.filter(removed).length, 1);
+    broker.connect();
+    // A request: no command goes to the TCP node still on output 1.
+    const sent = await receive<SendEnvelope>(saved, {avr: {kind: "intent", requestId: "r-1", generation: 1, power: "on", source: "shield"}});
+    assert.deepEqual(sent.flatMap((envelope) => envelope[0] ?? []), [], "nothing for the receiver");
+    assert.match((saved.statuses.at(-1) as {text: string}).text, / · receiver: add a denon avr node, then set Receiver commands to neutral$/);
+    // A neutral reading still drives its state and Home Assistant.
+    const from = broker.published.length;
+    await receive(saved, receiverReads("PWON\rZMON\rSISAT/CBL\rMV31\r"));
+    assert.ok(mqttOut(broker, from).some(({topic, payload}) => topic === "home/den/receiver/power/state" && payload === "ON"));
+    // A Denon line from its TCP node: not read, and said once.
+    for (let i = 0; i < 2; i += 1) await receive(saved, {avr: {kind: "observed", line: "PWSTANDBY"}, payload: "PWSTANDBY"});
+    assert.equal((saved.context().get("state") as {observed: {power: string}}).observed.power, "on", "the line wasn't read");
+    assert.equal(saved.warnings.filter((warning) => /^Denon text readings were removed in 7\.0 and aren't read/.test(String(warning))).length, 1);
+    await close(saved);
+  }
 });
 
 test("receiver node: 0-98 bounds and requests (removed in 6.0) are refused visibly, never read", async (t) => {
@@ -3071,7 +3163,7 @@ test("receiver node: 0-98 bounds and requests (removed in 6.0) are refused visib
   // A request with value: rejected, with one warning however often.
   const node = new avrRuntime.Constructor({id: "a6", area: "den", sources: JSON.stringify({shield: "SAT/CBL"})});
   t.after(() => close(node));
-  await receive(node, {avr: {kind: "observed", line: "PWON\rZMON\rSISAT/CBL\rMV31\r"}});
+  await receive(node, receiverReads("PWON\rZMON\rSISAT/CBL\rMV31\r"));
   const send = async (requestId: string) => (await receive<SendEnvelope>(node, {avr: {kind: "volume", requestId, mode: "absolute", value: 40}}));
   const first = await send("old-1");
   assert.deepEqual(first.flatMap((envelope) => envelope[0] ?? []), [], "nothing sent to the receiver");
@@ -3085,7 +3177,7 @@ test("receiver node: 0-98 bounds and requests (removed in 6.0) are refused visib
 
 test("receiver node: a volume saved before 5.0 by a context store is published in dB as it starts", async (t) => {
   const avrRuntime = runtime(registerAvr, {}, STORE);
-  const {config, broker} = withBroker({id: "a5", area: "den", sources: JSON.stringify({shield: "SAT/CBL"}), publishState: true});
+  const {config, broker} = withBroker({id: "a5", area: "den", receiverCommands: "neutral", sources: JSON.stringify({shield: "SAT/CBL"}), publishState: true});
   const before = new avrRuntime.Constructor(config);
   // As 4.x saved it: the receiver's own 31, no units marker.
   before.context().set("state", {observed: {power: "on", mainZone: "on", source: "shield", sourceCode: "SAT/CBL", volume: 31, at: null}});
@@ -3098,11 +3190,11 @@ test("receiver node: a volume saved before 5.0 by a context store is published i
 
 test("receiver volume number: a burst of sets becomes one request for the last value", async (t) => {
   const avrRuntime = runtime(registerAvr);
-  const {config, broker} = withBroker({id: "a3", area: "den", sources: JSON.stringify({shield: "SAT/CBL"}), publishState: true, discovery: true});
+  const {config, broker} = withBroker({id: "a3", area: "den", receiverCommands: "neutral", sources: JSON.stringify({shield: "SAT/CBL"}), publishState: true, discovery: true});
   const node = new avrRuntime.Constructor(config);
   t.after(() => close(node));
   broker.connect();
-  await receive(node, {avr: {kind: "observed", line: "PWON\rZMON\rSISAT/CBL\rMV31\r"}});
+  await receive(node, receiverReads("PWON\rZMON\rSISAT/CBL\rMV31\r"));
   const before = node.sent.length;
   for (let step = 0; step < 10; step += 1) {
     broker.deliver("home/den/receiver/volume/set", String(-48 + step));
@@ -3110,10 +3202,10 @@ test("receiver volume number: a burst of sets becomes one request for the last v
   }
   await new Promise((resolve) => setTimeout(resolve, 350));
   const sent = node.sent.slice(before) as SendEnvelope[];
-  assert.deepEqual(sent.flatMap((envelope) => envelope[0] ?? []).map(({payload}) => String(payload)), ["MV41\r"], "one command, for the last value");
+  assert.deepEqual(sent.flatMap((envelope) => envelope[0] ?? []).map(receiverText), ["MV41\r"], "one command, for the last value");
   // No superseded step was ever sent, so the receiver's reading of the last
   // value confirms it.
-  const confirmed = await receive<SendEnvelope>(node, {avr: {kind: "observed", line: "MV41\r"}});
+  const confirmed = await receive<SendEnvelope>(node, receiverReads("MV41\r"));
   const results = confirmed.flatMap((envelope) => envelope[1] ?? []).map((message) => (message as {avr?: {kind: string}}).avr?.kind);
   assert.ok(results.includes("volume_ready"), JSON.stringify(results));
   assert.ok(!results.includes("volume_manual_override"));
@@ -4066,13 +4158,13 @@ test("set topics from the broker are the node's own requests: a scene started an
 test("a broker reconnect keeps a receiver's volume change in flight, and republishes its state (#248)", async (t) => {
   const broker = fakeBroker();
   builtNodes.set("broker-avr-reconnect", broker);
-  const node = new (runtime(registerAvr).Constructor)({id: "avr-reconnect", area: "den", sources: JSON.stringify({shield: "SAT/CBL"}),
+  const node = new (runtime(registerAvr).Constructor)({id: "avr-reconnect", area: "den", receiverCommands: "neutral", sources: JSON.stringify({shield: "SAT/CBL"}),
     minVolumeDb: -70, maxVolumeDb: -30, homeAssistant: "discovery", broker: "broker-avr-reconnect"});
   t.after(() => close(node));
   broker.connect();
-  await receive(node, {avr: {kind: "observed", line: "PWON\rZMON\rSISAT/CBL\rMV31\r"}});
+  await receive(node, receiverReads("PWON\rZMON\rSISAT/CBL\rMV31\r"));
   const requested = await receive<SendEnvelope>(node, {avr: {kind: "volume", requestId: "vol-1", mode: "absolute", valueDb: -45}});
-  const commands = requested.flatMap((envelope) => envelope[0] ?? []).map(({payload}) => String(payload));
+  const commands = requested.flatMap((envelope) => envelope[0] ?? []).map(receiverText);
   assert.deepEqual(commands, ["MV35\r"]);
   // The broker drops and comes back: only Home Assistant's side reconnected.
   broker.disconnect();
@@ -4085,7 +4177,7 @@ test("a broker reconnect keeps a receiver's volume change in flight, and republi
   assert.ok(broker.published.some(({topic}) => topic === "home/den/receiver/volume/state"), "its state republished");
   assert.equal(traces(node).at(-1)?.reason, "announced");
   // And it completes as before.
-  const confirmed = await receive<SendEnvelope>(node, {avr: {kind: "observed", line: "MV35\r"}});
+  const confirmed = await receive<SendEnvelope>(node, receiverReads("MV35\r"));
   assert.ok(confirmed.flatMap((envelope) => envelope[1] ?? []).some((message) => (message as {avr?: {kind: string; requestId?: string}}).avr?.kind === "volume_ready"));
 });
 

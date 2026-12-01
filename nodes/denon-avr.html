@@ -55,5 +55,6 @@
   <p>It connects to the receiver's <b>Host</b> on its <b>Port</b> (telnet, 23) once deployed, and again a few seconds
     after a drop; the status shows whether it is connected. A command while it isn't is not sent, and the status says
     so: the controller asks again, and confirms by what the receiver reports. The receiver takes one telnet client at a time, so nothing else should hold the port: usually Home Assistant's Denon AVR integration with <i>Use telnet</i> on (turn it off), or an old TCP node. <b>Sources</b> maps the controller's source
-    names to the receiver's input codes (such as <code>SAT/CBL</code> or <code>GAME</code>).</p>
+    names to the receiver's input codes (such as <code>SAT/CBL</code> or <code>GAME</code>). Since 7.0 the controller's
+    own <b>Sources</b> are only names: a map saved on it is read as its names, so put its codes here.</p>
 </script>
