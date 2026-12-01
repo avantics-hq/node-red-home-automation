@@ -6,7 +6,9 @@ privately, as described in [SECURITY.md](SECURITY.md), not in a public issue.
 
 ## Contributing from a fork
 
-1. Fork the repository and create a branch from `main`.
+1. Fork the repository and create a branch from `main`. A breaking change for the
+   next major version branches from `next` instead, and its pull request targets
+   `next`; `next` merges into `main` when that version is released.
 2. Install and enable the local checks:
 
    ```sh
