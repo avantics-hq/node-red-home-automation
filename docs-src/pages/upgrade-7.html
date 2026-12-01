@@ -123,8 +123,8 @@
 </ul>
 <h3 id="backlight">The backlight</h3>
 <ul class="rule-list">
-<li><strong>You see</strong><p>On the backlighting controller, a status ending <code>backlight: wire a light to output 1, then set Drives to a light</code>, and the backlight gets nothing, so a theatre request fails for it. A reading on the old messages still wired in shows <code>backlighting readings not used: wire the light back</code>. A wled node with no <strong>Target</strong> shows <code>invalid configuration</code>, and one still sent a backlighting command shows <code>backlighting command not used: send msg.light</code>.</p></li>
-<li><strong>Add</strong><p>A <strong>Target</strong> on the backlight’s node, such as <a href="node-wled.html">wled</a>: the light’s id, for example <code>tv-backlight</code>.</p></li>
+<li><strong>You see</strong><p>On the backlighting controller, a status ending <code>backlight: wire a light to output 1, then set Drives to a light</code>, and the backlight gets nothing, so a theatre request fails for it. A reading on the old messages still wired in shows <code>backlighting readings not used: wire the light back</code>. A <a href="node-wled.html">wled</a> node from 6.x has no <strong>Target</strong>, so it shows <code>invalid configuration</code>, and the log reads <code>invalid configuration: its Target is required since 7.0</code>. Once it has one, a backlighting command still sent to it shows <code>backlighting command not used: send msg.light</code>.</p></li>
+<li><strong>Add</strong><p>Open the wled node, or the backlight’s other light node, and give it a <strong>Target</strong>: the light’s id, for example <code>tv-backlight</code>. The wled node can’t start without one.</p></li>
 <li><strong>Wire</strong><p>The controller’s output 1 into the light’s node, and its output back into the controller. Then set the controller’s <strong>Drives</strong> to <em>a light</em>, with the same <strong>Target</strong>.</p></li>
 <li><strong>Delete</strong><p>Anything else that sent or read the old backlighting messages. The theatre’s own requests to the controller are unchanged.</p></li>
 </ul>
