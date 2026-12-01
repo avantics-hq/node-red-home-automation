@@ -69,7 +69,7 @@
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
   <div class="form-tips">It subscribes to its device's topics and publishes on them only through its broker (7.0).</div>
-  <div class="form-tips device-through-output">This node reached its device through MQTT in and out nodes before 7.0, which it no longer does: choose its Broker, then delete the MQTT in and out nodes around it. Its first output stays, unused.</div>
+  <div class="form-tips device-through-output">This node reached its device through MQTT in and out nodes before 7.0, which it no longer does: choose its Broker, then delete the MQTT in and out nodes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node).</div>
   <div class="form-row"><label for="node-input-target">Target</label><input type="text" id="node-input-target" placeholder="the room's id for this light"></div>
   <div class="form-row"><label for="node-input-baseTopic">Base topic</label><input type="text" id="node-input-baseTopic"></div>
   <div class="form-row"><label for="node-input-friendlyName">Friendly name</label><input type="text" id="node-input-friendlyName" placeholder="the light's or group's name in Zigbee2MQTT"></div>
@@ -82,13 +82,12 @@
   <p>The devices: <a href="https://www.zigbee2mqtt.io/supported-devices/" target="_blank">Zigbee2MQTT's supported devices</a>.</p>
   <h3>Wiring</h3>
   <p>It subscribes to <code>&lt;base&gt;/&lt;friendly name&gt;</code>, its <code>/set</code> and its <code>/availability</code> (exactly these: a friendly name can contain <code>/</code>) and publishes on its device's topics itself, through its <b>Broker</b>, which it needs since 7.0: without one it is an
-    invalid configuration. No MQTT in, MQTT out or Status node goes around it. Its first output is unused since 7.0
-    and sends nothing: delete any wire from it, and the MQTT out it fed. It reads its light on each connect (not a group, which Zigbee2MQTT can't be asked). A node saved before 6.2
+    invalid configuration. No MQTT in, MQTT out or Status node goes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node). It reads its light on each connect (not a group, which Zigbee2MQTT can't be asked). A node saved before 6.2
     on MQTT in and out nodes needs its Broker chosen; then delete those nodes.</p>
   <ol>
-    <li>The room controller's second output (its light commands) → this node. One wire can feed every light's node:
+    <li>The room controller's light commands output → this node. One wire can feed every light's node:
       each acts only on its own <b>Target</b>.</li>
-    <li>This node's second output (readings) → the room controller.</li>
+    <li>This node's readings output → the room controller.</li>
   </ol>
   <h3>What it does</h3>
   <p>It turns the room's commands into Zigbee2MQTT's <code>/set</code> payloads (brightness 1-254, colour temperature

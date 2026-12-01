@@ -15,6 +15,7 @@ const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 
 interface EditorDefinition {
   category?: string;
+  outputs?: number;
   defaults: Record<string, {value?: unknown; type?: string}>;
   credentials?: Record<string, unknown>;
 }
@@ -54,6 +55,23 @@ function referencePages(): ReferencePage[] {
 }
 
 const plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+
+test("each reference page's meta line gives its node's outputs, and its outputs table a row per port", () => {
+  const problems: string[] = [];
+  for (const page of referencePages()) {
+    const outputs = editorDefinition(page.node).outputs ?? 0;
+    const meta = /<div class="meta">([\s\S]*?)<\/div>/.exec(page.text)![1]!;
+    const count = Number(/(\d+) outputs?\b/.exec(meta)?.[1] ?? 0);
+    // A cover group's outputs follow its members.
+    if (count !== outputs && !/per member/.test(meta)) problems.push(`${page.file}: the meta line says ${count} outputs, the node has ${outputs}`);
+    const table = /<section id="outputs">[\s\S]*?<\/section>/.exec(page.text)?.[0] ?? "";
+    const ports = [...table.matchAll(/<tr><td>(\d+) · /g)].map(([, port]) => Number(port));
+    if (ports.length && !/per member/.test(meta) && ports.join() !== Array.from({length: outputs}, (_, port) => port + 1).join()) {
+      problems.push(`${page.file}: the outputs table's ports are ${ports.join(", ")}, the node has ${outputs}`);
+    }
+  }
+  assert.deepEqual(problems, []);
+});
 
 test("every node the package registers has a reference page", () => {
   const documented = new Set(referencePages().map((page) => page.node));

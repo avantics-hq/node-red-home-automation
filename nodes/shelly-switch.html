@@ -67,7 +67,7 @@
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
   <div class="form-tips">It subscribes to its device's topics and publishes on them only through its broker (7.0).</div>
-  <div class="form-tips device-through-output">This node reached its device through MQTT in and out nodes before 7.0, which it no longer does: choose its Broker, then delete the MQTT in and out nodes around it. Its first output stays, unused.</div>
+  <div class="form-tips device-through-output">This node reached its device through MQTT in and out nodes before 7.0, which it no longer does: choose its Broker, then delete the MQTT in and out nodes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node).</div>
   <div class="form-row"><label for="node-input-topicPrefix">MQTT topic prefix</label><input type="text" id="node-input-topicPrefix" placeholder="the device's ID, e.g. shellyplus1-a8032ab12345"></div>
   <div class="form-row"><label for="node-input-channel">Switch ID</label><input type="number" min="0" step="1" id="node-input-channel"></div>
   <div class="form-row">
@@ -87,14 +87,12 @@
   <p>The devices: <a href="https://shelly-api-docs.shelly.cloud/gen2/" target="_blank">Shelly's Gen2+ device documentation</a>.</p>
   <h3>Wiring</h3>
   <p>It subscribes to <code>&lt;prefix&gt;/#</code> and publishes on its device's topics itself, through its <b>Broker</b>, which it needs since 7.0: without one it is an
-    invalid configuration. No MQTT in, MQTT out or Status node goes around it. Its first output is unused since 7.0
-    and sends nothing: delete any wire from it, and the MQTT out it fed. A node saved before 6.2
+    invalid configuration. No MQTT in, MQTT out or Status node goes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node). A node saved before 6.2
     on MQTT in and out nodes needs its Broker chosen; then delete those nodes.</p>
   <ol>
-    <li>Detached: this node's second output → a <b>home switch lighting policy</b>, whose intents go to the room
+    <li>Detached: this node's switch messages output → a <b>home switch lighting policy</b>, whose intents go to the room
       controller.</li>
-    <li>When the relay is a room light (a <b>Target</b> set): the room controller's second output (its light
-      commands) → this node, and this node's third output → the room controller.</li>
+    <li>When the relay is a room light (a <b>Target</b> set): the room controller's light commands output → this node, and this node's readings output → the room controller.</li>
   </ol>
   <p>On the device, MQTT must be on with <b>Enable MQTT Control</b> and <b>RPC status notifications</b> (both the
     default).</p>
@@ -119,7 +117,7 @@
       <code>off</code> on <code>&lt;prefix&gt;/command/switch:&lt;n&gt;</code>. A relay has no brightness or colour,
       so those are left out; mark the target on/off only. Commands for other lights are ignored, so one wire from the
       room can feed every light's node. An <code>observe</code> asks the relay for its status.</li>
-    <li>Its readings go to the room on output 3: <code>observed</code> with the relay's output; <code>external</code>
+    <li>Its readings go to the room on its readings output: <code>observed</code> with the relay's output; <code>external</code>
       when the relay changes with no command of this node's pending (a person at a switch the relay follows, the
       Shelly app), or when someone else's <code>on</code>, <code>off</code> or <code>toggle</code> appears on its
       command topic (its own commands' echoes are recognised as its own); <code>sent</code> when it switches the

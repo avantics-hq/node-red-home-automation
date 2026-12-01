@@ -137,7 +137,7 @@
     <dt>occupancy</dt><dd><code>msg.payload.occupied</code>, from the occupancy fusion node.</dd>
     <dt>illuminance</dt><dd>the light level in lux.</dd>
     <dt>light</dt><dd>A light's reading, <code>msg.light = {kind: "observed", on}</code>, from its light node or the
-      room controller's third output, read for each of its off targets (the reading's <code>target</code>): once every
+      room controller's light readings output, read for each of its off targets (the reading's <code>target</code>): once every
       one reads off, a pending vacancy timer is cancelled; while any is on or unread, it stays. Another light's reading
       is ignored. A device's own report on
       <code>msg.source = "light"</code> (a state of OFF) was removed in 7.0 and isn't acted on: the node warns once per

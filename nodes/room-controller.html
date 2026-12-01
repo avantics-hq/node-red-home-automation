@@ -261,7 +261,7 @@
   </div>
   <div class="form-row room-broker"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
   <div class="form-tips room-broker">It publishes only through its broker (7.0).</div>
-  <div class="form-tips room-through-output">Without a Broker this room publishes nothing (7.0), but keeps controlling its lights: its status says so. Choose its Broker, or set Publish to Don't publish. Saved before 7.0, it may still have an MQTT out on its first output (now unused) or a Status node wired to it: delete them.</div>
+  <div class="form-tips room-through-output">Without a Broker this room publishes nothing (7.0), but keeps controlling its lights: its status says so. Choose its Broker, or set Publish to Don't publish. Saved before 7.0, it may still have an MQTT out on its unused first output (until replaced: Replace this node) or a Status node wired to it: delete them.</div>
   <div class="form-row"><label for="node-input-displayName">Display name</label><input type="text" id="node-input-displayName"></div>
   <div class="form-row room-discovery"><label for="node-input-discoveryPrefix">Discovery prefix</label><input type="text" id="node-input-discoveryPrefix"></div>
   <div class="form-row"><label for="node-input-targets">Targets JSON</label><input type="text" id="node-input-targets"></div>
@@ -284,7 +284,7 @@
     room. Circadian, sleep and schedule messages sent to the room are ignored, with a warning.</p>
   <h3>Lights and their adapters</h3>
   <p>The room reaches each light through an adapter, such as a <i>zigbee2mqtt light</i> node per light: wire the
-    room's second output (its light commands, <code>msg.light</code>) into every adapter, and each adapter's readings
+    room's light commands output (<code>msg.light</code>) into every adapter, and each adapter's readings
     back into the room. The adapter tells the room's own commands from other people's, and the room acts on someone
     else's: a command with values makes the light manual, and someone else's bare ON is restyled at most once every 5
     seconds, so it never answers itself in a loop. At its startup message the room asks each light for a reading. A
@@ -311,8 +311,7 @@
       startup: each light is asked for a reading. <code>offline</code> as it stops; deleted, everything it published
       is cleared. Since 7.0 a room set to publish without a Broker keeps controlling its lights but publishes nothing: it warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status. With
       Publish set to <i>Don't publish</i> it talks no MQTT and needs none. Opening and saving the room offers the
-      first broker in your flows. A room saved before 7.0 that published through output 1 needs its Broker chosen;
-      then delete the MQTT out on output 1 and any Status node wired to it.</dd>
+      first broker in your flows. A room saved before 7.0 that published through its first output needs its Broker chosen; then delete the MQTT out on that output and any Status node wired to it, and replace the node (open it: Replace this node), which drops that output.</dd>
     <dt>Discovery prefix</dt><dd>the topic prefix Home Assistant listens on for discovery: <code>homeassistant</code>
       unless you changed it in Home Assistant's MQTT settings. Shown with Home Assistant discovery.</dd>
   </dl>
@@ -374,13 +373,11 @@
       one. A light goes to the owner beneath, or with none left back to what it was before the first.</dd>
     <dt>lighting.kind = "observe"</dt>
     <dd>an activity's refresh, as activity lighting sends it: each light named in <code>targets</code> is asked for a
-      fresh reading, which comes back on output 3. A name this room doesn't have isn't asked, and is said once per
+      fresh reading, which comes back on its light readings output. A name this room doesn't have isn't asked, and is said once per
       deploy, in a warning and a note on the status.</dd>
   </dl>
   <h3>Outputs</h3>
   <ol class="node-ports">
-    <li>Unused since 7.0, and sends nothing: the room publishes through its <b>Broker</b>. Delete the wire from it,
-      and the MQTT out it fed.</li>
     <li>Light commands, <code>msg.light</code>, for the lights' adapters: <code>{kind: "command", target, state,
       brightnessPct?, colorTempKelvin?, transitionSeconds?, colour?, restyle?, source, id}</code>, and
       <code>{kind: "observe", target}</code> at its startup message, and <code>{kind: "observe", target, refresh: true}</code>
@@ -388,6 +385,7 @@
     <li>Each light's reading, <code>msg.light</code>, passed on with <code>control</code> and <code>manual</code>, for
       activity lighting.</li>
   </ol>
+  <p>A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node).</p>
   <h3>What it publishes</h3>
   <p>Unless <b>Publish</b> is <i>Don't publish</i>, it publishes through its Broker, on startup and whenever a
     target's control state or availability changes, a retained message on
