@@ -50,13 +50,13 @@
 <ul class="rule-list">
 <li><strong>You see</strong><p><code>invalid configuration</code>, and in the log <code>invalid configuration: choose its MQTT broker: 7.0 requires one for nodes that talk MQTT</code>. This applies to the zigbee2mqtt light, cover, sensor, power and button nodes, the shelly cover, switch and power nodes, wled, Everything Presence One and Apollo R PRO-1.</p></li>
 <li><strong>Add</strong><p>Open the node and choose its <strong>Broker</strong>. The editor offers the first broker in your flows.</p></li>
-<li><strong>Delete</strong><p>The MQTT in node on the device’s topics wired into it, and the MQTT out node on its first output. That first output stays on the zigbee2mqtt light and cover and the shelly cover and switch, labelled “unused since 7.0”, and sends nothing: delete its wire.</p></li>
+<li><strong>Delete</strong><p>The MQTT in node on the device’s topics wired into it, and the MQTT out node on its first output. On the zigbee2mqtt light and cover and the shelly cover and switch, that first output is unused since 7.0: <a href="#renames">Replace</a> drops it and its wire, and moves the later wires down a port.</p></li>
 </ul>
 <h3 id="publishing-broker">A publishing node with no Broker</h3>
 <ul class="rule-list">
 <li><strong>You see</strong><p><code>not publishing: choose a Broker</code> after the node’s own status, and a warning that it publishes nothing and reads no set topics. The node keeps doing its job: a room still controls its lights. This applies to the room lighting controller, circadian lighting policy, motion lighting policy, occupancy fusion, scene, cover controller, AVR controller, house schedule MQTT and theatre state contract, when <strong>Publish</strong> is not <em>Don’t publish</em>.</p></li>
 <li><strong>Add</strong><p>Choose its <strong>Broker</strong>. Or, if you don’t want it in Home Assistant, set <strong>Publish</strong> to <em>Don’t publish</em>, and <a href="#stale-state">remove what it published</a>.</p></li>
-<li><strong>Delete</strong><p>The MQTT out node it fed. Where the publication output was the node’s last, 7.0 removes it and the editor drops its wires: the circadian, motion and occupancy nodes and the theatre state contract now have one output, the scene and AVR controller two, the cover controller three, and the house schedule MQTT node none. The room lighting controller keeps its output 1, labelled “unused since 7.0”: delete its wire.</p></li>
+<li><strong>Delete</strong><p>The MQTT out node it fed. Where the publication output was the node’s last, 7.0 removes it and the editor drops its wires: the circadian, motion and occupancy nodes and the theatre state contract now have one output, the scene and AVR controller two, the cover controller three, and the house schedule MQTT node none. The room lighting controller’s first output is unused since 7.0: <a href="#renames">Replace</a> drops it and its wire.</p></li>
 </ul>
 <h3 id="status-node">A Status node for the startup</h3>
 <ul class="rule-list">
@@ -95,30 +95,30 @@
 </ul>
 <h3 id="projector-power">The projector’s power toggle</h3>
 <ul class="rule-list">
-<li><strong>You see</strong><p>On the display controller, a status ending <code>projector: wire broadlink ir to output 3, then set Projector power to set power</code>, and the projector gets nothing. The TV and the screen carry on.</p></li>
-<li><strong>Wire</strong><p>The <a href="node-broadlink-ir.html">broadlink ir</a> node from output 3 instead of output 1, and its output back into the controller. If your projector asks you to confirm switching off, set the broadlink ir node’s <strong>Confirm press after</strong>. Then set the controller’s <strong>Projector power</strong> to <em>set_power on output 3</em>.</p></li>
-<li><strong>Delete</strong><p>The wire from output 1, which stays, labelled “unused since 7.0”, and sends nothing.</p></li>
+<li><strong>You see</strong><p>On the display controller, a status ending <code>projector: wire broadlink ir to its device output, then set Projector power to set power</code>, and the projector gets nothing. The TV and the screen carry on. Its device output is its last: output 3 on a node saved before 7.0, output 2 once you <a href="#renames">replace</a> it.</p></li>
+<li><strong>Wire</strong><p>The <a href="node-broadlink-ir.html">broadlink ir</a> node from the device output instead of output 1, and its output back into the controller. If your projector asks you to confirm switching off, set the broadlink ir node’s <strong>Confirm press after</strong>. Then set the controller’s <strong>Projector power</strong> to <em>set_power</em>.</p></li>
+<li><strong>Delete</strong><p>The wire from output 1, which is unused since 7.0. <a href="#renames">Replace</a> drops that output.</p></li>
 </ul>
 <h3 id="tv-host">The TV host</h3>
 <ul class="rule-list">
-<li><strong>You see</strong><p>On the display controller, <code>TV host: add a sony bravia node on output 3</code>. The saved host is ignored.</p></li>
+<li><strong>You see</strong><p>On the display controller, <code>TV host: add a sony bravia node on its device output</code>. The saved host is ignored.</p></li>
 <li><strong>Add</strong><p>A <a href="node-sony-bravia.html">sony bravia</a> node with the TV’s <strong>Host</strong>, and enter the TV’s <strong>Pre-shared key</strong> on it: the key on the display controller isn’t carried over.</p></li>
-<li><strong>Wire</strong><p>Output 3 into the sony bravia node, and its output back into the controller.</p></li>
+<li><strong>Wire</strong><p>The device output into the sony bravia node, and its output back into the controller.</p></li>
 <li><strong>Delete</strong><p>Clear <strong>TV host</strong> on the controller. The dialog shows a saved host only so you can clear it.</p></li>
 </ul>
 <h3 id="screen-host">The screen host</h3>
 <ul class="rule-list">
-<li><strong>You see</strong><p>On the display controller, <code>screen host: add a shelly cover node on output 3</code>. The saved host is ignored.</p></li>
+<li><strong>You see</strong><p>On the display controller, <code>screen host: add a shelly cover node on its device output</code>. The saved host is ignored.</p></li>
 <li><strong>Add</strong><p>Turn on MQTT on the Shelly, with your broker, and note its topic prefix. Add a <a href="node-shelly-cover.html">shelly cover</a> node with that <strong>MQTT topic prefix</strong> and your Broker.</p></li>
-<li><strong>Wire</strong><p>Output 3 into the shelly cover node, and its second output back into the controller.</p></li>
+<li><strong>Wire</strong><p>The device output into the shelly cover node, and its readings output (its last) back into the controller.</p></li>
 <li><strong>Delete</strong><p>Clear <strong>Screen controller host</strong> on the controller.</p></li>
 </ul>
 <aside class="callout"><strong>The screen must be calibrated.</strong><p>Through its cover node the screen moves to positions, so it must be calibrated in the Shelly app. A screen that isn’t fails every display request with reason <code>not-calibrated</code>, and the shelly cover node shows <code>not calibrated: calibrate it in the Shelly app; that needs power metering</code>. A Shelly calibrates only on a channel that meters power. A screen it can’t meter, for example one behind the screen’s own motor controller, can’t be calibrated, and 7.0 can’t drive it: move it to a metered channel.</p></aside>
 <h3 id="meter-host">The projector meter host</h3>
 <ul class="rule-list">
-<li><strong>You see</strong><p>On the display controller, <code>meter host: add a shelly power node on output 3</code>. The saved host is ignored.</p></li>
+<li><strong>You see</strong><p>On the display controller, <code>meter host: add a shelly power node on its device output</code>. The saved host is ignored.</p></li>
 <li><strong>Add</strong><p>Turn on MQTT on the Shelly, with your broker. Add a <a href="node-shelly-power.html">shelly power</a> node with its <strong>MQTT topic prefix</strong> and your Broker, and set <strong>Switch ID</strong> to <code>1</code>: the host read switch 1. A <a href="node-z2m-power.html">zigbee2mqtt power</a> node for a Zigbee plug works the same way.</p></li>
-<li><strong>Wire</strong><p>Output 3 into the power node, and its output back into the controller.</p></li>
+<li><strong>Wire</strong><p>The device output into the power node, and its output back into the controller.</p></li>
 <li><strong>Delete</strong><p>Clear <strong>Projector power meter host</strong> on the controller.</p></li>
 </ul>
 <h3 id="backlight">The backlight</h3>
@@ -141,7 +141,7 @@
 <h3 id="light-payload">A light’s own report into motion</h3>
 <ul class="rule-list">
 <li><strong>You see</strong><p>On a motion lighting policy, <code>light payload not used: wire msg.light</code>. A light reported off no longer cancels the vacancy timer.</p></li>
-<li><strong>Wire</strong><p>The light’s <code>msg.light</code> reading: from its light node, or from the room lighting controller’s output 3.</p></li>
+<li><strong>Wire</strong><p>The light’s <code>msg.light</code> reading: from its light node, or from the room lighting controller’s readings output (its last: output 3 on a node saved before 7.0, output 2 once replaced).</p></li>
 <li><strong>Delete</strong><p>The flow that set <code>msg.source = "light"</code> on the device’s own report.</p></li>
 </ul>
 <h3 id="occupancy-payload">A device’s report into occupancy fusion</h3>
@@ -163,15 +163,22 @@
 </ul>
 </section>
 <section id="renames"><h2>Replace renamed nodes</h2>
-<aside class="callout"><strong>To check once the renames land.</strong><p>The renames are the last part of 7.0 to be built. This section describes the planned behaviour, which a prototype in a real editor showed working, and is checked against the release when it lands.</p></aside>
-<p>Node types gain their kind in their name, so device, lighting and theatre nodes list together: <code>home-z2m-light</code> becomes <code>home-device-z2m-light</code>, for example. Your 6.x nodes keep working under their old types through 7.x. Each one reads <code>renamed · &lt;its name&gt;</code> on the canvas and warns once per deploy that it was renamed.</p>
+<p>Node types gain their kind in their name, so device, lighting and theatre nodes list together: <code>home-z2m-light</code> becomes <code>home-device-z2m-light</code>, for example. A node saved under its old name keeps working through 7.x. It shows <code>renamed · </code> before its label on the canvas, the old names are hidden from the palette, and each deploy logs <code>renamed in 7.0 to &lt;new type&gt;: it still works through 7.x, and 8.0 removes the old name</code>.</p>
 <ol class="step-list">
-<li><strong>Open any renamed node.</strong><p>Its dialog shows a banner saying what the type was renamed to, with <strong>Replace this node</strong> and <strong>Replace all</strong>.</p></li>
-<li><strong>Choose Replace all.</strong><p>Each node is swapped in place: the same id, settings, position, group, Broker, credentials such as the TV’s pre-shared key, saved state, and wires. Home Assistant entities follow the node id, so they stay. On the room lighting controller and the device nodes, the unused output 1 is dropped and the wires on the other outputs move up with them. Nodes inside a subflow are swapped too. One undo puts everything back.</p></li>
-<li><strong>Unlock any locked flow, and replace again.</strong><p>Nodes on a locked flow are skipped, and the notice says how many.</p></li>
-<li><strong>Deploy.</strong></li>
+<li><strong>Finish the recipes above first.</strong><p>They name each port by what it carries, so they work before or after replacing.</p></li>
+<li><strong>Open any renamed node.</strong><p>Its dialog opens with a banner, <em>This node type was renamed to … in 7.0. It still works through 7.x, and 8.0 removes the old name</em>, and the buttons <strong>Replace this node</strong> and <strong>Replace all</strong>, which counts the renamed nodes in your flows.</p></li>
+<li><strong>Choose Replace all.</strong><p>Each node becomes its new type in place: the same id, settings, position, group, Broker, credentials (such as the TV’s pre-shared key), saved state and wires. Its Home Assistant entities don’t change, as they are named after its id or area, not its type. Nodes inside a subflow are replaced too. A notice says how many were replaced: <em>Replaced 12 renamed nodes. Deploy to apply.</em></p></li>
+<li><strong>Unlock any locked flow, and replace again.</strong><p>Nodes on a locked flow are left as they are, and the notice counts them: <em>…; 2 on a locked flow left as they are: unlock it and replace again</em>.</p></li>
+<li><strong>Deploy.</strong><p>If something looks wrong before you deploy, one undo puts every replaced node, port and wire back.</p></li>
 </ol>
-<p>A flow exported after the swap uses the new types, which 6.x doesn’t know. To go back to 6.x, undo the swap first. The old types are removed in 8.0.</p>
+<p>Six nodes lose their first output, which is unused since 7.0. Replace drops that output’s wire and moves the later wires down a port, so each stays on the same kind of message:</p>
+<div class="table-wrap" role="region" aria-label="Outputs after Replace; scroll horizontally on a phone" tabindex="0"><table><caption>Outputs after Replace</caption><thead><tr><th scope="col">Node</th><th scope="col">Saved before 7.0</th><th scope="col">Once replaced</th></tr></thead><tbody>
+<tr><td>Room lighting controller</td><td>1 unused · 2 light commands · 3 readings</td><td>1 light commands · 2 readings</td></tr>
+<tr><td>Zigbee2MQTT light, Zigbee2MQTT cover, shelly cover</td><td>1 unused · 2 readings</td><td>1 readings</td></tr>
+<tr><td>Shelly switch</td><td>1 unused · 2 switch messages · 3 readings</td><td>1 switch messages · 2 readings</td></tr>
+<tr><td>Display controller</td><td>1 unused · 2 state and results · 3 device output</td><td>1 state and results · 2 device output</td></tr>
+</tbody></table></div>
+<p>Replace is also in the editor’s action list, as <code>home:replace-renamed-nodes</code>. A flow saved or exported after replacing uses the new names, which 6.x doesn’t know. In a flow you import or write by hand, use the new names. 8.0 removes the old ones.</p>
 <div class="table-wrap" role="region" aria-label="Renamed node types; scroll horizontally on a phone" tabindex="0"><table><caption>Renamed node types</caption><thead><tr><th scope="col">6.x type</th><th scope="col">7.0 type</th></tr></thead><tbody>
 <tr><td><code>home-z2m-light</code></td><td><code>home-device-z2m-light</code></td></tr>
 <tr><td><code>home-z2m-cover</code></td><td><code>home-device-z2m-cover</code></td></tr>
