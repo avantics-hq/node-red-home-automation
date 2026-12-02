@@ -161,8 +161,8 @@
     <dd><code>lighting.wakeTime</code> and <code>lighting.bedTime</code>, <code>"HH:MM"</code>, either alone. A time set
       this way lasts until the node is deployed with a different setting for it.</dd>
     <dt>lighting.kind = "startup"</dt>
-    <dd>Sends the style, and with publishing on, its availability, state and discovery. With a Broker it runs at every connect; without one, a
-      Status node on your MQTT out sends it.</dd>
+    <dd>Sends the style, and with publishing on, its availability, state and discovery. With a Broker, its connects only announce (its style goes out as the
+      flows start, never waiting on MQTT); without one, a Status node on your MQTT out sends it.</dd>
     <dt>topic = home/&lt;area&gt;/circadian/set, home/&lt;area&gt;/sleep/set</dt>
     <dd><code>ON</code> or <code>OFF</code> from Home Assistant, as <code>lighting.kind = "circadian"</code> or
       <code>"sleep"</code> does. Read only while it publishes. Retained messages and other payloads are
@@ -201,7 +201,7 @@
   <p>Choose Node-RED's <b>MQTT broker</b> node, and it publishes and reads its set topics itself: it announces everything each time the
     broker connects, reconnects included, and each time Home Assistant comes back (<code>online</code> on
     <code>&lt;prefix&gt;/status</code>), so its entities come back by themselves.
-    Each connect also runs its startup message, as a Status node's "connected" did without a broker. Its publication output then sends
+    Its style, and a house schedule's times, go out as the flows start, so they never wait on MQTT: a connect only announces. Its publication output then sends
     nothing, and an MQTT out on it, an MQTT in on its set topics and a Status node are no longer needed: still wired, they change nothing.
     Opening and saving the node offers the first broker in your flows. A node saved before 6.2 that publishes keeps
     publishing on its output, as below, and needs no broker until you choose one.</p>

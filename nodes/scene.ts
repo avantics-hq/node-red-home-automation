@@ -93,8 +93,10 @@ const registerScene: NodeInitializer = (RED) => {
       outputs: 3,
       startupMessage: {scene: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
-      // A reconnect: its startup only refreshes.
-      reconnect: "startup",
+      // A scene still on renews its pause and timer as the flows start,
+      // never waiting on MQTT: its broker's connects only announce (#287).
+      reconnect: "announce",
+      connect: "announce",
       // What a flow sends instead of a set topic.
       wiredForm: 'msg.scene = {kind: "start"} or {kind: "end"}',
       setTopics: publishesState(publishing) ? [sceneCommandTopic(publishing)] : []

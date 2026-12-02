@@ -42,6 +42,11 @@ export interface PublishingSideParts extends PublishingNode {
   // a volume change), which only republishes its current state and
   // discovery, as when Home Assistant restarts.
   reconnect: "startup" | "announce";
+  // "announce" for a node whose own work runs as the flows start (its
+  // style, a scene's renewal), so it never waits on MQTT: with a broker,
+  // every connect, its first included, only clears and announces, and
+  // reconnect isn't used (#287).
+  connect?: "announce";
 }
 
 export interface PublishingSide extends PublishingLifecycle {
@@ -114,7 +119,8 @@ export function publishingSide(
     statusTopic: parts.statusTopic,
     setTopics: parts.setTopics,
     onSet: (message) => handle({topic: message.topic, payload: message.payload, retain: false} as InputMessage, node.send.bind(node)),
-    onConnected: () => {
+    // Without onConnected, every connect only clears and announces.
+    onConnected: parts.connect === "announce" ? undefined : () => {
       if (started && parts.reconnect === "announce") {
         homeAssistant.publish(parts.starting());
         appendTrace(node.context(), trace, [{event: "broker", outcome: "reconnected", reason: "announced", details: {}}]);
