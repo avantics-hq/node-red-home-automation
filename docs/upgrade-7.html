@@ -56,7 +56,7 @@
 </ul>
 </section>
 <section id="broker"><h2>MQTT goes through the Broker</h2>
-<p>The <strong>Broker</strong> is Node-RED’s own MQTT broker config node, the one MQTT in and out nodes use. A node with one subscribes, publishes and runs its startup each time the broker connects, so the MQTT in, MQTT out and Status nodes around it can go.</p>
+<p>The <strong>Broker</strong> is Node-RED’s own MQTT broker config node, the one MQTT in and out nodes use. A node with one subscribes, publishes and runs its startup each time the broker connects (the circadian lighting policy and the scene start as the flows start, and only announce on a connect), so the MQTT in, MQTT out and Status nodes around it can go.</p>
 <h3 id="device-broker">A device node with no Broker</h3>
 <ul class="rule-list">
 <li><strong>You see</strong><p><code>invalid configuration</code>, and in the log <code>invalid configuration: choose its MQTT broker: 7.0 requires one for nodes that talk MQTT</code>. This applies to the zigbee2mqtt light, cover, sensor, power and button nodes, the shelly cover, switch and power nodes, wled, Everything Presence One and Apollo R PRO-1.</p></li>
@@ -71,7 +71,7 @@
 </ul>
 <h3 id="status-node">A Status node for the startup</h3>
 <ul class="rule-list">
-<li><strong>You see</strong><p><code>Status node not used</code>, and a warning: <code>a Status node's message isn't used: since 7.0 a node runs its startup as its Broker connects. Remove the Status node</code>.</p></li>
+<li><strong>You see</strong><p><code>Status node not used</code>, and a warning: <code>a Status node's message isn't used: since 7.0 a node runs its startup as its Broker connects (the circadian lighting policy and the scene, as the flows start). Remove the Status node</code>.</p></li>
 <li><strong>Delete</strong><p>The Status node, once the node has its Broker.</p></li>
 </ul>
 <h3 id="set-topics">Set topics sent by wire</h3>
