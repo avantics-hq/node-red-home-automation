@@ -157,8 +157,6 @@ const registerAvrController: NodeInitializer = (RED) => {
       possible: {owner: publishing, topics: () => publishesState(publishing) ? avrRetainedTopics({...publishing, publishState: true, discovery: true}) : []},
       starting: () => avrStartingOutputs(publishing, observed()),
       stopping: () => avrStoppingOutputs(publishing),
-      output: 2,
-      outputs: 3,
       startupMessage: {avr: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
       // A reconnect: its startup would abandon a request in flight.
@@ -191,8 +189,7 @@ const registerAvrController: NodeInitializer = (RED) => {
           commands.length ? commands : null,
           outputs.length
             ? outputs.map((event) => ({payload: undefined, ...event}))
-            : null,
-          null
+            : null
         ]);
       }
       // Whatever it now observes differently from before.
@@ -251,7 +248,7 @@ const registerAvrController: NodeInitializer = (RED) => {
       // With a broker, its set topic comes from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
       lifecycle.input(msg, send, handle);
-    }, lifecycle.startupOption({avr: {kind: "startup"}}));
+    });
 
     node.on("close", (_removed: boolean, done: () => void) => {
       clearTimeout(retryTimer);

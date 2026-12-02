@@ -26,8 +26,7 @@
     "wires": [
       [
         "example-home-theatre-activity-theatre-activity-controller"
-      ],
-      []
+      ]
     ],
     "idScheme": "node",
     "broker": "example-mqtt-broker",

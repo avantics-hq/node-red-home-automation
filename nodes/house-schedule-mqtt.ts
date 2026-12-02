@@ -82,8 +82,6 @@ const registerHouseScheduleMqtt: NodeInitializer = (RED) => {
       possible: {owner: publishing, topics: () => houseRetainedTopics({...publishing, discovery: true})},
       starting: () => houseStartingOutputs(publishing, house.schedule()),
       stopping: () => houseStoppingOutputs(publishing),
-      output: 0,
-      outputs: 1,
       startupMessage: {lighting: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
       // A reconnect: its startup only refreshes.
@@ -121,7 +119,7 @@ const registerHouseScheduleMqtt: NodeInitializer = (RED) => {
       // With a broker, its set topics come from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
       lifecycle.input(msg, send, handle);
-    }, lifecycle.startupOption({lighting: {kind: "startup"}}));
+    });
   }
 
   RED.nodes.registerType("home-house-schedule-mqtt", HomeHouseScheduleMqtt);

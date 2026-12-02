@@ -43,6 +43,7 @@ import {broadlinkTransports} from "../lib/broadlink-udp";
 import {fakeBroadlink, irCodeOf} from "./helpers/fake-broadlink";
 import registerShellyPower from "../nodes/shelly-power";
 import {fakeBroker} from "./helpers/fake-broker";
+import {onFlowsStarted} from "../nodes/flows-started";
 import type {SharedSchedule} from "../lib/house-schedule";
 import registerSource from "../nodes/source-capability-controller";
 import type {TraceRecord} from "../lib/bounded-trace";
@@ -222,6 +223,39 @@ function close(node: RuntimeNode): Promise<void> {
   }).then(() => node.closeContext?.());
 }
 
+// 7.0: a node that talks MQTT does so only through its Broker. A fake one
+// for a node's config, registered as the node finds its config nodes.
+let testBrokers = 0;
+function withBroker<C extends Record<string, unknown>>(config: C): {config: C & {broker: string}; broker: ReturnType<typeof fakeBroker>} {
+  const broker = fakeBroker();
+  const id = `test-broker-${++testBrokers}`;
+  builtNodes.set(id, broker);
+  return {config: {...config, broker: id}, broker};
+}
+
+// What a broker was given to publish since `from`, its JSON payloads parsed,
+// as an MQTT in node set to parse JSON would deliver them.
+function mqttOut(broker: ReturnType<typeof fakeBroker>, from = 0): Array<{topic: string; payload: unknown; retain: boolean}> {
+  return broker.published.slice(from).map(({topic, payload, retain}) => {
+    let parsed: unknown = payload;
+    if (/^[[{]/.test(payload)) parsed = JSON.parse(payload);
+    return {topic, payload: parsed, retain};
+  });
+}
+
+// A node built while its Broker is already connected starts on the next
+// tick (mqtt-broker-link.ts).
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+// Stops a node as Node-RED does (removed: disabled or deleted), and returns
+// what its Broker was given to publish meanwhile.
+function stopped(node: RuntimeNode, broker: ReturnType<typeof fakeBroker>, removed: boolean) {
+  const from = broker.published.length;
+  return new Promise<ReturnType<typeof mqttOut>>((resolve) => {
+    node.emit("close", removed, () => resolve(mqttOut(broker, from)));
+  });
+}
+
 function traces(node: RuntimeNode): TraceRecord[] {
   return node.context().get("trace") as TraceRecord[];
 }
@@ -348,10 +382,10 @@ test("occupancy adapter emits normalised occupancy and standard traces", async (
     await receive<WireMessage>(node, {source: "presence", payload: {presence: true}}),
     []
   );
-  // Occupancy events on output 1; nothing on output 2 with publishing off.
-  const sent = await receive<[WireMessage, null]>(node, {source: "motion", payload: {motion: true}});
+  // Occupancy events on its one output (its publication output was removed in 7.0).
+  const sent = await receive<[WireMessage]>(node, {source: "motion", payload: {motion: true}});
   assert.equal(sent.length, 1);
-  assert.equal(sent[0]?.[1], null);
+  assert.equal(sent[0]?.length, 1);
   assert.equal(sent[0]?.[0]?.source, "occupancy");
   const occupancy = sent[0]?.[0]?.payload as {occupied?: boolean} | undefined;
   assert.equal(occupancy?.occupied, true);
@@ -364,18 +398,20 @@ test("occupancy adapter emits normalised occupancy and standard traces", async (
 
 test("room adapter publishes startup messages and standard traces", async (t) => {
   const {Constructor} = runtime(registerRoom);
-  const node = new Constructor({
+  const {config, broker} = withBroker({
     area: "kitchen",
     displayName: "Kitchen",
     targets: "[{\"id\":\"cooking\"}]",
     initialTransitionSeconds: 1
   });
+  const node = new Constructor(config);
   t.after(() => close(node));
 
-  const startup = await receive<SendEnvelope>(node, {lighting: {kind: "startup"}});
-  assert.equal(startup.length, 1);
-  // First, the circadian entry it published before 6.0, cleared.
-  assert.deepEqual([startup[0]?.[0]?.[0]?.topic, startup[0]?.[0]?.[0]?.payload], ["homeassistant/switch/kitchen_circadian_lighting/config", ""]);
+  // Its startup, as its Broker connects. First, the circadian entry it
+  // published before 6.0, cleared.
+  broker.connect();
+  const first = mqttOut(broker)[0];
+  assert.deepEqual([first?.topic, first?.payload], ["homeassistant/switch/kitchen_circadian_lighting/config", ""]);
   const commanded = await receive<SendEnvelope>(node, {
     lighting: {kind: "intent", targets: ["cooking"], state: "OFF", source: "test"}
   });
@@ -408,17 +444,17 @@ test("room adapter: a room saved before 6.0 is an invalid configuration until mi
     {latitude: 51.5074, longitude: -0.1278, minBrightnessPct: 1, minColorTempKelvin: 2000}
   ]) {
     // Not closed: an invalid node registers no close handler.
-    const node = new Constructor({area: "room", displayName: "Room", targets, ...saved});
+    const node = new Constructor({area: "room", displayName: "Room", targets, homeAssistant: "off", ...saved});
     assert.equal((node.statuses.at(-1) as {text?: string}).text, "invalid configuration");
     assert.match(String(node.errors[0]), /saved before 6\.0: circadian lighting moved to its own node \(add a circadian lighting policy wired to this room/);
   }
   // Its lights' topics alone, or with the circadian settings: both moves named.
-  const lights = new Constructor({area: "room", displayName: "Room", targets: oldTargets});
+  const lights = new Constructor({area: "room", displayName: "Room", targets: oldTargets, homeAssistant: "off"});
   assert.match(String(lights.errors[0]), /saved before 6\.0: its lights are reached through light adapters \(add one for main: a zigbee2mqtt light, or your own on the neutral light contract, and remove their topics from Targets JSON\); then open and save this room/);
-  const both = new Constructor({area: "room", displayName: "Room", targets: oldTargets, wakeTime: "07:00"});
+  const both = new Constructor({area: "room", displayName: "Room", targets: oldTargets, wakeTime: "07:00", homeAssistant: "off"});
   assert.match(String(both.errors[0]), /circadian lighting moved .*, and its lights are reached through light adapters/);
   // Migrated (the old settings cleared, as saving the dialog does), it runs.
-  const migrated = new Constructor({area: "room", displayName: "Room", targets, wakeTime: "", bedTime: "", maxBrightnessPct: "", initialSleep: ""});
+  const migrated = new Constructor({area: "room", displayName: "Room", targets, wakeTime: "", bedTime: "", maxBrightnessPct: "", initialSleep: "", homeAssistant: "off"});
   assert.deepEqual(migrated.errors, []);
   assert.notEqual((migrated.statuses.at(-1) as {text?: string} | undefined)?.text, "invalid configuration");
 });
@@ -630,30 +666,30 @@ test("theatre activity adapter emits semantic target plans and complete state", 
 
 test("theatre state adapter bridges non-retained requests and retained HA truth", async (t) => {
   const {Constructor} = runtime(registerTheatreStateContract);
-  const node = new Constructor({
+  const {config, broker} = withBroker({
     area: "lounge",
     displayName: "Lounge",
     baseTopic: "home/lounge/theatre",
     discoveryPrefix: "homeassistant",
     activities: "[\"off\",\"tv_streamer\"]"
   });
+  const node = new Constructor(config);
   t.after(() => close(node));
 
-  const startup = await receive<SendEnvelope>(node, {
-    theatreStateContract: {kind: "startup"}
-  });
-  assert.equal(startup[0]?.[1]?.length, 14);
-  assert.equal(startup[0]?.[1]?.every((entry) => entry.retain === true), true);
+  // Its startup, as its Broker connects: all retained.
+  broker.connect();
+  const startup = mqttOut(broker);
+  assert.equal(startup.length, 14);
+  assert.equal(startup.every((entry) => entry.retain === true), true);
 
-  const requested = await receive<SendEnvelope>(node, {
-    topic: "home/lounge/theatre/request",
-    payload: {requestId: "mqtt-adapter-test", activity: "tv_streamer"},
-    retain: false
-  });
-  assert.equal(requested[0]?.[0]?.[0]?.theatre?.kind, "intent");
-  assert.equal(requested[0]?.[0]?.[0]?.theatre?.generation, 1);
+  // A request from Home Assistant, through the Broker.
+  broker.deliver("home/lounge/theatre/request", JSON.stringify({requestId: "mqtt-adapter-test", activity: "tv_streamer"}));
+  const requested = node.sent.at(-1) as SendEnvelope;
+  assert.equal(requested?.[0]?.[0]?.theatre?.kind, "intent");
+  assert.equal(requested?.[0]?.[0]?.theatre?.generation, 1);
 
-  const published = await receive<SendEnvelope>(node, {
+  const before = broker.published.length;
+  await receive<SendEnvelope>(node, {
     theatre: {
       kind: "state",
       area: "lounge",
@@ -671,7 +707,7 @@ test("theatre state adapter bridges non-retained requests and retained HA truth"
       degraded: []
     }
   });
-  const phase = published[0]?.[1]?.find((entry) => entry.topic === "home/lounge/theatre/phase");
+  const phase = mqttOut(broker, before).find((entry) => entry.topic === "home/lounge/theatre/phase");
   assert.equal(phase?.payload, "transitioning");
   assert.equal(phase?.retain, true);
   assert.equal(traces(node).at(-1)?.component, "theatre-state-contract");
@@ -1252,9 +1288,9 @@ test("wired contract and activity controller never lose a request to a recovery 
     off: {display: {mode: "off"}, avr: {power: "off"}, source: {action: "deactivate", readiness: "optional"}, lighting: {profile: "off"}, backlighting: {power: "off"}},
     tv: {display: {mode: "tv"}, avr: {power: "on", source: "shield"}, source: {action: "activate", sourceId: "streamer", readiness: "required"}, lighting: {profile: "tv"}, backlighting: {power: "on"}}
   });
-  const contract = new (runtime(registerTheatreStateContract).Constructor)({
+  const contract = new (runtime(registerTheatreStateContract).Constructor)(withBroker({
     area: "room", displayName: "Room", baseTopic: "home/room/theatre", discoveryPrefix: "homeassistant", activities: "[\"off\",\"tv\"]"
-  });
+  }).config);
   const controller = new (runtime(registerTheatreActivity).Constructor)({
     area: "room", freshnessMs: 30000, activityProfiles: profiles
   });
@@ -1267,8 +1303,8 @@ test("wired contract and activity controller never lose a request to a recovery 
   const snapshots = output(recovery, 1);
 
   // Two back-to-back requests reach the contract before any snapshot does.
-  const first = await receive<SendEnvelope>(contract, {topic: "home/room/theatre/request", payload: {requestId: "user-request-1", activity: "tv"}});
-  const second = await receive<SendEnvelope>(contract, {topic: "home/room/theatre/request", payload: {requestId: "user-request-2", activity: "off"}});
+  const first = await receive<SendEnvelope>(contract, {theatre: {kind: "request", requestId: "user-request-1", activity: "tv"}});
+  const second = await receive<SendEnvelope>(contract, {theatre: {kind: "request", requestId: "user-request-2", activity: "off"}});
   const intents = [...output(first, 0), ...output(second, 0)];
   assert.equal(intents.length, 2);
   const states: Array<Record<string, unknown>> = [];
@@ -1542,18 +1578,19 @@ test("a zigbee2mqtt group with no state after 30 s says to have Zigbee2MQTT reta
   const Light = runtime(registerZ2mLight).Constructor;
   const text = (node: RuntimeNode) => (node.statuses.at(-1) as {text?: string} | undefined)?.text;
   // One that reports at once (its hint timer is a real one, cleared on close).
-  const heard = new Light({id: "group-heard", target: "main", baseTopic: "z2m", friendlyName: "hall", group: true});
+  const heardBroker = withBroker({id: "group-heard", target: "main", baseTopic: "z2m", friendlyName: "hall", group: true});
+  const heard = new Light(heardBroker.config);
   t.after(() => close(heard));
-  await receive(heard, {topic: "z2m/hall", payload: "{\"state\":\"ON\"}"});
+  heardBroker.broker.deliver("z2m/hall", "{\"state\":\"ON\"}");
   t.mock.timers.enable({apis: ["setTimeout"]});
-  const silent = new Light({id: "group-silent", target: "main", baseTopic: "z2m", friendlyName: "lounge", group: true});
-  const single = new Light({id: "single-silent", target: "main", baseTopic: "z2m", friendlyName: "lamp"});
+  const silent = new Light(withBroker({id: "group-silent", target: "main", baseTopic: "z2m", friendlyName: "lounge", group: true}).config);
+  const single = new Light(withBroker({id: "single-silent", target: "main", baseTopic: "z2m", friendlyName: "lamp"}).config);
   for (const node of [silent, single]) t.after(() => close(node));
   t.mock.timers.tick(29_000);
   assert.equal(text(silent), "group · waiting for its state");
   t.mock.timers.tick(1_000);
-  assert.deepEqual(silent.statuses.at(-1), {fill: "yellow", shape: "ring", text: "group · no state yet: set retain: true for it in Zigbee2MQTT · choose a Broker before upgrading: 7.0 requires one"});
-  assert.equal(text(heard), "on · choose a Broker before upgrading: 7.0 requires one");
+  assert.deepEqual(silent.statuses.at(-1), {fill: "yellow", shape: "ring", text: "group · no state yet: set retain: true for it in Zigbee2MQTT"});
+  assert.equal(text(heard), "on");
   assert.equal(text(single), "waiting for the device");
 });
 
@@ -2083,43 +2120,60 @@ test("occupancy fusion warns once, and notes on its status, when a payload is a 
   assert.match((fusion.statuses.at(-1) as {text: string}).text, / · device payload is deprecated$/);
 });
 
-test("a node that talks MQTT with no Broker says once that 7.0 requires one: publishing, device and Status-node paths (6.8 G3)", async (t) => {
-  const noBroker = (warning: unknown) => /without a Broker: 7\.0 requires one for nodes that talk MQTT/.test(String(warning));
-  // D12: a room publishing through its output.
+test("7.0: a device node with no Broker is an invalid configuration; a logic node set to publish without one keeps running, publishing nothing, and says so (E1)", async (t) => {
+  // A device node, whose whole job is MQTT.
+  const cover = new (runtime(registerZ2mCover).Constructor)({id: "cover-no-broker", baseTopic: "z2m", friendlyName: "test-cover"});
+  assert.match(String(cover.errors[0]), /^invalid configuration: choose its MQTT broker: 7\.0 requires one for nodes that talk MQTT/);
+  const notPublishing = (warning: unknown) => /Publish is on but this node has no Broker, so it publishes nothing/.test(String(warning));
+  // A room saved by 6.x that published through its output: no Publish choice saved, which reads as on, and no Broker.
   const room = new (runtime(registerRoom).Constructor)({id: "room-no-broker", area: "test", targets: "[{\"id\":\"main\"}]"});
   t.after(() => close(room));
-  assert.deepEqual(room.errors, []);
-  assert.equal(room.warnings.filter(noBroker).length, 1);
-  assert.match(String(room.warnings.find(noBroker)), /^It publishes through its output without a Broker/);
-  await receive(room, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "wall"}});
-  assert.match((room.statuses.at(-1) as {text: string}).text, / · choose a Broker before upgrading: 7\.0 requires one$/);
-  // D14: a Status node's "connected" standing in for the startup: said once, the note not repeated.
-  const connected = {status: {fill: "green", shape: "dot", text: "node-red:common.status.connected", source: {id: "mqtt-out", type: "mqtt out", name: ""}}};
-  for (let i = 0; i < 2; i += 1) await receive(room, connected);
-  assert.equal(room.warnings.filter((warning) => /a Status node's "connected" is this node's startup only without a Broker/.test(String(warning))).length, 1);
-  assert.equal(((room.statuses.at(-1) as {text: string}).text.match(/choose a Broker/g) ?? []).length, 1);
-  // D13: a device node through MQTT in and out.
-  const cover = new (runtime(registerZ2mCover).Constructor)({id: "cover-no-broker", baseTopic: "z2m", friendlyName: "test-cover"});
-  t.after(() => close(cover));
-  assert.deepEqual(cover.errors, []);
-  assert.match(String(cover.warnings.find(noBroker)), /^It reaches its device through MQTT in and out nodes without a Broker/);
-  // Its first status isn't hidden: the note waits for its next one.
-  assert.equal(cover.statuses.some((status) => /^Choose a Broker/.test(String((status as {text?: string}).text))), false);
-  // A room that doesn't publish talks no MQTT: nothing said.
+  assert.deepEqual(room.errors, [], "still valid");
+  assert.equal(room.warnings.filter(notPublishing).length, 1, "said once");
+  // It still controls its lights.
+  for (let i = 0; i < 2; i += 1) {
+    const sent = await receive<SendEnvelope>(room, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "wall"}});
+    const commands = sent.flatMap((envelope) => (envelope as unknown as Array<Array<{light?: {kind: string; target: string; state: string}}> | null>)[1] ?? []);
+    assert.deepEqual(commands.map(({light}) => [light?.kind, light?.target, light?.state]), [["command", "main", "ON"]]);
+    assert.ok(sent.every((envelope) => (envelope as unknown[])[0] === null), "its unused output 1 sends nothing");
+  }
+  assert.equal(room.warnings.filter(notPublishing).length, 1, "once per deploy");
+  assert.match((room.statuses.at(-1) as {text: string}).text, / · not publishing: choose a Broker$/);
+  // A publishing logic node, the same.
+  const motion = new (runtime(registerMotion).Constructor)({id: "motion-no-broker", ...motionConfig, homeAssistant: "state"});
+  t.after(() => close(motion));
+  assert.deepEqual(motion.errors, []);
+  await receive(motion, {source: "area-enabled", payload: false});
+  assert.equal((motion.context().get("state") as {areaEnabled: boolean}).areaEnabled, false, "it still acts on its input");
+  assert.equal(motion.warnings.filter(notPublishing).length, 1);
+  // Publish off: nothing said.
   const quiet = new (runtime(registerRoom).Constructor)({id: "room-quiet", area: "test", targets: "[{\"id\":\"main\"}]", homeAssistant: "off"});
   t.after(() => close(quiet));
-  assert.deepEqual(quiet.warnings.filter(noBroker), []);
+  assert.deepEqual([quiet.errors, quiet.warnings.filter(notPublishing)], [[], []]);
+});
+
+test("7.0: a Status node's message is never a node's startup: refused visibly, with a Broker or without (D14)", async (t) => {
+  const connected = {status: {fill: "green", shape: "dot", text: "node-red:common.status.connected", source: {id: "mqtt-out", type: "mqtt out", name: ""}}};
+  const refusedWarning = (warning: unknown) => /a Status node's message isn't used: since 7\.0 a node runs its startup as its Broker connects/.test(String(warning));
+  const quiet = new (runtime(registerRoom).Constructor)({id: "room-status-quiet", area: "test", targets: "[{\"id\":\"main\"}]", homeAssistant: "off"});
+  const motion = new (runtime(registerMotion).Constructor)({id: "motion-status-quiet", ...motionConfig, homeAssistant: "off"});
+  for (const node of [quiet, motion]) {
+    t.after(() => close(node));
+    assert.deepEqual(node.errors, []);
+    for (let i = 0; i < 2; i += 1) assert.deepEqual(await receive(node, connected), []);
+    assert.equal(node.warnings.filter(refusedWarning).length, 1, "said once per deploy");
+    assert.match((node.statuses.at(-1) as {text: string}).text, /Status node not used$/);
+  }
 });
 
 test("a room passes an activity's observe to its named lights, and says once when one isn't its own (#262, #272)", async (t) => {
-  const node = new (runtime(registerRoom).Constructor)({id: "room-observe", area: "test", targets: "[{\"id\":\"main\"},{\"id\":\"lamp\"}]"});
+  const node = new (runtime(registerRoom).Constructor)({id: "room-observe", area: "test", targets: "[{\"id\":\"main\"},{\"id\":\"lamp\"}]", homeAssistant: "off"});
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
   const sent = await receive<unknown[]>(node, {lighting: {kind: "observe", targets: ["main", "lamp"]}});
   // Output 2: the lights' commands.
   assert.deepEqual(sent.flatMap((envelope) => (envelope[1] ?? []) as Array<{light: unknown}>).map(({light}) => light),
     [{kind: "observe", target: "main", refresh: true}, {kind: "observe", target: "lamp", refresh: true}]);
-  // (It publishes without a Broker here, which says so too: not this test's.)
   assert.deepEqual(node.warnings.filter((warning) => /observe/.test(String(warning))), []);
   for (let i = 0; i < 2; i += 1) await receive(node, {lighting: {kind: "observe", targets: ["main", "hall"]}});
   assert.equal(node.warnings.filter((warning) => /an observe named hall, which this room doesn't have/.test(String(warning))).length, 1);
@@ -2127,7 +2181,7 @@ test("a room passes an activity's observe to its named lights, and says once whe
 });
 
 test("a room warns once per deploy when an intent carries a light field the contract doesn't name (L3)", async (t) => {
-  const node = new (runtime(registerRoom).Constructor)({id: "room-extras", area: "test", targets: "[{\"id\":\"main\"}]"});
+  const node = new (runtime(registerRoom).Constructor)({id: "room-extras", area: "test", targets: "[{\"id\":\"main\"}]", homeAssistant: "off"});
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
   for (const effect of ["blink", "okay"]) {
@@ -2139,14 +2193,14 @@ test("a room warns once per deploy when an intent carries a light field the cont
 });
 
 test("a room refuses an intent's colour with a colour temperature visibly: a warning once, and a note on its status (L3 C1)", async (t) => {
-  const node = new (runtime(registerRoom).Constructor)({id: "room-colour", area: "test", targets: "[{\"id\":\"main\"}]"});
+  const node = new (runtime(registerRoom).Constructor)({id: "room-colour", area: "test", targets: "[{\"id\":\"main\"}]", homeAssistant: "off"});
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
   for (let i = 0; i < 2; i += 1) {
     await receive(node, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "scene", values: {colour: {hue: 120, saturation: 80}, colorTempKelvin: 3000}}});
   }
   assert.equal(node.warnings.filter((warning) => /both colour and colorTempKelvin are left out/.test(String(warning))).length, 1);
-  assert.match((node.statuses.at(-1) as {text: string}).text, / · colour and temperature refused · choose a Broker before upgrading: 7\.0 requires one$/);
+  assert.match((node.statuses.at(-1) as {text: string}).text, / · colour and temperature refused$/);
 });
 
 test("every adapter shows the same badge for a configuration it cannot use, and logs why", () => {
@@ -2179,7 +2233,7 @@ test("an emptied or non-numeric number setting is an invalid configuration that 
     ["source", registerSource, {area: "a", sources: "{\"streamer\":{\"activation\":\"command\",\"deactivation\":\"command\",\"confirmation\":\"active\"}}", pollMs: "abc"}, "poll interval"],
     ["backlighting", registerBacklighting, {area: "a", maxAttempts: ""}, "max attempts"],
     ["activity lighting", registerActivityLighting, {area: "a", profiles: "{\"off\":{\"targets\":[],\"values\":{}}}", confirmationTimeoutMs: ""}, "confirmation timeout"],
-    ["room", registerRoom, {area: "a", targets: "[]", initialTransitionSeconds: ""}, "initial transition"],
+    ["room", registerRoom, {area: "a", targets: "[]", initialTransitionSeconds: "", homeAssistant: "off"}, "initial transition"],
     ["circadian", registerCircadian, {refreshSeconds: ""}, "restyle interval"],
     ["motion", registerMotion, {area: "a", onTargets: "[\"main\"]", defaultDelaySeconds: "abc"}, "vacancy delay"],
     ["switch", registerSwitch, {area: "a", targets: "[\"main\"]", switchWindowMs: ""}, "switch window"],
@@ -2281,10 +2335,11 @@ test("publish settings: the area is required only when something named after it 
   const quiet = new room({targets, publishState: false, discovery: false});
   t.after(() => close(quiet));
   assert.deepEqual(quiet.errors, []);
-  const legacy = new room({targets, area: "hall"});
+  const legacyBroker = withBroker({targets, area: "hall"});
+  const legacy = new room(legacyBroker.config);
   t.after(() => close(legacy));
-  const startup = await receive<Array<Array<{topic?: string}>>>(legacy, {lighting: {kind: "startup"}});
-  assert.ok(startup.flat(2).some((message) => message.topic === "homeassistant/switch/hall_circadian_lighting/config"),
+  legacyBroker.broker.connect();
+  assert.ok(mqttOut(legacyBroker.broker).some((message) => message.topic === "homeassistant/switch/hall_circadian_lighting/config"),
     "an older saved flow keeps publishing discovery");
 
   const contract = runtime(registerTheatreStateContract).Constructor;
@@ -2293,11 +2348,14 @@ test("publish settings: the area is required only when something named after it 
     const node = new contract({...base, ...settings});
     assert.deepEqual(node.errors.map(String), ["invalid configuration: area is required"], JSON.stringify(settings));
   }
-  const topicOnly = new contract({...base, discovery: false, baseTopic: "media/theatre"});
+  const topicOnly = new contract(withBroker({...base, discovery: false, baseTopic: "media/theatre"}).config);
+  t.after(() => close(topicOnly));
   assert.deepEqual(topicOnly.errors, []);
-  const cleared = await receive<Array<Array<{topic?: string; payload?: unknown}>>>(new contract({...base, area: "hall", discovery: "false"}), {theatreStateContract: {kind: "startup"}});
-  const clearedMessages = cleared.flat(2).filter((message) => message !== null);
-  const discoveryMessages = clearedMessages.filter((message) => message.topic !== "home/hall/theatre/availability");
+  const clearing = withBroker({...base, area: "hall", discovery: "false"});
+  const clearingNode = new contract(clearing.config);
+  t.after(() => close(clearingNode));
+  clearing.broker.connect();
+  const discoveryMessages = mqttOut(clearing.broker).filter((message) => message.topic.startsWith("homeassistant/"));
   assert.ok(discoveryMessages.length > 0 && discoveryMessages.every((message) => message.payload === ""), "discovery off clears its entries");
 });
 
@@ -2305,11 +2363,12 @@ test("publish settings: null and a missing field mean on; only false means off",
   const room = runtime(registerRoom).Constructor;
   const targets = "[{\"id\":\"main\"}]";
   const discoveryOf = async (settings: Record<string, unknown>) => {
-    const node = new room({targets, area: "hall", ...settings});
+    const {config, broker} = withBroker({targets, area: "hall", ...settings});
+    const node = new room(config);
     t.after(() => close(node));
     assert.deepEqual(node.errors, []);
-    const startup = await receive<Array<Array<{topic?: string; payload?: unknown} | null>>>(node, {lighting: {kind: "startup"}});
-    const entry = startup.flat(2).find((message) => message?.topic === "homeassistant/sensor/hall_main_control/config");
+    broker.connect();
+    const entry = mqttOut(broker).find((message) => message.topic === "homeassistant/sensor/hall_main_control/config");
     return entry ? (typeof entry.payload === "object" ? "published" : "cleared") : "none";
   };
   assert.equal(await discoveryOf({publishState: null, discovery: null}), "published", "null (the editor's not-set) is on");
@@ -2317,7 +2376,7 @@ test("publish settings: null and a missing field mean on; only false means off",
   assert.equal(await discoveryOf({publishState: true, discovery: false}), "cleared", "false (what onadd sets) is off");
   assert.equal(await discoveryOf({publishState: true, discovery: "false"}), "cleared");
   // An empty string is not "not set": it's an invalid configuration.
-  const emptied = new room({targets, area: "hall", publishState: "", discovery: ""});
+  const emptied = new room(withBroker({targets, area: "hall", publishState: "", discovery: ""}).config);
   assert.deepEqual(emptied.errors.map(String), ["invalid configuration: publish state must be on or off"]);
 });
 
@@ -2358,7 +2417,7 @@ test("discovery basics: the room checks a publishing area and uses its discovery
   }
   const contract = new (runtime(registerTheatreStateContract).Constructor)({area: "!!!", activities: "[\"off\"]"});
   assert.deepEqual(contract.errors.map(String), ["invalid configuration: area must contain a letter or digit"]);
-  const emptiedPrefix = new room({targets, area: "hall", discoveryPrefix: " "});
+  const emptiedPrefix = new room(withBroker({targets, area: "hall", discoveryPrefix: " "}).config);
   assert.deepEqual(emptiedPrefix.errors.map(String), ["invalid configuration: discovery prefix is required"]);
 
   // A room that publishes nothing may use any label.
@@ -2366,83 +2425,82 @@ test("discovery basics: the room checks a publishing area and uses its discovery
   t.after(() => close(quiet));
   assert.deepEqual(quiet.errors, []);
 
-  const prefixed = new room({targets, area: "hall", discoveryPrefix: "ha", publishState: true, discovery: true});
+  const {config, broker} = withBroker({targets, area: "hall", discoveryPrefix: "ha", publishState: true, discovery: true});
+  const prefixed = new room(config);
   t.after(() => close(prefixed));
-  const startup = await receive<Array<Array<{topic?: string; payload?: Record<string, unknown>} | null>>>(prefixed, {lighting: {kind: "startup"}});
-  const entry = startup.flat(2).find((message) => message?.topic === "ha/sensor/hall_main_control/config");
-  assert.equal((entry?.payload?.origin as {name?: string} | undefined)?.name, "@avantics/node-red-home-automation");
+  broker.connect();
+  const entry = mqttOut(broker).find((message) => message.topic === "ha/sensor/hall_main_control/config");
+  assert.equal(((entry?.payload as Record<string, unknown> | undefined)?.origin as {name?: string} | undefined)?.name, "@avantics/node-red-home-automation");
 });
 
-test("availability: publishing nodes send a retained offline as they stop", async () => {
+test("availability: publishing nodes publish a retained offline as they stop", async () => {
   const targets = "[{\"id\":\"main\"}]";
-  const sentOnClose = async (node: RuntimeNode) => {
-    const before = node.sent.length;
+  const publishedOnClose = async (register: NodeInitializer, settings: Record<string, unknown>) => {
+    const {config, broker} = withBroker(settings);
+    const node = new (runtime(register).Constructor)(config);
+    assert.deepEqual(node.errors, []);
+    broker.connect();
+    const before = broker.published.length;
+    const sentBefore = node.sent.length;
     await close(node);
-    return node.sent.slice(before);
+    assert.deepEqual(node.sent.slice(sentBefore), [], "nothing on its outputs");
+    return mqttOut(broker, before);
   };
-  const room = runtime(registerRoom).Constructor;
-  assert.deepEqual(await sentOnClose(new room({targets, area: "hall", publishState: true, discovery: true})),
-    [[[{topic: "home/hall/lighting/availability", payload: "offline", retain: true}], null, null]]);
-  assert.deepEqual(await sentOnClose(new room({targets, area: "hall", publishState: false, discovery: false})), [],
-    "a room that publishes nothing sends nothing");
-
-  const contract = runtime(registerTheatreStateContract).Constructor;
-  assert.deepEqual(await sentOnClose(new contract({area: "den", activities: "[\"off\"]", discovery: false})),
-    [[null, [{topic: "home/den/theatre/availability", payload: "offline", retain: true}]]]);
+  assert.deepEqual(await publishedOnClose(registerRoom, {targets, area: "hall", publishState: true, discovery: true}),
+    [{topic: "home/hall/lighting/availability", payload: "offline", retain: true}]);
+  assert.deepEqual(await publishedOnClose(registerTheatreStateContract, {area: "den", activities: "[\"off\"]", discovery: false}),
+    [{topic: "home/den/theatre/availability", payload: "offline", retain: true}]);
+  const quiet = new (runtime(registerRoom).Constructor)({targets, area: "hall", publishState: false, discovery: false});
+  const sentBefore = quiet.sent.length;
+  await close(quiet);
+  assert.deepEqual(quiet.sent.slice(sentBefore), [], "a room that publishes nothing sends nothing");
 });
 
 test("availability: a node redeployed on its own is available again without a startup message", async (t) => {
-  const availability = (node: RuntimeNode) => JSON.stringify(node.sent).match(/"topic":"[^"]*\/availability","payload":"(online|offline)"/g) ?? [];
+  const online = (broker: ReturnType<typeof fakeBroker>, from: number) =>
+    mqttOut(broker, from).filter(({topic, payload}) => topic.endsWith("/availability") && payload === "online");
   const targets = "[{\"id\":\"main\"}]";
-  const roomRuntime = runtime(registerRoom);
-  const roomConfig = {targets, area: "hall", publishState: true, discovery: true};
-  const before = new roomRuntime.Constructor(roomConfig);
-  await receive(before, {lighting: {kind: "startup"}});
-  await close(before);
-  assert.match(String(availability(before).at(-1)), /offline/);
-  // Node-RED reconstructs the node, then announces the flows started.
-  const after = new roomRuntime.Constructor(roomConfig);
-  t.after(() => close(after));
-  roomRuntime.events.emit("flows:started");
-  assert.equal(after.sent.length, 1);
-  assert.deepEqual(availability(after), ['"topic":"home/hall/lighting/availability","payload":"online"']);
-  roomRuntime.events.emit("flows:started");
-  assert.equal(after.sent.length, 1, "once per construction");
+  for (const [register, settings, topic] of [
+    [registerRoom, {targets, area: "hall", publishState: true, discovery: true}, "home/hall/lighting/availability"],
+    [registerTheatreStateContract, {area: "lounge", activities: "[\"off\"]"}, "home/lounge/theatre/availability"]
+  ] as const) {
+    const nodeRuntime = runtime(register);
+    const {config, broker} = withBroker(settings as Record<string, unknown>);
+    const before = new nodeRuntime.Constructor(config);
+    broker.connect();
+    await close(before);
+    assert.equal(mqttOut(broker).at(-1)?.payload, "offline");
+    // Node-RED reconstructs the node, its Broker still connected.
+    const from = broker.published.length;
+    const after = new nodeRuntime.Constructor(config);
+    t.after(() => close(after));
+    await settle();
+    nodeRuntime.events.emit("flows:started");
+    assert.deepEqual(online(broker, from).map((message) => message.topic), [topic]);
+    nodeRuntime.events.emit("flows:started");
+    assert.equal(online(broker, from).length, 1, "once per construction");
+    assert.deepEqual(after.sent.filter((envelope) => JSON.stringify(envelope).includes("availability")), [], "nothing on its outputs");
+  }
 
-  // A different node, so its own context.
-  const quiet = new roomRuntime.Constructor({id: "quiet", targets, area: "hall", publishState: false, discovery: false});
-  t.after(() => close(quiet));
-  const quietRuntime = roomRuntime;
-  quietRuntime.events.emit("flows:started");
-  assert.deepEqual(quiet.sent, [], "a room that publishes nothing announces nothing");
-
-  const contractRuntime = runtime(registerTheatreStateContract);
-  const contract = new contractRuntime.Constructor({area: "lounge", activities: "[\"off\"]"});
-  await close(contract);
-  const again = new contractRuntime.Constructor({area: "lounge", activities: "[\"off\"]"});
-  t.after(() => close(again));
-  contractRuntime.events.emit("flows:started");
-  assert.equal(again.sent.length, 1);
-  const againSent = (again.sent[0] as Array<Array<{topic: string; payload: unknown; retain: boolean}> | null>)[1] ?? [];
-  assert.deepEqual(againSent.at(-1), {topic: "home/lounge/theatre/availability", payload: "online", retain: true});
-  // A node closed before the flows start announces nothing.
-  const closedEarly = new contractRuntime.Constructor({area: "den", activities: "[\"off\"]"});
+  // A node closed before its Broker connects announces nothing.
+  const {config, broker} = withBroker({area: "den", activities: "[\"off\"]"});
+  const closedEarly = new (runtime(registerTheatreStateContract).Constructor)(config);
   await close(closedEarly);
-  const sentBefore = closedEarly.sent.length;
-  contractRuntime.events.emit("flows:started");
-  assert.equal(closedEarly.sent.length, sentBefore);
+  broker.connect();
+  assert.deepEqual(online(broker, 0), []);
 });
 
 test("ID schemes: a saved node keeps its area-named entities; a new node names them after itself", async (t) => {
   const targets = "[{\"id\":\"main\"}]";
   const room = runtime(registerRoom).Constructor;
   const discoveryOf = async (settings: Record<string, unknown>) => {
-    const node = new room({targets, area: "hall", publishState: true, discovery: true, ...settings});
+    const {config, broker} = withBroker({targets, area: "hall", publishState: true, discovery: true, ...settings});
+    const node = new room(config);
     t.after(() => close(node));
     assert.deepEqual(node.errors, []);
-    const startup = await receive<SendEnvelope>(node, {lighting: {kind: "startup"}});
+    broker.connect();
     // The first entry it announces (its old circadian entries come first, cleared).
-    const entry = startup.flat(2).find((message) => String(message?.topic).endsWith("/config") && message?.payload !== "");
+    const entry = mqttOut(broker).find((message) => message.topic.endsWith("/config") && message.payload !== "");
     const payload = entry?.payload as {unique_id: string; default_entity_id: string; device: {identifiers: string[]}};
     return [entry?.topic, payload.unique_id, payload.default_entity_id, payload.device.identifiers[0]];
   };
@@ -2455,32 +2513,43 @@ test("ID schemes: a saved node keeps its area-named entities; a new node names t
   assert.deepEqual(await discoveryOf({id: "new1", idScheme: "node"}),
     ["homeassistant/sensor/nrha_new1_main_control/config", "nrha_new1_main_control", entityId, "nrha_new1"],
     "a new node: named after the node, with the same entity ID");
-  const junk = new room({targets, area: "hall", idScheme: "random"});
+  const junk = new room(withBroker({targets, area: "hall", idScheme: "random"}).config);
   assert.deepEqual(junk.errors.map(String), ["invalid configuration: ID scheme must be area or node"]);
 
   const contract = runtime(registerTheatreStateContract).Constructor;
-  const theatre = new contract({id: "c9", idScheme: "node", area: "lounge", activities: "[\"off\"]"});
+  const {config, broker} = withBroker({id: "c9", idScheme: "node", area: "lounge", activities: "[\"off\"]"});
+  const theatre = new contract(config);
   t.after(() => close(theatre));
-  const startup = await receive<SendEnvelope>(theatre, {theatreStateContract: {kind: "startup"}});
-  const topics = startup.flat(2).map((message) => String(message?.topic));
+  broker.connect();
+  const topics = mqttOut(broker).map((message) => message.topic);
   assert.ok(topics.includes("homeassistant/select/nrha_c9_theatre_activity/config"), topics.join());
 });
+
+// The circadian entries a room published before 6.0, cleared at its every
+// start: not a test of what it clears after a change.
+const PRE_6_CIRCADIAN = /(circadian_lighting|_sleep|_wake_time|_bed_time)\/config$/;
 
 test("ID schemes: after an area change, a node clears the retained topics it no longer publishes", async (t) => {
   const targets = "[{\"id\":\"main\"}]";
   const topicsCleared = async (idScheme: string | null) => {
     const room = runtime(registerRoom, {}, STORE).Constructor;
-    const settings = {id: "r1", targets, publishState: true, discovery: true, idScheme};
-    const first = new room({...settings, area: "hall"});
-    await receive(first, {lighting: {kind: "startup"}});
+    const {config, broker} = withBroker({id: "r1", targets, publishState: true, discovery: true, idScheme});
+    const cleared = (from: number) => mqttOut(broker, from)
+      .filter(({topic, payload}) => payload === "" && !PRE_6_CIRCADIAN.test(topic)).map(({topic, payload}) => [topic, payload]);
+    const first = new room({...config, area: "hall"});
+    broker.connect();
     await close(first);
-    const unchanged = new room({...settings, area: "hall"});
-    assert.equal((await receive<SendEnvelope>(unchanged, {lighting: {kind: "startup"}})).length, 1, "nothing changed: no clears");
+    // Each built with its Broker connected: it starts at once.
+    let from = broker.published.length;
+    const unchanged = new room({...config, area: "hall"});
+    await settle();
+    assert.deepEqual(cleared(from), [], "nothing changed: no clears");
     await close(unchanged);
-    const renamed = new room({...settings, area: "den"});
+    from = broker.published.length;
+    const renamed = new room({...config, area: "den"});
     t.after(() => close(renamed));
-    const startup = await receive<SendEnvelope>(renamed, {lighting: {kind: "startup"}});
-    return (startup[0]?.[0] ?? []).map((message) => [message.topic, message.payload]);
+    await settle();
+    return cleared(from);
   };
   // A new node keeps its discovery topic, which now points at home/den.
   assert.deepEqual(await topicsCleared("node"), [
@@ -2496,87 +2565,89 @@ test("ID schemes: after an area change, a node clears the retained topics it no 
   ]);
 });
 
-test("discovery: a room announces its Home Assistant entries when the flows start, without a startup message, and again after a modified deploy", async (t) => {
+test("discovery: a room announces its Home Assistant entries as its Broker connects, without a startup message, and again after a modified deploy", async (t) => {
   const targets = "[{\"id\":\"main\"}]";
   const roomRuntime = runtime(registerRoom);
-  const entries = (sent: unknown[]) => (sent as Array<Array<Array<{topic: string; payload: unknown}>>>)
-    .flatMap((envelope) => envelope[0] ?? [])
+  const entries = (broker: ReturnType<typeof fakeBroker>, from = 0) => mqttOut(broker, from)
     .filter(({topic, payload}) => topic.endsWith("/config") && typeof payload === "object" && payload !== null)
     .map(({topic}) => topic);
   // Its control sensor; its circadian entities are the circadian lighting policy's since 6.0.
   const announced = ["homeassistant/sensor/hall_main_control/config"];
-  const settings = {targets, area: "hall", publishState: true, discovery: true};
-  const first = new roomRuntime.Constructor(settings);
-  roomRuntime.events.emit("flows:started");
-  const started = first.sent.slice();
+  const {config, broker} = withBroker({targets, area: "hall", publishState: true, discovery: true});
+  const first = new roomRuntime.Constructor(config);
+  broker.connect();
+  assert.deepEqual(entries(broker), announced);
+  const online = mqttOut(broker).findIndex(({topic, payload}) => topic === "home/hall/lighting/availability" && payload === "online");
+  assert.ok(online > mqttOut(broker).findIndex(({topic}) => topic === announced[0]), "the entries come before the room shows as available");
   // A modified deploy reconstructs the node, which announces again.
   await close(first);
-  assert.deepEqual(entries(started), announced);
-  const sent = (started[0] as Array<Array<{topic: string}>>)[0]!.map(({topic}) => topic);
-  assert.equal(sent.at(-1), "home/hall/lighting/availability", "the entries come before the room shows as available");
-
-  const modified = new roomRuntime.Constructor({...settings, targets: targets.replace("main", "lamp")});
+  let from = broker.published.length;
+  const modified = new roomRuntime.Constructor({...config, targets: targets.replace("main", "lamp")});
   t.after(() => close(modified));
-  roomRuntime.events.emit("flows:started");
-  assert.deepEqual(entries(modified.sent), ["homeassistant/sensor/hall_lamp_control/config"]);
+  await settle();
+  assert.deepEqual(entries(broker, from), ["homeassistant/sensor/hall_lamp_control/config"]);
 
   // The startup message still announces them, as before.
-  assert.deepEqual(entries(await receive(modified, {lighting: {kind: "startup"}})),
-    ["homeassistant/sensor/hall_lamp_control/config"]);
+  from = broker.published.length;
+  await receive(modified, {lighting: {kind: "startup"}});
+  assert.deepEqual(entries(broker, from), ["homeassistant/sensor/hall_lamp_control/config"]);
 
   // Discovery off: no entries announced.
-  const off = new roomRuntime.Constructor({id: "off", ...settings, discovery: false});
+  const quiet = withBroker({id: "off", targets, area: "hall", publishState: true, discovery: false});
+  const off = new roomRuntime.Constructor(quiet.config);
   t.after(() => close(off));
-  roomRuntime.events.emit("flows:started");
-  assert.deepEqual(entries(off.sent), []);
+  quiet.broker.connect();
+  assert.deepEqual(entries(quiet.broker), []);
 });
 
-test("discovery: a theatre state contract announces its Home Assistant entries when the flows start, without a startup message, and again after a modified deploy", async (t) => {
+test("discovery: a theatre state contract announces its Home Assistant entries as its Broker connects, without a startup message, and again after a modified deploy", async (t) => {
   const contractRuntime = runtime(registerTheatreStateContract);
-  type Publication = {topic: string; payload: unknown};
-  const published = (sent: unknown[]) => sent.flatMap((envelope) => (envelope as Array<Publication[] | null>)[1] ?? []);
-  const entries = (sent: unknown[]) => published(sent)
+  const entries = (broker: ReturnType<typeof fakeBroker>, from = 0) => mqttOut(broker, from)
     .filter(({topic, payload}) => topic.endsWith("/config") && payload !== "").map(({topic}) => topic);
-  const settings = {id: "t1", idScheme: "node", area: "lounge", activities: "[\"off\",\"tv\"]", discovery: true};
-  const first = new contractRuntime.Constructor(settings);
-  contractRuntime.events.emit("flows:started");
-  const started = first.sent.slice();
+  const {config, broker} = withBroker({id: "t1", idScheme: "node", area: "lounge", activities: "[\"off\",\"tv\"]", discovery: true});
+  const first = new contractRuntime.Constructor(config);
+  broker.connect();
+  const announced = entries(broker);
+  assert.ok(announced.includes("homeassistant/select/nrha_t1_theatre_activity/config"), announced.join());
+  assert.equal(mqttOut(broker).filter(({payload}) => payload !== "").at(-1)?.topic, "home/lounge/theatre/availability",
+    "the entries come before it shows as available");
   // A modified deploy reconstructs the node, which announces again.
   await close(first);
-  const announced = entries(started);
-  assert.ok(announced.includes("homeassistant/select/nrha_t1_theatre_activity/config"), announced.join());
-  assert.equal(published(started).at(-1)?.topic, "home/lounge/theatre/availability", "the entries come before it shows as available");
-
-  const modified = new contractRuntime.Constructor({...settings, activities: "[\"off\",\"tv\",\"projector\"]"});
+  let from = broker.published.length;
+  const modified = new contractRuntime.Constructor({...config, activities: "[\"off\",\"tv\",\"projector\"]"});
   t.after(() => close(modified));
-  contractRuntime.events.emit("flows:started");
-  assert.deepEqual(entries(modified.sent), announced);
-  const select = published(modified.sent).find(({topic}) => topic === "homeassistant/select/nrha_t1_theatre_activity/config");
-  assert.deepEqual(JSON.parse(String(select?.payload)).options, ["off", "tv", "projector"], "with the new settings");
+  await settle();
+  assert.deepEqual(entries(broker, from), announced);
+  const select = mqttOut(broker, from).find(({topic}) => topic === "homeassistant/select/nrha_t1_theatre_activity/config");
+  assert.deepEqual((select?.payload as {options?: string[]}).options, ["off", "tv", "projector"], "with the new settings");
 
   // The startup message still announces the same entries, as before.
-  assert.deepEqual(entries(await receive(modified, {theatreStateContract: {kind: "startup"}})), announced);
+  from = broker.published.length;
+  await receive(modified, {theatreStateContract: {kind: "startup"}});
+  assert.deepEqual(entries(broker, from), announced);
 
   // Discovery off: no entries announced.
-  const off = new contractRuntime.Constructor({...settings, id: "t2", discovery: false});
+  const quiet = withBroker({...config, id: "t2", discovery: false});
+  const off = new contractRuntime.Constructor(quiet.config);
   t.after(() => close(off));
-  contractRuntime.events.emit("flows:started");
-  assert.deepEqual(entries(off.sent), []);
+  quiet.broker.connect();
+  assert.deepEqual(entries(quiet.broker), []);
 });
 
-test("ID schemes: after a redeploy that changes the area, the old topics are cleared once the flows start", async (t) => {
+test("ID schemes: after a redeploy that changes the area, the old topics are cleared as it starts", async (t) => {
   const targets = "[{\"id\":\"main\"}]";
   const roomRuntime = runtime(registerRoom, {}, STORE);
-  const settings = {id: "r5", idScheme: "node", targets, publishState: true, discovery: true};
-  const first = new roomRuntime.Constructor({...settings, area: "hall"});
-  roomRuntime.events.emit("flows:started");
+  const {config, broker} = withBroker({id: "r5", idScheme: "node", targets, publishState: true, discovery: true});
+  const first = new roomRuntime.Constructor({...config, area: "hall"});
+  broker.connect();
   await close(first);
-  const renamed = new roomRuntime.Constructor({...settings, area: "den"});
+  let from = broker.published.length;
+  // No startup message: its Broker's connect is enough.
+  const renamed = new roomRuntime.Constructor({...config, area: "den"});
   t.after(() => close(renamed));
-  // No startup message: the flows starting is enough.
-  roomRuntime.events.emit("flows:started");
-  const started = renamed.sent as Array<Array<Array<{topic: string; payload: unknown}>>>;
-  assert.deepEqual(started[0]?.[0]?.map(({topic, payload}) => [topic, payload]), [
+  await settle();
+  const started = mqttOut(broker, from);
+  assert.deepEqual(started.map(({topic, payload}) => [topic, typeof payload === "object" ? "entry" : payload]), [
     ["home/hall/lighting/availability", ""],
     ["home/hall/lighting/main/control", ""],
     // The circadian entries it published before 6.0, cleared at every start.
@@ -2585,51 +2656,44 @@ test("ID schemes: after a redeploy that changes the area, the old topics are cle
     ["homeassistant/time/nrha_r5_wake_time/config", ""],
     ["homeassistant/time/nrha_r5_bed_time/config", ""],
     ["homeassistant/sensor/nrha_r5_main_control/config", "entry"],
-    ["home/den/lighting/availability", "online"]
-  ].map(([topic, payload]) => [topic, payload === "entry" ? started[0]?.[0]?.find((output) => output.topic === topic)?.payload : payload]));
-  assert.equal(typeof started[0]?.[0]?.find(({topic}) => topic === "homeassistant/sensor/nrha_r5_main_control/config")?.payload, "object",
-    "the den's entry is announced, not cleared");
-  // The broker may not have been connected yet, so the startup message
-  // clears them again, and from then on nothing.
-  const startup = await receive<SendEnvelope>(renamed, {lighting: {kind: "startup"}});
-  assert.deepEqual((startup[0]?.[0] ?? []).map(({topic}) => topic),
-    ["home/hall/lighting/availability", "home/hall/lighting/main/control"]);
-  const again = await receive<SendEnvelope>(renamed, {lighting: {kind: "startup"}});
-  assert.equal(again.length, 1, "settled: no clears");
+    ["home/den/lighting/availability", "online"],
+    ["home/den/lighting/main/control", "entry"]
+  ]);
+  // A startup message then clears nothing more.
+  from = broker.published.length;
+  await receive(renamed, {lighting: {kind: "startup"}});
+  assert.deepEqual(mqttOut(broker, from).filter(({topic, payload}) => payload === "" && !PRE_6_CIRCADIAN.test(topic)), [], "settled: no clears");
 
   const contractRuntime = runtime(registerTheatreStateContract, {}, STORE);
-  const before = new contractRuntime.Constructor({id: "c5", area: "lounge", activities: "[\"off\"]"});
-  contractRuntime.events.emit("flows:started");
+  const contractBroker = withBroker({id: "c5", area: "lounge", activities: "[\"off\"]"});
+  const before = new contractRuntime.Constructor(contractBroker.config);
+  contractBroker.broker.connect();
   await close(before);
-  const moved = new contractRuntime.Constructor({id: "c5", area: "lounge", baseTopic: "media/theatre", activities: "[\"off\"]"});
+  from = contractBroker.broker.published.length;
+  const moved = new contractRuntime.Constructor({...contractBroker.config, baseTopic: "media/theatre"});
   t.after(() => close(moved));
-  contractRuntime.events.emit("flows:started");
-  const topics = ((moved.sent[0] as SendEnvelope)[1] ?? []).map((message) => [String(message.topic), message.payload]);
+  await settle();
+  const topics = mqttOut(contractBroker.broker, from).map((message) => [message.topic, message.payload]);
   assert.ok(topics.some(([topic, payload]) => topic === "home/lounge/theatre/current" && payload === ""), JSON.stringify(topics));
   assert.deepEqual(topics.at(-1), ["media/theatre/availability", "online"]);
 });
 
 test("entity cleanup: a deleted node clears what it published; a disabled or redeployed one doesn't", async () => {
-  const stop = (node: RuntimeNode, removed: boolean) => new Promise<unknown[]>((resolve) => {
-    const before = node.sent.length;
-    node.emit("close", removed, () => resolve(node.sent.slice(before)));
-  });
   const targets = "[{\"id\":\"main\"}]";
   const roomRuntime = runtime(registerRoom);
-  const roomConfig = {id: "r1", idScheme: "node", targets, area: "hall", publishState: true, discovery: true};
-  const offline = [[[{topic: "home/hall/lighting/availability", payload: "offline", retain: true}], null, null]];
+  const {config: roomConfig, broker} = withBroker({id: "r1", idScheme: "node", targets, area: "hall", publishState: true, discovery: true});
+  broker.connect();
+  const offline = [{topic: "home/hall/lighting/availability", payload: "offline", retain: true}];
 
   const redeployed = new roomRuntime.Constructor(roomConfig);
-  await receive(redeployed, {lighting: {kind: "startup"}});
-  assert.deepEqual(await stop(redeployed, false), offline, "redeployed: only offline");
+  assert.deepEqual(await stopped(redeployed, broker, false), offline, "redeployed: only offline");
   // Disabled: Node-RED says removed, but the node is still in the flows.
   const disabled = new roomRuntime.Constructor(roomConfig);
-  assert.deepEqual(await stop(disabled, true), offline, "disabled: entities kept");
+  assert.deepEqual(await stopped(disabled, broker, true), offline, "disabled: entities kept");
   // Deleted: removed, and gone from the flows.
   const deleted = new roomRuntime.Constructor(roomConfig);
   roomRuntime.flowNodeIds.delete("r1");
-  const cleared = await stop(deleted, true) as Array<Array<Array<{topic: string; payload: unknown; retain: boolean}>>>;
-  assert.deepEqual(cleared[0]?.[0]?.map(({topic, payload, retain}) => [topic, payload, retain]), [
+  assert.deepEqual((await stopped(deleted, broker, true)).map(({topic, payload, retain}) => [topic, payload, retain]), [
     ["homeassistant/sensor/nrha_r1_main_control/config", "", true],
     ["home/hall/lighting/availability", "", true],
     ["home/hall/lighting/main/control", "", true]
@@ -2640,34 +2704,40 @@ test("entity cleanup: a deleted node clears what it published; a disabled or red
   upgraded.context().set("retainedTopics", ["home/hall/circadian/state", "home/hall/sleep/state", "home/hall/wake-time/state", "home/hall/bed-time/state"]);
   const rebuilt = new roomRuntime.Constructor({...roomConfig, id: "r1b"});
   roomRuntime.flowNodeIds.delete("r1b");
-  const upgradedCleared = (await stop(rebuilt, true) as Array<Array<Array<{topic: string}>>>)[0]?.[0]?.map(({topic}) => topic) ?? [];
+  const upgradedCleared = (await stopped(rebuilt, broker, true)).map(({topic}) => topic);
   assert.deepEqual(upgradedCleared.filter((topic) => /\/(circadian|sleep|wake-time|bed-time)\/state$/.test(topic)), []);
 
   const contractRuntime = runtime(registerTheatreStateContract);
-  const contract = new contractRuntime.Constructor({id: "c1", idScheme: "node", area: "lounge", activities: "[\"off\"]"});
-  assert.deepEqual(await stop(contract, true), [[null, [{topic: "home/lounge/theatre/availability", payload: "offline", retain: true}]]], "disabled");
-  const gone = new contractRuntime.Constructor({id: "c1", idScheme: "node", area: "lounge", activities: "[\"off\"]"});
+  const {config: contractConfig, broker: contractBroker} = withBroker({id: "c1", idScheme: "node", area: "lounge", activities: "[\"off\"]"});
+  contractBroker.connect();
+  const contract = new contractRuntime.Constructor(contractConfig);
+  assert.deepEqual(await stopped(contract, contractBroker, true), [{topic: "home/lounge/theatre/availability", payload: "offline", retain: true}], "disabled");
+  const gone = new contractRuntime.Constructor(contractConfig);
   contractRuntime.flowNodeIds.delete("c1");
-  const goneSent = await stop(gone, true) as Array<Array<Array<{topic: string; payload: unknown}> | null>>;
-  const goneTopics = (goneSent[0]?.[1] ?? []).map(({topic, payload}) => (payload === "" ? topic : "not cleared"));
+  const goneTopics = (await stopped(gone, contractBroker, true)).map(({topic, payload}) => (payload === "" ? topic : "not cleared"));
   assert.ok(goneTopics.includes("homeassistant/select/nrha_c1_theatre_activity/config"), goneTopics.join());
   assert.ok(goneTopics.includes("home/lounge/theatre/current") && !goneTopics.includes("not cleared"), goneTopics.join());
 });
 
-test("entity cleanup: switching Publish state off clears the room's state topics at its next start", async (t) => {
+test("entity cleanup: switching Publish state off leaves the room's state topics for Home Assistant to drop", async (t) => {
+  // Since 7.0 a room that doesn't publish talks no MQTT at all, so it can't
+  // clear them: switching it off goes offline as it stops, then nothing.
   const targets = "[{\"id\":\"main\"}]";
   const room = runtime(registerRoom, {}, STORE).Constructor;
-  const publishing = new room({id: "r2", targets, area: "hall", publishState: true, discovery: false});
-  await receive(publishing, {lighting: {kind: "startup"}});
+  const {config, broker} = withBroker({id: "r2", targets, area: "hall", publishState: true, discovery: false});
+  const publishing = new room(config);
+  broker.connect();
   await close(publishing);
-  const quiet = new room({id: "r2", targets, area: "hall", publishState: false, discovery: false});
+  assert.deepEqual(mqttOut(broker).at(-1), {topic: "home/hall/lighting/availability", payload: "offline", retain: true});
+  const from = broker.published.length;
+  const quiet = new room({...config, publishState: false});
   t.after(() => close(quiet));
-  const startup = await receive<SendEnvelope>(quiet, {lighting: {kind: "startup"}});
-  assert.deepEqual((startup[0]?.[0] ?? []).map(({topic, payload}) => [topic, payload]), [
-    ["home/hall/lighting/availability", ""],
-    ["home/hall/lighting/main/control", ""]
-  ]);
+  await receive(quiet, {lighting: {kind: "startup"}});
+  assert.deepEqual(mqttOut(broker, from), []);
+  assert.deepEqual(quiet.sent, []);
 });
+
+const asEntry = (payload: unknown) => typeof payload === "object" && payload !== null ? "entry" : payload;
 
 test("occupancy publishing: off unless switched on; then its state, availability and binary sensor", async (t) => {
   const occupancyRuntime = runtime(registerOccupancy, {}, STORE);
@@ -2678,67 +2748,68 @@ test("occupancy publishing: off unless switched on; then its state, availability
   assert.equal(quietMotion.length, 1, "only the occupancy event");
   assert.deepEqual(quiet.sent, [], "nothing at start either");
 
-  const noArea = new occupancyRuntime.Constructor({id: "o2", publishState: true});
+  const noArea = new occupancyRuntime.Constructor(withBroker({id: "o2", publishState: true}).config);
   assert.deepEqual(noArea.errors.map(String), ["invalid configuration: area is required"]);
 
-  const node = new occupancyRuntime.Constructor({id: "o3", area: "Den", publishState: true, discovery: true});
+  const {config, broker} = withBroker({id: "o3", area: "Den", publishState: true, discovery: true});
+  const node = new occupancyRuntime.Constructor(config);
   t.after(() => close(node));
-  occupancyRuntime.events.emit("flows:started");
-  const started = (node.sent[0] as SendEnvelope)[1] ?? [];
+  broker.connect();
+  const started = mqttOut(broker);
   assert.deepEqual(started.map(({topic}) => topic), [
     "homeassistant/binary_sensor/nrha_o3_occupancy/config",
     "home/den/occupancy/availability",
     "home/den/occupancy/state"
   ], "a node without a scheme set is named after the node");
-  const entry = JSON.parse(String(started[0]?.payload)) as Record<string, unknown>;
+  const entry = started[0]?.payload as Record<string, unknown>;
   assert.deepEqual([entry.device_class, entry.state_topic, entry.availability_topic, entry.default_entity_id],
     ["occupancy", "home/den/occupancy/state", "home/den/occupancy/availability", ["binary_sensor", "den_occupancy"].join(".")]);
   assert.deepEqual([entry.name, (entry.device as {name: string}).name], ["Occupancy", "Den Occupancy"], "the device carries the area");
   assert.deepEqual(started.slice(1).map(({payload}) => payload), ["online", "OFF"]);
 
+  let from = broker.published.length;
   const occupied = await receive<SendEnvelope>(node, {source: "motion", payload: {motion: true}});
   assert.equal((occupied[0]?.[0] as WireMessage | undefined)?.source, "occupancy");
-  assert.deepEqual(occupied[1], [null, [{topic: "home/den/occupancy/state", payload: "ON", retain: true}]]);
+  assert.equal(occupied[1], undefined, "its publication output quiet");
+  assert.deepEqual(mqttOut(broker, from), [{topic: "home/den/occupancy/state", payload: "ON", retain: true}]);
   // A startup message announces the node again, with the current state.
-  const startup = await receive<SendEnvelope>(node, {source: "startup"});
-  assert.deepEqual((startup[0]?.[1] ?? []).map(({payload}) => typeof payload === "string" && payload.startsWith("{") ? "entry" : payload),
-    ["entry", "online", "ON"]);
+  from = broker.published.length;
+  await receive<SendEnvelope>(node, {source: "startup"});
+  assert.deepEqual(mqttOut(broker, from).map(({payload}) => asEntry(payload)), ["entry", "online", "ON"]);
 
   // Discovery switched off and redeployed: the entry is cleared at the next start.
   await close(node);
-  const stateOnly = new occupancyRuntime.Constructor({id: "o3", area: "Den", publishState: true, discovery: false});
+  from = broker.published.length;
+  const stateOnly = new occupancyRuntime.Constructor({...config, discovery: false});
   t.after(() => close(stateOnly));
-  const stateOnlyStartup = await receive<SendEnvelope>(stateOnly, {source: "startup"});
-  assert.deepEqual((stateOnlyStartup[0]?.[1] ?? [])[0], {topic: "homeassistant/binary_sensor/nrha_o3_occupancy/config", payload: "", retain: true});
+  await settle();
+  assert.deepEqual(mqttOut(broker, from)[0], {topic: "homeassistant/binary_sensor/nrha_o3_occupancy/config", payload: "", retain: true});
 });
 
 test("occupancy publishing: deleting the node clears its entity; disabling it only goes offline", async () => {
   const occupancyRuntime = runtime(registerOccupancy);
-  const settings = {id: "o9", area: "den", publishState: true, discovery: true};
-  const stop = (node: RuntimeNode, removed: boolean) => new Promise<unknown[]>((resolve) => {
-    const before = node.sent.length;
-    node.emit("close", removed, () => resolve(node.sent.slice(before)));
-  });
-  const disabled = new occupancyRuntime.Constructor(settings);
-  assert.deepEqual(await stop(disabled, true), [[null, [{topic: "home/den/occupancy/availability", payload: "offline", retain: true}]]]);
-  const deleted = new occupancyRuntime.Constructor(settings);
+  const {config, broker} = withBroker({id: "o9", area: "den", publishState: true, discovery: true});
+  broker.connect();
+  const disabled = new occupancyRuntime.Constructor(config);
+  assert.deepEqual(await stopped(disabled, broker, true), [{topic: "home/den/occupancy/availability", payload: "offline", retain: true}]);
+  const deleted = new occupancyRuntime.Constructor(config);
   occupancyRuntime.flowNodeIds.delete("o9");
-  assert.deepEqual(await stop(deleted, true), [[null, [
+  assert.deepEqual(await stopped(deleted, broker, true), [
     {topic: "homeassistant/binary_sensor/nrha_o9_occupancy/config", payload: "", retain: true},
     {topic: "home/den/occupancy/availability", payload: "", retain: true},
     {topic: "home/den/occupancy/state", payload: "", retain: true}
-  ]]]);
+  ]);
 });
 
 test("a publishing node clears the discovery entries it no longer publishes, with no record of them", async (t) => {
   // No record, as after a redeploy or restart without a context store: the
   // node publishes state with discovery switched off.
-  const motionRuntime = runtime(registerMotion);
-  const node = new motionRuntime.Constructor({id: "m9", area: "den", onTargets: "[\"main\"]", publishState: true, discovery: false});
+  const {config, broker} = withBroker({id: "m9", area: "den", onTargets: "[\"main\"]", publishState: true, discovery: false});
+  const node = new (runtime(registerMotion).Constructor)(config);
   t.after(() => close(node));
   assert.equal(node.context().get("retainedTopics"), undefined);
-  motionRuntime.events.emit("flows:started");
-  const started = (node.sent[0] as SendEnvelope)[1] ?? [];
+  broker.connect();
+  const started = mqttOut(broker);
   assert.deepEqual(started.filter(({payload}) => payload === "").map(({topic}) => topic), [
     "homeassistant/switch/nrha_m9_motion_lighting/config",
     "homeassistant/number/nrha_m9_vacancy_delay/config"
@@ -2750,24 +2821,25 @@ test("clearing without a record never touches another node's entities: none unde
   // Two motion nodes in the same area, named after the area: A publishes
   // discovery; B publishes state with discovery off.
   const motionRuntime = runtime(registerMotion);
-  const a = new motionRuntime.Constructor({id: "ma", area: "den", onTargets: "[\"main\"]", publishState: true, discovery: true, idScheme: "area"});
+  const {config, broker} = withBroker({area: "den", onTargets: "[\"main\"]", publishState: true, idScheme: "area"});
+  broker.connect();
+  const a = new motionRuntime.Constructor({...config, id: "ma", discovery: true});
   t.after(() => close(a));
-  motionRuntime.events.emit("flows:started");
-  const entriesOfA = ((a.sent[0] as SendEnvelope)[1] ?? []).map(({topic}) => String(topic)).filter((topic) => topic.endsWith("/config"));
+  await settle();
+  const entriesOfA = mqttOut(broker).map(({topic}) => topic).filter((topic) => topic.endsWith("/config"));
   assert.equal(entriesOfA.length, 2);
 
-  const b = new motionRuntime.Constructor({id: "mb", area: "den", onTargets: "[\"main\"]", publishState: true, discovery: false, idScheme: "area"});
-  motionRuntime.events.emit("flows:started");
-  const cleared = (sent: unknown[]) => sent.flatMap((envelope) => (envelope as SendEnvelope)[1] ?? [])
-    .filter(({payload}) => payload === "").map(({topic}) => String(topic));
-  assert.deepEqual(cleared(b.sent).filter((topic) => entriesOfA.includes(topic)), [], "B's start");
-  assert.deepEqual(cleared(await receive<SendEnvelope>(b, {source: "startup"})).filter((topic) => entriesOfA.includes(topic)), [], "B's startup message");
+  const cleared = (published: ReturnType<typeof mqttOut>) => published.filter(({payload}) => payload === "").map(({topic}) => topic)
+    .filter((topic) => entriesOfA.includes(topic));
+  let from = broker.published.length;
+  const b = new motionRuntime.Constructor({...config, id: "mb", discovery: false});
+  await settle();
+  assert.deepEqual(cleared(mqttOut(broker, from)), [], "B's start");
+  from = broker.published.length;
+  await receive<SendEnvelope>(b, {source: "startup"});
+  assert.deepEqual(cleared(mqttOut(broker, from)), [], "B's startup message");
   motionRuntime.flowNodeIds.delete("mb");
-  const deleted = await new Promise<unknown[]>((resolve) => {
-    const before = b.sent.length;
-    b.emit("close", true, () => resolve(b.sent.slice(before)));
-  });
-  assert.deepEqual(cleared(deleted).filter((topic) => entriesOfA.includes(topic)), [], "B's delete");
+  assert.deepEqual(cleared(await stopped(b, broker, true)), [], "B's delete");
 });
 
 test("motion publishing: an enable switch and a vacancy delay, set from MQTT; off unless switched on", async (t) => {
@@ -2777,73 +2849,81 @@ test("motion publishing: an enable switch and a vacancy delay, set from MQTT; of
   motionRuntime.events.emit("flows:started");
   assert.deepEqual(quiet.sent, [], "nothing published");
 
-  const node = new motionRuntime.Constructor({id: "m1", area: "den", onTargets: "[\"main\"]", defaultDelaySeconds: 120, publishState: true, discovery: true});
+  const {config, broker} = withBroker({id: "m1", area: "den", onTargets: "[\"main\"]", defaultDelaySeconds: 120, publishState: true, discovery: true});
+  const node = new motionRuntime.Constructor(config);
   t.after(() => close(node));
-  motionRuntime.events.emit("flows:started");
-  const started = (node.sent[0] as SendEnvelope)[1] ?? [];
-  assert.deepEqual(started.map(({topic, payload}) => [topic, String(payload).startsWith("{") ? "entry" : payload]), [
+  broker.connect();
+  const started = mqttOut(broker);
+  assert.deepEqual(started.map(({topic, payload}) => [topic, asEntry(payload)]), [
     ["homeassistant/switch/nrha_m1_motion_lighting/config", "entry"],
     ["homeassistant/number/nrha_m1_vacancy_delay/config", "entry"],
     ["home/den/motion/availability", "online"],
     ["home/den/motion/enabled/state", "ON"],
     ["home/den/motion/delay/state", "120"]
   ]);
-  const number = JSON.parse(String(started[1]?.payload)) as Record<string, unknown>;
-  assert.deepEqual(started.slice(0, 2).map(({payload}) => (JSON.parse(String(payload)) as {name: string}).name), ["Motion lighting", "Vacancy delay"]);
+  const number = started[1]?.payload as Record<string, unknown>;
+  assert.deepEqual(started.slice(0, 2).map(({payload}) => (payload as {name: string}).name), ["Motion lighting", "Vacancy delay"]);
   assert.deepEqual([number.min, number.max, number.step, number.unit_of_measurement, number.device_class, number.entity_category, number.command_topic],
     [0, 86400, 1, "s", "duration", "config", "home/den/motion/delay/set"]);
 
-  const disabled = await receive<SendEnvelope>(node, {topic: "home/den/motion/enabled/set", payload: "off"});
-  assert.deepEqual(disabled.at(-1)?.[1]?.map(({topic, payload}) => [topic, payload]),
+  // Its set topics, from Home Assistant through its Broker.
+  let from = broker.published.length;
+  broker.deliver("home/den/motion/enabled/set", "off");
+  assert.deepEqual(mqttOut(broker, from).map(({topic, payload}) => [topic, payload]),
     [["home/den/motion/enabled/state", "OFF"], ["home/den/motion/delay/state", "120"]]);
-  const delayed = await receive<SendEnvelope>(node, {topic: "home/den/motion/delay/set", payload: "300.0"});
-  assert.deepEqual(delayed.at(-1)?.[1]?.map(({payload}) => payload), ["OFF", "300"]);
-  for (const [payload, extra, reason] of [["-5", {}, "not-a-delay"], ["99999", {}, "not-a-delay"], ["60", {retain: true}, "retained-message"]] as const) {
-    const ignored = await receive<SendEnvelope>(node, {topic: "home/den/motion/delay/set", payload, ...extra});
-    assert.deepEqual(ignored, [], reason);
+  from = broker.published.length;
+  broker.deliver("home/den/motion/delay/set", "300.0");
+  assert.deepEqual(mqttOut(broker, from).map(({payload}) => payload), ["OFF", "300"]);
+  for (const [payload, retain, reason] of [["-5", false, "not-a-delay"], ["99999", false, "not-a-delay"], ["60", true, "retained-message"]] as const) {
+    from = broker.published.length;
+    broker.deliver("home/den/motion/delay/set", payload, retain);
+    assert.deepEqual(mqttOut(broker, from), [], reason);
     assert.equal(traces(node).at(-1)?.reason, reason);
   }
-  await receive<SendEnvelope>(node, {topic: "home/den/motion/enabled/set", payload: "maybe"});
+  broker.deliver("home/den/motion/enabled/set", "maybe");
   assert.equal(traces(node).at(-1)?.reason, "not-on-or-off");
   assert.equal((node.context().get("state") as {areaEnabled: boolean}).areaEnabled, false, "junk doesn't change it");
 
   // Deleted: everything it published is cleared.
-  const deleted = new motionRuntime.Constructor({id: "m2", area: "den", onTargets: "[\"main\"]", publishState: true, discovery: true});
+  const deleted = new motionRuntime.Constructor({...config, id: "m2"});
   motionRuntime.flowNodeIds.delete("m2");
-  const cleared = await new Promise<unknown[]>((resolve) => {
-    deleted.emit("close", true, () => resolve(deleted.sent));
-  });
-  assert.deepEqual(((cleared[0] as SendEnvelope)[1] ?? []).map(({payload}) => payload), ["", "", "", "", ""]);
+  assert.deepEqual((await stopped(deleted, broker, true)).map(({payload}) => payload), ["", "", "", "", ""]);
 });
 
 test("motion publishing: after a redeploy with a new vacancy setting, the delay in use is published", async (t) => {
   const motionRuntime = runtime(registerMotion, {}, STORE);
-  const base = {id: "m5", area: "hall", onTargets: "[\"main\"]", publishState: true, discovery: true};
-  const delays = (sent: unknown[]) => JSON.stringify(sent).match(/"topic":"home\/hall\/motion\/delay\/state","payload":"(\d+)"/g)?.map((m) => m.match(/"(\d+)"$/)![1]) ?? [];
+  const {config: base, broker} = withBroker({id: "m5", area: "hall", onTargets: "[\"main\"]", publishState: true, discovery: true});
+  const delays = (from: number) => mqttOut(broker, from).filter(({topic}) => topic === "home/hall/motion/delay/state").map(({payload}) => payload);
   const first = new motionRuntime.Constructor({...base, defaultDelaySeconds: 120});
-  motionRuntime.events.emit("flows:started");
-  assert.deepEqual(delays(first.sent), ["120"]);
-  assert.deepEqual(delays(await receive(first, {topic: "home/hall/motion/delay/set", payload: "300"})), ["300"]);
+  broker.connect();
+  assert.deepEqual(delays(0), ["120"]);
+  let from = broker.published.length;
+  broker.deliver("home/hall/motion/delay/set", "300");
+  assert.deepEqual(delays(from), ["300"]);
   await close(first);
 
   // Same setting: Home Assistant's 300 still stands.
+  from = broker.published.length;
   const same = new motionRuntime.Constructor({...base, defaultDelaySeconds: 120});
-  motionRuntime.events.emit("flows:started");
-  assert.deepEqual(delays(same.sent), ["300"]);
+  await settle();
+  assert.deepEqual(delays(from), ["300"]);
   await close(same);
 
   // A new setting replaces it, and that is what is published.
+  from = broker.published.length;
   const changed = new motionRuntime.Constructor({...base, defaultDelaySeconds: 600});
   t.after(() => close(changed));
-  motionRuntime.events.emit("flows:started");
-  assert.deepEqual(delays(changed.sent), ["600"]);
+  await settle();
+  assert.deepEqual(delays(from), ["600"]);
   // Nothing more to publish when nothing changes.
+  from = broker.published.length;
   assert.deepEqual(await receive(changed, {source: "illuminance", payload: 5}), []);
+  assert.deepEqual(mqttOut(broker, from), []);
 });
 
 test("a new theatre contract with discovery needs only a base topic and a display name", async (t) => {
   const contract = runtime(registerTheatreStateContract).Constructor;
-  const node = new contract({id: "c8", idScheme: "node", displayName: "Media Room", baseTopic: "media/theatre", activities: "[\"off\"]", discovery: true});
+  const node = new contract(withBroker({id: "c8", idScheme: "node", displayName: "Media Room", baseTopic: "media/theatre", activities: "[\"off\"]", discovery: true}).config);
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
   const saved = new contract({id: "c9", displayName: "Media Room", baseTopic: "media/theatre", activities: "[\"off\"]", discovery: true});
@@ -2860,67 +2940,76 @@ test("receiver publishing: off unless switched on; then power, source and volume
   const quietReading = await receive<SendEnvelope>(quiet, {avr: {kind: "observed", line: "PWON\rZMON\rSISAT/CBL\rMV31\r"}});
   assert.ok(quietReading.every((envelope) => !envelope[2]), "nothing on output 3");
 
-  const node = new avrRuntime.Constructor({id: "a1", area: "den", sources, publishState: true, discovery: true});
+  const {config, broker} = withBroker({id: "a1", area: "den", sources, publishState: true, discovery: true});
+  const node = new avrRuntime.Constructor(config);
   t.after(() => close(node));
-  avrRuntime.events.emit("flows:started");
-  const started = (node.sent[0] as SendEnvelope)[2] ?? [];
+  broker.connect();
+  const started = mqttOut(broker);
   assert.deepEqual(started.map(({topic}) => topic), [
     "homeassistant/binary_sensor/nrha_a1_receiver_power/config",
     "homeassistant/sensor/nrha_a1_receiver_source/config",
     "homeassistant/number/nrha_a1_receiver_volume/config",
     "home/den/receiver/availability"
   ], "nothing known yet, so no state");
+  let from = broker.published.length;
   const first = await receive<SendEnvelope>(node, {avr: {kind: "observed", line: "PWON\rZMON\rSISAT/CBL\rMV31\r"}});
-  assert.deepEqual(first.flatMap((envelope) => envelope[2] ?? []).map(({topic, payload}) => [topic, payload]), [
+  assert.ok(first.every((envelope) => !envelope[2]), "its publication output quiet");
+  assert.deepEqual(mqttOut(broker, from).map(({topic, payload}) => [topic, payload]), [
     ["home/den/receiver/power/state", "ON"],
     ["home/den/receiver/source/state", "shield"],
     ["home/den/receiver/volume/state", "-49"]
   ], "in dB");
-  const louder = await receive<SendEnvelope>(node, {avr: {kind: "observed", line: "MV315\r"}});
-  assert.deepEqual(louder.flatMap((envelope) => envelope[2] ?? []).map(({topic, payload}) => [topic, payload]),
+  from = broker.published.length;
+  await receive<SendEnvelope>(node, {avr: {kind: "observed", line: "MV315\r"}});
+  assert.deepEqual(mqttOut(broker, from).map(({topic, payload}) => [topic, payload]),
     [["home/den/receiver/volume/state", "-48.5"]], "only what changed");
-  const same = await receive<SendEnvelope>(node, {avr: {kind: "observed", line: "MV315\r"}});
-  assert.deepEqual(same.flatMap((envelope) => envelope[2] ?? []), []);
-  const entry = JSON.parse(String(started[0]?.payload)) as Record<string, unknown>;
+  from = broker.published.length;
+  await receive<SendEnvelope>(node, {avr: {kind: "observed", line: "MV315\r"}});
+  assert.deepEqual(mqttOut(broker, from), []);
+  const entry = started[0]?.payload as Record<string, unknown>;
   assert.deepEqual([entry.name, entry.device_class, (entry.device as {name: string}).name], ["Power", "power", "den Receiver"]);
 });
 
 test("receiver volume number: a set from Home Assistant takes the receiver's own bounded, confirmed volume path", async (t) => {
   const avrRuntime = runtime(registerAvr);
   const sources = JSON.stringify({shield: "SAT/CBL"});
-  const node = new avrRuntime.Constructor({id: "a2", area: "den", sources, minVolumeDb: -70, maxVolumeDb: -30, publishState: true, discovery: true});
+  const {config, broker} = withBroker({id: "a2", area: "den", sources, minVolumeDb: -70, maxVolumeDb: -30, publishState: true, discovery: true});
+  const node = new avrRuntime.Constructor(config);
   t.after(() => close(node));
-  avrRuntime.events.emit("flows:started");
-  const number = ((node.sent[0] as SendEnvelope)[2] ?? []).find(({topic}) => topic === "homeassistant/number/nrha_a2_receiver_volume/config");
-  const entry = JSON.parse(String(number?.payload)) as Record<string, unknown>;
+  broker.connect();
+  const number = mqttOut(broker).find(({topic}) => topic === "homeassistant/number/nrha_a2_receiver_volume/config");
+  const entry = number?.payload as Record<string, unknown>;
   assert.deepEqual([entry.command_topic, entry.state_topic, entry.min, entry.max, entry.step, entry.unit_of_measurement],
     ["home/den/receiver/volume/set", "home/den/receiver/volume/state", -70, -30, 0.5, "dB"]);
 
   await receive(node, {avr: {kind: "observed", line: "PWON\rZMON\rSISAT/CBL\rMV31\r"}});
   const settled = () => new Promise((resolve) => setTimeout(resolve, 350));
   let sentBefore = node.sent.length;
-  assert.deepEqual(await receive(node, {topic: "home/den/receiver/volume/set", payload: "-45.0"}), [], "held while newer sets may come");
+  // From Home Assistant, through its Broker.
+  broker.deliver("home/den/receiver/volume/set", "-45.0");
+  assert.equal(node.sent.length, sentBefore, "held while newer sets may come");
   await settled();
   const commands = (node.sent.slice(sentBefore) as SendEnvelope[]).flatMap((envelope) => envelope[0] ?? []).map(({payload}) => String(payload));
   assert.deepEqual(commands, ["MV35\r"], "sent to the receiver as any volume request is");
+  const from = broker.published.length;
   const confirmed = await receive<SendEnvelope>(node, {avr: {kind: "observed", line: "MV35\r"}});
   const results = confirmed.flatMap((envelope) => envelope[1] ?? []).map((message) => (message as {avr?: {kind: string}}).avr?.kind);
   assert.ok(results.includes("volume_ready"), JSON.stringify(results));
-  assert.deepEqual(confirmed.flatMap((envelope) => envelope[2] ?? []).map(({topic, payload}) => [topic, payload]),
+  assert.deepEqual(mqttOut(broker, from).map(({topic, payload}) => [topic, payload]),
     [["home/den/receiver/volume/state", "-45"]], "Home Assistant sees the confirmed volume");
 
-  for (const [msg, reason] of [
-    [{topic: "home/den/receiver/volume/set", payload: "loud"}, "not-a-number"],
-    [{topic: "home/den/receiver/volume/set", payload: "-60", retain: true}, "retained-message"]
-  ] as const) {
-    assert.deepEqual(await receive(node, msg), [], reason);
+  for (const [payload, retain, reason] of [["loud", false, "not-a-number"], ["-60", true, "retained-message"]] as const) {
+    sentBefore = node.sent.length;
+    broker.deliver("home/den/receiver/volume/set", payload, retain);
+    await settled();
+    assert.equal(node.sent.length, sentBefore, reason);
     assert.equal(traces(node).at(-1)?.reason, reason);
   }
 
   // With the receiver off, the request is rejected the usual way.
   await receive(node, {avr: {kind: "observed", line: "PWSTANDBY\r"}});
   sentBefore = node.sent.length;
-  await receive(node, {topic: "home/den/receiver/volume/set", payload: "-60"});
+  broker.deliver("home/den/receiver/volume/set", "-60");
   await settled();
   const rejected = (node.sent.slice(sentBefore) as SendEnvelope[]).flatMap((envelope) => envelope[1] ?? []).map((message) => (message as {avr?: {kind: string; reason?: string}}).avr);
   assert.ok(rejected.some((avr) => avr?.kind === "volume_rejected" && avr.reason === "receiver-not-ready"), JSON.stringify(rejected));
@@ -2996,26 +3085,27 @@ test("receiver node: 0-98 bounds and requests (removed in 6.0) are refused visib
 
 test("receiver node: a volume saved before 5.0 by a context store is published in dB as it starts", async (t) => {
   const avrRuntime = runtime(registerAvr, {}, STORE);
-  const config = {id: "a5", area: "den", sources: JSON.stringify({shield: "SAT/CBL"}), publishState: true};
+  const {config, broker} = withBroker({id: "a5", area: "den", sources: JSON.stringify({shield: "SAT/CBL"}), publishState: true});
   const before = new avrRuntime.Constructor(config);
   // As 4.x saved it: the receiver's own 31, no units marker.
   before.context().set("state", {observed: {power: "on", mainZone: "on", source: "shield", sourceCode: "SAT/CBL", volume: 31, at: null}});
   await close(before);
   const node = new avrRuntime.Constructor(config);
   t.after(() => close(node));
-  avrRuntime.events.emit("flows:started");
-  const started = (node.sent.at(-1) as SendEnvelope)[2] ?? [];
-  assert.deepEqual(started.filter(({topic}) => String(topic).endsWith("volume/state")).map(({payload}) => payload), ["-49"]);
+  broker.connect();
+  assert.deepEqual(mqttOut(broker).filter(({topic}) => topic.endsWith("volume/state")).map(({payload}) => payload), ["-49"]);
 });
 
 test("receiver volume number: a burst of sets becomes one request for the last value", async (t) => {
   const avrRuntime = runtime(registerAvr);
-  const node = new avrRuntime.Constructor({id: "a3", area: "den", sources: JSON.stringify({shield: "SAT/CBL"}), publishState: true, discovery: true});
+  const {config, broker} = withBroker({id: "a3", area: "den", sources: JSON.stringify({shield: "SAT/CBL"}), publishState: true, discovery: true});
+  const node = new avrRuntime.Constructor(config);
   t.after(() => close(node));
+  broker.connect();
   await receive(node, {avr: {kind: "observed", line: "PWON\rZMON\rSISAT/CBL\rMV31\r"}});
   const before = node.sent.length;
   for (let step = 0; step < 10; step += 1) {
-    await receive(node, {topic: "home/den/receiver/volume/set", payload: String(-48 + step)});
+    broker.deliver("home/den/receiver/volume/set", String(-48 + step));
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   await new Promise((resolve) => setTimeout(resolve, 350));
@@ -3051,25 +3141,27 @@ test("house schedule: circadian lighting policies using it follow it, at the flo
   // With a context store, as reading a closed node's state and redeploying
   // it with its saved state need one.
   const policies = runtime(registerCircadian, {}, STORE);
+  const {config: brokerConfig, broker} = withBroker({});
   const policy = (id: string) => {
-    const node = new policies.Constructor({id, area: id, publishState: true, discovery: true, wakeTime: "08:00", bedTime: "22:00", houseSchedule: "house1"});
+    const node = new policies.Constructor({...brokerConfig, id, area: id, publishState: true, discovery: true, wakeTime: "08:00", bedTime: "22:00", houseSchedule: "house1"});
     t.after(() => close(node));
     return node;
   };
   const [hall, study] = [policy("hall"), policy("study")];
   const schedule = (node: RuntimeNode) => (node.context().get("state") as {schedule?: unknown} | undefined)?.schedule;
-  policies.events.emit("flows:started");
+  broker.connect();
   assert.deepEqual([schedule(hall), schedule(study)], [{wakeTime: "07:00", bedTime: "23:00"}, {wakeTime: "07:00", bedTime: "23:00"}],
     "the house's times, not their own");
 
   house.change({kind: "schedule", bedTime: "22:30"});
   assert.deepEqual([schedule(hall), schedule(study)], [{wakeTime: "07:00", bedTime: "22:30"}, {wakeTime: "07:00", bedTime: "22:30"}]);
   // Following the house, it has no time entities and reads no time set topics of its own.
-  const startup = await receive<SendEnvelope>(hall, {lighting: {kind: "startup"}});
-  const published = startup.flatMap((envelope) => (envelope as unknown as Array<Array<{topic: string; payload: unknown}> | null>)[1] ?? [])
-    .filter(({payload}) => payload !== "").map(({topic}) => topic);
+  let from = broker.published.length;
+  await receive<SendEnvelope>(hall, {lighting: {kind: "startup"}});
+  const published = mqttOut(broker, from).filter(({payload}) => payload !== "").map(({topic}) => topic);
   assert.ok(!published.some((topic) => /wake|bed/.test(topic)), published.join());
-  await receive(hall, {topic: "home/hall/wake-time/set", payload: "05:00:00"});
+  assert.ok(!broker.subscriptions.has("home/hall/wake-time/set"));
+  broker.deliver("home/hall/wake-time/set", "05:00:00");
   assert.deepEqual(schedule(hall), {wakeTime: "07:00", bedTime: "22:30"});
 
   await close(study);
@@ -3079,48 +3171,52 @@ test("house schedule: circadian lighting policies using it follow it, at the flo
 
   // Redeployed with no schedule (or its schedule deleted): its own times, not the house's last ones, even where
   // its own time matches the house's.
-  const own = new policies.Constructor({id: "study", area: "study", publishState: true, discovery: true, wakeTime: "08:00", bedTime: "23:00", houseSchedule: ""});
+  from = broker.published.length;
+  const own = new policies.Constructor({...brokerConfig, id: "study", area: "study", publishState: true, discovery: true, wakeTime: "08:00", bedTime: "23:00", houseSchedule: ""});
   t.after(() => close(own));
-  const startup2 = await receive<SendEnvelope>(own, {lighting: {kind: "startup"}});
+  await settle();
   assert.deepEqual(schedule(own), {wakeTime: "08:00", bedTime: "23:00"});
-  assert.ok(startup2.flatMap((envelope) => (envelope as unknown as Array<Array<{topic: string; payload: unknown}> | null>)[1] ?? [])
-    .some(({topic, payload}) => topic === "home/study/wake-time/state" && payload === "08:00:00"));
+  assert.ok(mqttOut(broker, from).some(({topic, payload}) => topic === "home/study/wake-time/state" && payload === "08:00:00"));
 });
 
 test("house schedule: a circadian lighting policy whose schedule is missing keeps its own times and says so", async (t) => {
   const policies = runtime(registerCircadian);
-  const node = new policies.Constructor({id: "orphan", area: "orphan", publishState: true, discovery: true, wakeTime: "08:00", bedTime: "22:00", houseSchedule: "deleted-schedule"});
+  const {config, broker} = withBroker({id: "orphan", area: "orphan", publishState: true, discovery: true, wakeTime: "08:00", bedTime: "22:00", houseSchedule: "deleted-schedule"});
+  const node = new policies.Constructor(config);
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
-  assert.match(String((node.statuses.at(-1) as {text: string}).text), /schedule missing: own times · choose a Broker before upgrading: 7\.0 requires one$/);
+  broker.connect();
+  assert.match(String((node.statuses.at(-1) as {text: string}).text), /schedule missing: own times$/);
   // Its own time set topics, as it publishes.
-  await receive(node, {topic: "home/orphan/wake-time/set", payload: "05:00:00"});
+  broker.deliver("home/orphan/wake-time/set", "05:00:00");
   assert.equal((node.context().get("state") as {schedule: {wakeTime: string}}).schedule.wakeTime, "05:00");
 });
 
 test("house schedule MQTT node: publishes the schedule for Home Assistant and changes it from its set topics", async (t) => {
   const house = new (runtime(registerHouse).Constructor)({id: "house2", name: "hall", wakeTime: "07:00", bedTime: "23:00"}) as RuntimeNode & SharedSchedule;
   const mqttRuntime = runtime(registerHouseMqtt);
-  const node = new mqttRuntime.Constructor({id: "house-mqtt", schedule: "house2", discovery: true, idScheme: "node"});
+  const {config, broker} = withBroker({id: "house-mqtt", schedule: "house2", discovery: true, idScheme: "node"});
+  const node = new mqttRuntime.Constructor(config);
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
-  mqttRuntime.events.emit("flows:started");
-  const announced = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[0] ?? []).map(({topic}) => topic);
+  broker.connect();
+  const announced = mqttOut(broker).map(({topic}) => topic);
   assert.ok(announced.includes("homeassistant/time/nrha_house2_wake_time/config"), "named after the schedule: " + announced.join());
   assert.ok(announced.includes("home/hall/schedule/wake-time/state"), announced.join());
 
-  node.sent.length = 0;
+  const from = broker.published.length;
   house.change({kind: "schedule", bedTime: "22:30"});
-  assert.deepEqual((node.sent as SendEnvelope[]).flatMap((envelope) => envelope[0] ?? []).map(({topic, payload}) => [topic, payload]),
+  assert.deepEqual(mqttOut(broker, from).map(({topic, payload}) => [topic, payload]),
     [["home/hall/schedule/wake-time/state", "07:00:00"], ["home/hall/schedule/bed-time/state", "22:30:00"]]);
-  await receive(node, {topic: "home/hall/schedule/wake-time/set", payload: "06:15:00"});
+  assert.deepEqual(node.sent, [], "its output quiet");
+  broker.deliver("home/hall/schedule/wake-time/set", "06:15:00");
   assert.equal(house.schedule().wakeTime, "06:15");
   await receive(node, {lighting: {kind: "schedule", wakeTime: "06:45"}});
   assert.equal(house.schedule().wakeTime, "06:45");
-  await receive(node, {topic: "home/hall/schedule/wake-time/set", payload: "soon"});
+  broker.deliver("home/hall/schedule/wake-time/set", "soon");
   assert.equal(traces(node).at(-1)?.reason, "not-a-time");
 
-  const orphan = new mqttRuntime.Constructor({id: "house-mqtt2", schedule: "deleted-schedule"});
+  const orphan = new mqttRuntime.Constructor(withBroker({id: "house-mqtt2", schedule: "deleted-schedule"}).config);
   assert.deepEqual(orphan.errors.map(String), ["invalid configuration: the house schedule is missing"]);
 });
 
@@ -3129,28 +3225,19 @@ test("one flows:started listener however many nodes wait: no MaxListenersExceede
   const onWarning = (warning: Error) => warnings.push(warning);
   process.on("warning", onWarning);
   try {
-    const motionRuntime = runtime(registerMotion);
-    const nodes = Array.from({length: 12}, (_, i) => new motionRuntime.Constructor({
-      id: `many${i}`, area: `room${i}`, onTargets: "[\"main\"]", publishState: true, discovery: true
-    }));
-    assert.equal(motionRuntime.events.listenerCount("flows:started"), 1);
-    motionRuntime.events.emit("flows:started");
-    // Each node's start-up publishing ran once.
-    assert.deepEqual(nodes.map((node) => node.sent.length), Array(12).fill(1));
-    // Once: a second start doesn't run them again.
-    motionRuntime.events.emit("flows:started");
-    assert.deepEqual(nodes.map((node) => node.sent.length), Array(12).fill(1));
-    await Promise.all(nodes.map((node) => close(node)));
+    const events = new EventEmitter();
+    const runs = Array(12).fill(0);
+    const stops = runs.map((_, i) => onFlowsStarted(events as never, () => { runs[i] += 1; }, () => {}));
+    assert.equal(events.listenerCount("flows:started"), 1);
+    events.emit("flows:started");
+    assert.deepEqual(runs, Array(12).fill(1));
+    // One stopped before the flows start again never runs.
+    stops[0]!();
+    events.emit("flows:started");
+    assert.deepEqual(runs, [1, ...Array(11).fill(2)]);
     // Warnings are emitted on the next tick.
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(warnings.filter(({name}) => name === "MaxListenersExceededWarning"), []);
-
-    // A node that closes before the flows start never runs.
-    const early = new motionRuntime.Constructor({id: "early", area: "hall", onTargets: "[\"main\"]", publishState: true});
-    await close(early);
-    const before = early.sent.length;
-    motionRuntime.events.emit("flows:started");
-    assert.equal(early.sent.length, before, "a closed node's callback is gone");
   } finally {
     process.off("warning", onWarning);
   }
@@ -3334,7 +3421,7 @@ test("cover group node: a request still open after a redeploy settles at its dea
 
 test("cover node: its name in topics has no default, and is needed only while it publishes", (t) => {
   const coverRuntime = runtime(registerCover);
-  const unnamed = new coverRuntime.Constructor({id: "cover-unnamed", area: "bedroom", publishState: true});
+  const unnamed = new coverRuntime.Constructor(withBroker({id: "cover-unnamed", area: "bedroom", publishState: true}).config);
   assert.deepEqual(unnamed.errors.map(String), ["invalid configuration: name in topics is required"],
     "two covers in a room can't share topics by leaving it alone");
   const quiet = new coverRuntime.Constructor({id: "cover-not-publishing", area: "bedroom"});
@@ -3346,29 +3433,37 @@ test("cover node publishing: a Home Assistant cover entity, its state as it chan
   const coverRuntime = runtime(registerCover);
   const quiet = new coverRuntime.Constructor({id: "cover-quiet"});
   t.after(() => close(quiet));
-  const node = new coverRuntime.Constructor({id: "cover-ha", area: "bedroom", topicName: "left", publishState: true, discovery: true, idScheme: "node"});
+  const {config, broker} = withBroker({id: "cover-ha", area: "bedroom", topicName: "left", publishState: true, discovery: true, idScheme: "node"});
+  const node = new coverRuntime.Constructor(config);
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
   coverRuntime.events.emit("flows:started");
   assert.equal(quiet.sent.length, 0, "off unless switched on");
-  const started = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[3] ?? []).map(({topic}) => topic);
-  assert.deepEqual(started, ["homeassistant/cover/nrha_cover-ha_cover_left/config", "home/bedroom/cover/left/availability"]);
+  broker.connect();
+  assert.deepEqual(mqttOut(broker).map(({topic}) => topic), ["homeassistant/cover/nrha_cover-ha_cover_left/config", "home/bedroom/cover/left/availability"]);
 
   // The cover reports: its state and position go to Home Assistant.
-  const reported = await receive<SendEnvelope>(node, {cover: {kind: "observed", position: 0, motion: "stopped", observedAt: new Date().toISOString()}});
-  assert.deepEqual(reported.flatMap((envelope) => envelope[3] ?? []).map(({topic, payload}) => [topic, payload]),
+  let from = broker.published.length;
+  await receive<SendEnvelope>(node, {cover: {kind: "observed", position: 0, motion: "stopped", observedAt: new Date().toISOString()}});
+  assert.deepEqual(mqttOut(broker, from).map(({topic, payload}) => [topic, payload]),
     [["home/bedroom/cover/left/state", "closed"], ["home/bedroom/cover/left/position", "0"]]);
 
-  // Home Assistant's OPEN is a request like any other: a device command on output 1.
-  const opened = await receive<SendEnvelope>(node, {topic: "home/bedroom/cover/left/set", payload: "OPEN"});
-  const commands = opened.flatMap((envelope) => envelope[0] ?? []).map((message) => (message as {cover_command?: {operation: string; position?: number}}).cover_command);
-  assert.deepEqual(commands.map((command) => [command?.operation, command?.position]), [["set_position", 100]]);
+  // Home Assistant's OPEN, through its Broker, is a request like any other: a device command on output 1.
+  const commandsSince = (sentFrom: number) => (node.sent.slice(sentFrom) as SendEnvelope[]).flatMap((envelope) => envelope[0] ?? [])
+    .map((message) => (message as {cover_command?: {operation: string; position?: number}}).cover_command);
+  let sentFrom = node.sent.length;
+  broker.deliver("home/bedroom/cover/left/set", "OPEN");
+  assert.deepEqual(commandsSince(sentFrom).map((command) => [command?.operation, command?.position]), [["set_position", 100]]);
   // And a position from Home Assistant.
-  const moved = await receive<SendEnvelope>(node, {topic: "home/bedroom/cover/left/position/set", payload: "40"});
-  assert.ok(moved.flatMap((envelope) => envelope[0] ?? []).some((message) => (message as {cover_command?: {position?: number}}).cover_command?.position === 40));
+  sentFrom = node.sent.length;
+  broker.deliver("home/bedroom/cover/left/position/set", "40");
+  assert.ok(commandsSince(sentFrom).some((command) => command?.position === 40));
   // Anything else on its set topics is ignored, with a trace.
-  assert.deepEqual(await receive(node, {topic: "home/bedroom/cover/left/set", payload: "SIDEWAYS"}), []);
+  sentFrom = node.sent.length;
+  broker.deliver("home/bedroom/cover/left/set", "SIDEWAYS");
+  assert.equal(node.sent.length, sentFrom);
   assert.equal(traces(node).at(-1)?.reason, "not-open-close-or-stop");
+  from = broker.published.length;
 
   // Its own published topics, back through a wildcard subscription (#198): ignored, never requests.
   for (const [topic, payload] of [["home/bedroom/cover/left/state", "open"], ["home/bedroom/cover/left/position", "42"], ["home/bedroom/cover/left/availability", "online"]]) {
@@ -3388,20 +3483,28 @@ test("cover node publishing: a Home Assistant cover entity, its state as it chan
 });
 
 // The adapter has no timers, so nothing to close.
-test("shelly cover node: device messages become cover readings, and cover commands MQTT publications", async () => {
-  const node = new (runtime(registerShellyCover).Constructor)({id: "s1", topicPrefix: "shellyplus2pm-test", channel: "0"});
+test("shelly cover node: device messages become cover readings, and cover commands MQTT publications", async (t) => {
+  const {config, broker} = withBroker({id: "s1", topicPrefix: "shellyplus2pm-test", channel: "0"});
+  const node = new (runtime(registerShellyCover).Constructor)(config);
+  t.after(() => close(node));
   assert.deepEqual(node.errors, []);
-  const status = await receive<SendEnvelope>(node, {topic: "shellyplus2pm-test/status/cover:0", payload: {id: 0, state: "stopped", current_pos: 30, pos_control: true}});
+  broker.connect();
+  let sentFrom = node.sent.length;
+  broker.deliver("shellyplus2pm-test/status/cover:0", JSON.stringify({id: 0, state: "stopped", current_pos: 30, pos_control: true}));
+  const status = node.sent.slice(sentFrom) as SendEnvelope[];
   const reading = status[0]?.[1] as Array<{cover?: {kind: string; position: number; motion: string}}> | undefined;
   assert.deepEqual([status[0]?.[0], reading?.map(({cover}) => [cover?.kind, cover?.position, cover?.motion])], [null, [["observed", 30, "stopped"]]]);
-  assert.equal((node.statuses.at(-1) as {text?: string}).text, "stopped · 30% · choose a Broker before upgrading: 7.0 requires one");
-  const observe = await receive<SendEnvelope>(node, {cover_command: {operation: "observe", requestId: "r", generation: 1, attempt: 1}});
-  assert.deepEqual((observe[0]?.[0] as Array<{topic: string; payload: string}>).map(({topic, payload}) => [topic, payload]),
+  assert.equal((node.statuses.at(-1) as {text?: string}).text, "stopped · 30%");
+  const from = broker.published.length;
+  await receive<SendEnvelope>(node, {cover_command: {operation: "observe", requestId: "r", generation: 1, attempt: 1}});
+  assert.deepEqual(mqttOut(broker, from).map(({topic, payload}) => [topic, payload]),
     [["shellyplus2pm-test/command/cover:0", "status_update"]]);
   // An unrelated message, such as its own command echoed back, sends nothing.
-  assert.deepEqual(await receive(node, {topic: "shellyplus2pm-test/command/cover:0", payload: "stop"}), []);
+  sentFrom = node.sent.length;
+  broker.deliver("shellyplus2pm-test/command/cover:0", "stop");
+  assert.equal(node.sent.length, sentFrom);
   // No device prefix: invalid configuration, not a guess.
-  const unset = new (runtime(registerShellyCover).Constructor)({id: "s2"});
+  const unset = new (runtime(registerShellyCover).Constructor)(withBroker({id: "s2"}).config);
   assert.equal((unset.statuses.at(-1) as {text?: string}).text, "invalid configuration");
 });
 
@@ -3432,44 +3535,55 @@ test("room node: lighting values in Zigbee2MQTT's units (removed in 6.0) are lef
 });
 
 // The adapter has no timers, so nothing to close.
-test("zigbee2mqtt cover node: state reports become cover readings, and cover commands set and get messages", async () => {
-  const node = new (runtime(registerZ2mCover).Constructor)({id: "z1", baseTopic: "z2m", friendlyName: "test-cover"});
+test("zigbee2mqtt cover node: state reports become cover readings, and cover commands set and get messages", async (t) => {
+  const {config, broker} = withBroker({id: "z1", baseTopic: "z2m", friendlyName: "test-cover"});
+  const node = new (runtime(registerZ2mCover).Constructor)(config);
+  t.after(() => close(node));
   assert.deepEqual(node.errors, []);
-  const reported = await receive<SendEnvelope>(node, {topic: "z2m/test-cover", payload: {position: 30, state: "OPEN", motor_state: "closing"}});
+  broker.connect();
+  let sentFrom = node.sent.length;
+  broker.deliver("z2m/test-cover", JSON.stringify({position: 30, state: "OPEN", motor_state: "closing"}));
+  const reported = node.sent.slice(sentFrom) as SendEnvelope[];
   const reading = reported[0]?.[1] as Array<{cover?: {kind: string; position: number; motion: string}}> | undefined;
   assert.deepEqual([reported[0]?.[0], reading?.map(({cover}) => [cover?.kind, cover?.position, cover?.motion])], [null, [["observed", 30, "closing"]]]);
-  assert.equal((node.statuses.at(-1) as {text?: string}).text, "closing · 30% · choose a Broker before upgrading: 7.0 requires one");
-  const observe = await receive<SendEnvelope>(node, {cover_command: {operation: "observe", requestId: "r", generation: 1, attempt: 1}});
-  assert.deepEqual((observe[0]?.[0] as Array<{topic: string; payload: string}>).map(({topic, payload}) => [topic, payload]),
+  assert.equal((node.statuses.at(-1) as {text?: string}).text, "closing · 30%");
+  const from = broker.published.length;
+  await receive<SendEnvelope>(node, {cover_command: {operation: "observe", requestId: "r", generation: 1, attempt: 1}});
+  assert.deepEqual(broker.published.slice(from).map(({topic, payload}) => [topic, payload]),
     [["z2m/test-cover/get", "{\"position\":\"\"}"]]);
-  await receive(node, {topic: "z2m/test-cover/availability", payload: "{\"state\":\"offline\"}"});
-  assert.equal((node.statuses.at(-1) as {text?: string}).text, "offline · choose a Broker before upgrading: 7.0 requires one");
+  broker.deliver("z2m/test-cover/availability", "{\"state\":\"offline\"}");
+  assert.equal((node.statuses.at(-1) as {text?: string}).text, "offline");
   // Its own set echoed back sends nothing.
-  assert.deepEqual(await receive(node, {topic: "z2m/test-cover/set", payload: {position: 3}}), []);
+  sentFrom = node.sent.length;
+  broker.deliver("z2m/test-cover/set", JSON.stringify({position: 3}));
+  assert.equal(node.sent.length, sentFrom);
   // No friendly name: invalid configuration, not a guess.
-  const unset = new (runtime(registerZ2mCover).Constructor)({id: "z2"});
+  const unset = new (runtime(registerZ2mCover).Constructor)(withBroker({id: "z2"}).config);
   assert.equal((unset.statuses.at(-1) as {text?: string}).text, "invalid configuration");
 });
 
 test("shelly switch node: reads the device's configuration once the flows start, then passes a detached switch's flips to the switch policy", async (t) => {
   const switchRuntime = runtime(registerShellySwitch);
-  const node = new switchRuntime.Constructor({id: "w1", topicPrefix: "shellyplus1-test", channel: "0"});
+  const {config, broker} = withBroker({id: "w1", topicPrefix: "shellyplus1-test", channel: "0"});
+  const node = new switchRuntime.Constructor(config);
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
   switchRuntime.events.emit("flows:started");
-  const asked = ((node.sent[0] as SendEnvelope)[0] ?? []) as Array<{topic: string; payload: string}>;
+  broker.connect();
+  const asked = broker.published;
   assert.deepEqual(asked.map(({topic}) => topic), ["shellyplus1-test/rpc", "shellyplus1-test/command"]);
   const request = JSON.parse(asked[0]!.payload) as {id: number; src: string};
-  await receive(node, {topic: `${request.src}/rpc`, payload: {id: request.id, result: {"switch:0": {in_mode: "detached"}, "input:0": {type: "switch"}}}});
-  assert.equal((node.statuses.at(-1) as {text?: string}).text, "detached, switch input · choose a Broker before upgrading: 7.0 requires one");
-  const flipped = await receive<SendEnvelope>(node, {topic: "shellyplus1-test/events/rpc", payload: {method: "NotifyStatus", params: {"input:0": {id: 0, state: true}}}});
-  const toPolicy = flipped[0]?.[1] as Array<{source?: string; payload?: {state: boolean}}> | undefined;
+  broker.deliver(`${request.src}/rpc`, JSON.stringify({id: request.id, result: {"switch:0": {in_mode: "detached"}, "input:0": {type: "switch"}}}));
+  assert.equal((node.statuses.at(-1) as {text?: string}).text, "detached, switch input");
+  const sentFrom = node.sent.length;
+  broker.deliver("shellyplus1-test/events/rpc", JSON.stringify({method: "NotifyStatus", params: {"input:0": {id: 0, state: true}}}));
+  const toPolicy = (node.sent[sentFrom] as SendEnvelope | undefined)?.[1] as Array<{source?: string; payload?: {state: boolean}}> | undefined;
   assert.deepEqual(toPolicy?.map(({source, payload}) => [source, payload?.state]), [["switch", true]]);
   // Detached: a relay command is never sent.
   assert.deepEqual(await receive(node, {switchCommand: {power: "off"}}), []);
   // No device prefix: invalid configuration, not a guess.
   // (It never started, so there is nothing to close.)
-  const unset = new (runtime(registerShellySwitch).Constructor)({id: "w2"});
+  const unset = new (runtime(registerShellySwitch).Constructor)(withBroker({id: "w2"}).config);
   assert.equal((unset.statuses.at(-1) as {text?: string}).text, "invalid configuration");
 });
 
@@ -3481,14 +3595,18 @@ test("circadian node: a style once the flows start and every interval, with its 
     {id: "room-den", type: "home-room-lighting-controller", area: "Den", idScheme: "node", wakeTime: "07:00"},
     {id: "room-hall", type: "home-room-lighting-controller", area: "hall", idScheme: "node"}
   ]});
-  const node = new circadianRuntime.Constructor({id: "c1", area: "den", publishState: true, discovery: true, refreshSeconds: 60});
+  const {config: settings, broker} = withBroker({id: "c1", area: "den", publishState: true, discovery: true, refreshSeconds: 60});
+  const node = new circadianRuntime.Constructor(settings);
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
   const styles = () => (node.sent as Out[]).map((out) => (out[0] as {lighting?: Record<string, unknown>} | null)?.lighting).filter(Boolean) as Array<Record<string, unknown>>;
-  const published = () => (node.sent as Out[]).flatMap((out) => (out[1] as Array<{topic: string; payload: string}> | null) ?? []);
+  const published = (from = 0) => broker.published.slice(from);
 
   circadianRuntime.events.emit("flows:started");
   assert.equal(styles().length, 1);
+  // Its Broker's connect runs its startup, a style again.
+  broker.connect();
+  assert.equal(styles().length, 2);
   assert.deepEqual(Object.keys(styles()[0]!.values as object), ["brightnessPct", "colorTempKelvin"]);
   assert.ok(published().some(({topic, payload}) => topic === "home/den/circadian/availability" && payload === "online"));
   // No delay: the old entries are cleared in the same batch, before its own.
@@ -3506,27 +3624,29 @@ test("circadian node: a style once the flows start and every interval, with its 
   assert.equal(config.slice(8).length, 4);
   assert.ok(config.slice(8).every(({topic, payload}) => topic.includes("nrha_c1_") && payload !== ""));
   t.mock.timers.tick(60_000);
-  assert.equal(styles().length, 2, "one per interval");
+  assert.equal(styles().length, 3, "one per interval");
 
   // The startup message announces at once.
+  let from = broker.published.length;
   const startup = await receive<Out>(node, {lighting: {kind: "startup"}});
-  assert.ok(startup.some((out) => Array.isArray(out[1]) && out[1].some(({topic}) => topic === "homeassistant/switch/nrha_c1_circadian_lighting/config")));
+  assert.ok(published(from).some(({topic}) => topic === "homeassistant/switch/nrha_c1_circadian_lighting/config"));
   assert.ok(startup.some((out) => (out[0] as {lighting?: {kind: string}} | null)?.lighting?.kind === "style"));
 
   // Home Assistant switches it off: rooms are told at once, and the state is published.
-  // (By wire, without a Broker, as an MQTT in: still acted on, and said to be deprecated.)
-  const off = await receive<Out>(node, {topic: "home/den/circadian/set", payload: "OFF"});
+  from = broker.published.length;
+  const sentFrom = node.sent.length;
+  broker.deliver("home/den/circadian/set", "OFF");
+  const off = node.sent.slice(sentFrom) as Out[];
   // Its daytime style, at its default 100 % and 6500 K (#242).
   const daytime = off.map((out) => (out[0] as {lighting?: {values: {brightnessPct: number; colorTempKelvin: number}}} | null)?.lighting?.values).filter((v) => v !== undefined);
   assert.deepEqual(daytime.map((values) => [values!.brightnessPct, Math.round(values!.colorTempKelvin)]), [[100, 6500]]);
-  assert.ok(off.some((out) => Array.isArray(out[1]) && out[1].some(({topic, payload}) => topic === "home/den/circadian/state" && payload === "OFF")));
-  assert.deepEqual(node.statuses.at(-1), {fill: "grey", shape: "dot", text: "off · choose a Broker before upgrading: 7.0 requires one · topic by wire is deprecated"});
+  assert.ok(published(from).some(({topic, payload}) => topic === "home/den/circadian/state" && payload === "OFF"));
+  assert.deepEqual(node.statuses.at(-1), {fill: "grey", shape: "dot", text: "off"});
 
   // A flow's "on" is refused, visibly.
   await receive(node, {lighting: {kind: "circadian", enabled: "on"}});
   assert.match(String(node.warnings.at(-1)), /circadian's enabled takes only true or false: "on" was refused/);
-  // The deprecation note, from its set topic by wire above, stays for the deploy.
-  assert.deepEqual(node.statuses.at(-1), {fill: "yellow", shape: "ring", text: "refused circadian \"on\": send true or false · choose a Broker before upgrading: 7.0 requires one · topic by wire is deprecated"});
+  assert.deepEqual(node.statuses.at(-1), {fill: "yellow", shape: "ring", text: "refused circadian \"on\": send true or false"});
 
   // On again: rooms take back what a person set.
   const on = await receive<Out>(node, {lighting: {kind: "circadian", enabled: true}});
@@ -3570,45 +3690,58 @@ test("activity lighting warns once per deploy when a profile gives values to a l
 
 test("a room and a zigbee2mqtt light node, wired as in the examples: commands, readings, availability shown, readings passed on", async (t) => {
   type Envelope = Array<Array<Record<string, unknown>> | Record<string, unknown> | null>;
-  const room = new (runtime(registerRoom).Constructor)({id: "room-l", targets: "[{\"id\":\"main\"}]", area: "hall", publishState: true, discovery: false});
-  const light = new (runtime(registerZ2mLight).Constructor)({id: "light-l", target: "main", baseTopic: "z2m", friendlyName: "hall-main"});
+  // One Broker for both, as in the examples.
+  const {config: shared, broker} = withBroker({});
+  const room = new (runtime(registerRoom).Constructor)({...shared, id: "room-l", targets: "[{\"id\":\"main\"}]", area: "hall", publishState: true, discovery: false});
+  const light = new (runtime(registerZ2mLight).Constructor)({...shared, id: "light-l", target: "main", baseTopic: "z2m", friendlyName: "hall-main"});
   t.after(() => close(room));
+  t.after(() => close(light));
   assert.deepEqual([room.errors, light.errors], [[], []]);
   const port = (sent: unknown[], index: number) => sent.flatMap((envelope) => {
     const out = (envelope as Envelope)[index];
     return out === null || out === undefined ? [] : Array.isArray(out) ? out : [out];
   });
+  // The light's MQTT, since `from`, as published.
+  const lightOut = (from: number) => mqttOut(broker, from).filter(({topic}) => topic.startsWith("z2m/"));
 
-  const startup = await receive<Envelope>(room, {lighting: {kind: "startup"}});
-  const get = await receive<Envelope>(light, port(startup, 1)[0]!);
-  assert.deepEqual(port(get, 0), [{topic: "z2m/hall-main/get", payload: {state: ""}, retain: false}], "asked to report");
+  // The room starts as its Broker connects, and asks its lights to report.
+  broker.connect();
+  let from = broker.published.length;
+  await receive<Envelope>(light, port(room.sent, 1)[0]!);
+  assert.deepEqual(lightOut(from), [{topic: "z2m/hall-main/get", payload: {state: ""}, retain: false}], "asked to report");
 
   const on = await receive<Envelope>(room, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "wall", manual: true, values: {brightnessPct: 25}}});
-  const published = await receive<Envelope>(light, port(on, 1)[0]!);
-  assert.deepEqual(port(published, 0), [{topic: "z2m/hall-main/set", payload: {state: "ON", brightness: 64, transition: 1}, retain: false}]);
+  from = broker.published.length;
+  await receive<Envelope>(light, port(on, 1)[0]!);
+  assert.deepEqual(lightOut(from), [{topic: "z2m/hall-main/set", payload: {state: "ON", brightness: 64, transition: 1}, retain: false}]);
 
   // The light reports: the room gets the reading, and passes it on, with the light's control state, for activity lighting.
-  const report = await receive<Envelope>(light, {topic: "z2m/hall-main", payload: {state: "ON", brightness: 64}});
-  const roomAnswer = await receive<Envelope>(room, port(report, 1)[0]!);
+  let sentFrom = light.sent.length;
+  broker.deliver("z2m/hall-main", JSON.stringify({state: "ON", brightness: 64}));
+  const roomAnswer = await receive<Envelope>(room, port(light.sent.slice(sentFrom), 1)[0]!);
   const passed = port(roomAnswer, 2)[0] as {light: Record<string, unknown>};
   assert.deepEqual([passed.light.kind, passed.light.target, passed.light.on, passed.light.showsLast, passed.light.control, passed.light.manual],
     ["observed", "main", true, true, "manual", true]);
 
   // Offline: shown on the control state and the status; nothing else changes.
-  const offline = await receive<Envelope>(light, {topic: "z2m/hall-main/availability", payload: {state: "offline"}});
-  const shown = await receive<Envelope>(room, port(offline, 1)[0]!);
-  assert.deepEqual(port(shown, 0), [{topic: "home/hall/lighting/main/control", payload: {state: "manual", owner: null, available: false}, retain: true}]);
+  sentFrom = light.sent.length;
+  broker.deliver("z2m/hall-main/availability", JSON.stringify({state: "offline"}));
+  from = broker.published.length;
+  const shown = await receive<Envelope>(room, port(light.sent.slice(sentFrom), 1)[0]!);
+  assert.deepEqual(mqttOut(broker, from), [{topic: "home/hall/lighting/main/control", payload: {state: "manual", owner: null, available: false}, retain: true}]);
   assert.deepEqual(port(shown, 1), [], "no command");
-  assert.match(String((room.statuses.at(-1) as {text: string}).text), /· 1 offline · choose a Broker before upgrading: 7\.0 requires one$/);
+  assert.match(String((room.statuses.at(-1) as {text: string}).text), /· 1 offline$/);
   assert.equal((room.context().get("state") as {control: Record<string, {state: string}>}).control.main?.state, "manual");
 });
 
 test("two zigbee2mqtt light nodes fed one room's light output: each acts on its own light and ignores the other's silently", async (t) => {
   type Envelope = Array<Array<Record<string, unknown>> | Record<string, unknown> | null>;
+  const {config: shared, broker} = withBroker({});
   const room = new (runtime(registerRoom).Constructor)({id: "room-2", targets: "[{\"id\":\"main\"},{\"id\":\"side\"}]", area: "hall", publishState: false, discovery: false});
-  const main = new (runtime(registerZ2mLight).Constructor)({id: "light-main", target: "main", baseTopic: "z2m", friendlyName: "hall-main"});
-  const side = new (runtime(registerZ2mLight).Constructor)({id: "light-side", target: "side", baseTopic: "z2m", friendlyName: "hall-side"});
-  t.after(() => close(room));
+  const main = new (runtime(registerZ2mLight).Constructor)({...shared, id: "light-main", target: "main", baseTopic: "z2m", friendlyName: "hall-main"});
+  const side = new (runtime(registerZ2mLight).Constructor)({...shared, id: "light-side", target: "side", baseTopic: "z2m", friendlyName: "hall-side"});
+  for (const node of [room, main, side]) t.after(() => close(node));
+  broker.connect();
   const port = (sent: unknown[], index: number) => sent.flatMap((envelope) => {
     const out = (envelope as Envelope)[index];
     return out === null || out === undefined ? [] : Array.isArray(out) ? out : [out];
@@ -3616,17 +3749,19 @@ test("two zigbee2mqtt light nodes fed one room's light output: each acts on its 
 
   const on = await receive<Envelope>(room, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "wall", manual: true, values: {brightnessPct: 25}}});
   const command = port(on, 1)[0]!;
+  const from = broker.published.length;
   assert.deepEqual(await receive<Envelope>(side, command), [], "nothing from the other light");
-  const published = await receive<Envelope>(main, command);
-  assert.deepEqual(port(published, 0), [{topic: "z2m/hall-main/set", payload: {state: "ON", brightness: 64, transition: 1}, retain: false}]);
+  await receive<Envelope>(main, command);
+  assert.deepEqual(mqttOut(broker, from), [{topic: "z2m/hall-main/set", payload: {state: "ON", brightness: 64, transition: 1}, retain: false}]);
   assert.deepEqual([main.errors, side.errors], [[], []]);
   // The other light still works afterwards.
-  const report = await receive<Envelope>(side, {topic: "z2m/hall-side", payload: {state: "OFF"}});
-  assert.deepEqual(port(report, 1).map((entry) => (entry.light as {kind: string}).kind), ["observed"]);
+  const sentFrom = side.sent.length;
+  broker.deliver("z2m/hall-side", JSON.stringify({state: "OFF"}));
+  assert.deepEqual(port(side.sent.slice(sentFrom), 1).map((entry) => (entry.light as {kind: string}).kind), ["observed"]);
 });
 
-// Each node that announces itself as the flows start, with publishing on, and
-// its own startup message.
+// Each node that announces itself as its Broker connects, with publishing on,
+// and its own startup message.
 const ANNOUNCING: Array<[string, NodeInitializer, Record<string, unknown>, Record<string, unknown>]> = [
   ["room lighting controller", registerRoom, {targets: "[{\"id\":\"main\"}]"}, {lighting: {kind: "startup"}}],
   ["circadian lighting policy", registerCircadian, {}, {lighting: {kind: "startup"}}],
@@ -3640,35 +3775,12 @@ const ANNOUNCING: Array<[string, NodeInitializer, Record<string, unknown>, Recor
   // It publishes no retained state, but asks the device for its configuration as the flows start.
   ["shelly switch", registerShellySwitch, {topicPrefix: "shellyplus1-test", channel: "0"}, {shellySwitch: {kind: "startup"}}]
 ];
-const mqttStatus = (type: string, fill: string, text: string) =>
-  ({status: {fill, shape: fill === "green" ? "dot" : "ring", text, source: {id: "out-1", type, name: ""}}});
-
-test("each node that announces itself as the flows start announces again when MQTT out says it has connected", async (t) => {
-  new (runtime(registerHouse).Constructor)({id: "announcing-house", name: "test", wakeTime: "07:00", bedTime: "23:00"});
-  // The two runs are a moment apart: times aside, the same messages.
-  const timeless = (sent: unknown) => JSON.parse(JSON.stringify(sent).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>"));
-  for (const [label, register, settings, startup] of ANNOUNCING) {
-    const config = {area: "test", name: "", publishState: true, discovery: true, ...settings};
-    const viaStartup = new (runtime(register).Constructor)({id: "n-" + label, ...config});
-    const viaStatus = new (runtime(register).Constructor)({id: "n-" + label, ...config});
-    t.after(() => close(viaStartup));
-    t.after(() => close(viaStatus));
-    assert.deepEqual([viaStartup.errors, viaStatus.errors], [[], []], label);
-    const expected = await receive(viaStartup, startup);
-    assert.ok(JSON.stringify(expected).length > 10, `${label}: its startup message sends something`);
-    assert.deepEqual(await receive(viaStatus, mqttStatus("mqtt out", "yellow", "node-red:common.status.connecting")), [], `${label}: connecting`);
-    assert.deepEqual(await receive(viaStatus, mqttStatus("mqtt in", "green", "node-red:common.status.connected")), [], `${label}: another node type`);
-    assert.deepEqual(timeless(await receive(viaStatus, mqttStatus("mqtt out", "green", "node-red:common.status.connected"))),
-      timeless(expected), `${label}: connected`);
-    assert.deepEqual([viaStartup.errors, viaStatus.errors], [[], []], label);
-  }
-});
 
 test("scene node: on and off from a flow and from Home Assistant, its switch, its status, and a deleted scene lets go", async (t) => {
   type Envelope = Array<Array<Record<string, unknown>> | Record<string, unknown> | null>;
   const sceneRuntime = runtime(registerScene, {}, STORE);
-  const config = {id: "scene-ex", name: "Exercise mode", area: "lounge", safetyHours: 4, publishState: true, discovery: true, idScheme: "node",
-    lights: JSON.stringify([{area: "lounge", target: "main", state: "OFF"}, {area: "lounge", target: "tv", state: "ON"}])};
+  const {config, broker} = withBroker({id: "scene-ex", name: "Exercise mode", area: "lounge", safetyHours: 4, publishState: true, discovery: true, idScheme: "node",
+    lights: JSON.stringify([{area: "lounge", target: "main", state: "OFF"}, {area: "lounge", target: "tv", state: "ON"}])});
   const node = new sceneRuntime.Constructor(config);
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
@@ -3678,30 +3790,37 @@ test("scene node: on and off from a flow and from Home Assistant, its switch, it
   });
 
   sceneRuntime.events.emit("flows:started");
-  const announced = port(node.sent, 2).map(({topic, payload}) => [topic, typeof payload === "string" && payload.startsWith("{") ? "config" : payload]);
+  broker.connect();
+  const announced = mqttOut(broker).map(({topic, payload}) => [topic, typeof payload === "object" ? "config" : payload]);
   assert.deepEqual(announced, [
     ["homeassistant/switch/nrha_scene-ex_scene_exercise_mode/config", "config"],
     ["home/lounge/scene/exercise_mode/availability", "online"],
     ["home/lounge/scene/exercise_mode/state", "OFF"]
   ]);
 
-  const on = await receive<Envelope>(node, {topic: "home/lounge/scene/exercise_mode/set", payload: "ON"});
+  // From Home Assistant, through its Broker.
+  let from = broker.published.length;
+  const sentFrom = node.sent.length;
+  broker.deliver("home/lounge/scene/exercise_mode/set", "ON");
+  const on = node.sent.slice(sentFrom);
   assert.deepEqual(port(on, 0).map(({lighting}) => lighting), [
     {kind: "intent", area: "lounge", targets: ["main"], state: "OFF", owner: "scene:Exercise mode", source: "scene"},
     {kind: "intent", area: "lounge", targets: ["tv"], state: "ON", owner: "scene:Exercise mode", source: "scene"}
   ]);
   assert.deepEqual(port(on, 1), [{source: "pause", payload: true, owner: "scene:Exercise mode"}]);
-  assert.deepEqual(port(on, 2), [{topic: "home/lounge/scene/exercise_mode/state", payload: "ON", retain: true}]);
-  // By wire without a Broker, as an MQTT in: acted on, then said to be deprecated.
-  assert.equal((node.statuses.at(-1) as {text: string}).text, "on · 4h 0m left · choose a Broker before upgrading: 7.0 requires one · topic by wire is deprecated");
+  assert.deepEqual(mqttOut(broker, from), [{topic: "home/lounge/scene/exercise_mode/state", payload: "ON", retain: true}]);
+  assert.equal((node.statuses.at(-1) as {text: string}).text, "on · 4h 0m left");
 
   // A redeploy with a context store: still on, its pause renewed, its lights not asked again.
   await close(node);
+  from = broker.published.length;
   const after = new sceneRuntime.Constructor(config);
   sceneRuntime.events.emit("flows:started");
+  await settle();
   assert.deepEqual(port(after.sent, 0), []);
-  assert.deepEqual(port(after.sent, 1), [{source: "pause", payload: true, owner: "scene:Exercise mode"}]);
-  assert.ok(port(after.sent, 2).some(({topic, payload}) => topic === "home/lounge/scene/exercise_mode/state" && payload === "ON"));
+  // Renewed as the flows start, and again as its Broker connects.
+  assert.deepEqual(port(after.sent, 1), [{source: "pause", payload: true, owner: "scene:Exercise mode"}, {source: "pause", payload: true, owner: "scene:Exercise mode"}]);
+  assert.ok(mqttOut(broker, from).some(({topic, payload}) => topic === "home/lounge/scene/exercise_mode/state" && payload === "ON"));
 
   // Deleted while on: it lets go.
   const before = after.sent.length;
@@ -3777,7 +3896,7 @@ test("room with a broker: publishes itself, announcing on every connect; output 
   // A Status node from before, still wired: not acted on, and said.
   assert.deepEqual(await receive(node, {status: {fill: "green", shape: "dot", text: "node-red:common.status.connected", source: {id: "o", type: "mqtt out", name: ""}}}), []);
   assert.equal(traces(node).at(-1)?.reason, "status-node");
-  assert.match(String(node.warnings.at(-1)), /A Status node wired into this node isn't needed with a Broker set/);
+  assert.match(String(node.warnings.at(-1)), /a Status node's message isn't used: since 7\.0 a node runs its startup as its Broker connects/);
 
   // Stopping: offline, then the link deregisters.
   broker.published.length = 0;
@@ -3794,15 +3913,16 @@ test("room: a broker that isn't in the flows is an invalid configuration; with P
   assert.deepEqual(off.errors, []);
 });
 
-// Step 2's nodes, with a broker: their publication output and where it is.
+// Step 2's nodes, with a broker, and how many outputs each has since its
+// publication output was removed in 7.0.
 const WITH_BROKER: Array<[string, number]> = [
   ["circadian lighting policy", 1], ["house schedule MQTT", 0], ["motion policy", 1], ["occupancy fusion", 1],
   ["cover controller", 3], ["AVR controller", 2], ["theatre state contract", 1], ["scene", 2]
 ];
 
-test("each publishing node with a broker publishes itself: announced on connect, its set topics from the broker, output quiet, offline on close", async (t) => {
+test("each publishing node with a broker publishes itself: announced on connect, its set topics from the broker, no publication output, offline on close", async (t) => {
   new (runtime(registerHouse).Constructor)({id: "announcing-house", name: "test", wakeTime: "07:00", bedTime: "23:00"});
-  for (const [label, publicationOutput] of WITH_BROKER) {
+  for (const [label, outputs] of WITH_BROKER) {
     const [, register, settings] = ANNOUNCING.find(([name]) => name === label)!;
     const broker = fakeBroker();
     const brokerId = "broker-" + label.replace(/\W+/g, "-");
@@ -3812,29 +3932,28 @@ test("each publishing node with a broker publishes itself: announced on connect,
     t.after(() => close(node));
     assert.deepEqual(node.errors, [], label);
     nodeRuntime.events.emit("flows:started");
-    const published = (sent: unknown[]) => sent.some((envelope) => {
-      const out = (envelope as unknown[])[publicationOutput];
-      return out !== null && out !== undefined && (!Array.isArray(out) || out.length > 0);
-    });
-    assert.equal(published(node.sent), false, `${label}: nothing on its publication output`);
+    // Nothing sent past its outputs.
+    const beyond = () => node.sent.some((envelope) => (envelope as unknown[]).slice(outputs).some((out) => out !== null && out !== undefined));
     broker.connect();
+    assert.equal(beyond(), false, `${label}: no publication output`);
     assert.ok(broker.published.some(({payload, retain}) => payload === "online" && retain), `${label}: announced on connect`);
     // Home Assistant's status, and exactly its own set topics.
     const topics = [...broker.subscriptions.keys()];
     assert.ok(topics.includes("homeassistant/status"), label);
     assert.ok(topics.every((topic) => topic === "homeassistant/status" || /\/(set|request)$/.test(topic)), `${label}: ${topics.join(", ")}`);
-    // A Status node, or a retained set message, wired in: not acted on, and said.
+    // A set topic, retained or not, or a Status node, wired in: not acted on, and said.
     const setTopic = topics.find((topic) => topic !== "homeassistant/status");
     const before = node.sent.length;
     if (setTopic) {
       assert.deepEqual(await receive(node, {topic: setTopic, payload: "ON", retain: true}), [], `${label}: retained ${setTopic}`);
-      assert.equal(traces(node).at(-1)?.reason, "retained-set", label);
-      assert.match(String(node.warnings.at(-1)), /a retained message was ignored/, label);
+      assert.equal(traces(node).at(-1)?.reason, "topic-by-wire", label);
+      assert.match(String(node.warnings.at(-1)), /sent by wire isn't acted on since 7\.0/, label);
     }
-    assert.deepEqual(await receive(node, mqttStatus("mqtt out", "green", "node-red:common.status.connected")), [], label);
+    const connected = {status: {fill: "green", shape: "dot", text: "node-red:common.status.connected", source: {id: "out-1", type: "mqtt out", name: ""}}};
+    assert.deepEqual(await receive(node, connected), [], label);
     assert.equal(traces(node).at(-1)?.reason, "status-node", label);
-    assert.match(String(node.warnings.at(-1)), /A Status node wired into this node isn't needed with a Broker set/, label);
-    assert.match((node.statuses.at(-1) as {text: string}).text, /Status node not needed$/, label);
+    assert.match(String(node.warnings.at(-1)), /a Status node's message isn't used: since 7\.0/, label);
+    assert.match((node.statuses.at(-1) as {text: string}).text, /Status node not used$/, label);
     assert.equal(node.sent.length, before, label);
     // Offline as it stops.
     broker.published.length = 0;
@@ -3843,50 +3962,34 @@ test("each publishing node with a broker publishes itself: announced on connect,
   }
 });
 
-test("a set topic sent by wire is acted on, with a Broker or without, and said to be deprecated, naming the message to send (#244)", async (t) => {
+test("7.0: a set topic sent by wire is refused visibly, naming the message to send: not acted on, a warning once, a note (#244)", async (t) => {
   new (runtime(registerHouse).Constructor)({id: "wired-house", name: "test", wakeTime: "07:00", bedTime: "23:00"});
-  for (const withBroker of [true, false]) {
-    for (const [label] of WITH_BROKER) {
-      const [, register, settings] = ANNOUNCING.find(([name]) => name === label)!;
-      const broker = fakeBroker();
-      const brokerId = `broker-wired-${withBroker}-` + label.replace(/\W+/g, "-");
-      builtNodes.set(brokerId, broker);
-      const node = new (runtime(register).Constructor)({id: "w-" + brokerId, area: "test", name: "", ...settings, homeAssistant: "discovery",
-        ...(withBroker ? {broker: brokerId} : {})});
-      t.after(() => close(node));
-      broker.connect();
-      // The set topics, as the broker side subscribes to them (with a broker; the same ones without).
-      const probe = fakeBroker();
-      builtNodes.set(brokerId + "-probe", probe);
-      const prober = new (runtime(register).Constructor)({id: "p-" + brokerId, area: "test", name: "", ...settings, homeAssistant: "discovery", broker: brokerId + "-probe"});
-      t.after(() => close(prober));
-      probe.connect();
-      for (const topic of [...probe.subscriptions.keys()].filter((name) => name !== "homeassistant/status")) {
-        const payload = topic.endsWith("/request") ? "{\"requestId\":\"wired-1\",\"activity\":\"tv\"}" : "ON";
-        const traced = traces(node)?.length ?? 0;
-        await receive(node, {topic, payload});
-        const added = (traces(node) ?? []).slice(traced);
-        // Handled as the node's own input (nothing ignored), then said: the
-        // note stays on the status.
-        assert.ok(!added.some(({outcome, reason}) => outcome === "ignored" && /broker|by-wire|status-node|retained-set/.test(String(reason))),
-          `${label} ${withBroker}: ${topic}: ${JSON.stringify(added)}`);
-        // The node's own status first, the note after it.
-        const text = (node.statuses.at(-1) as {text: string}).text;
-        assert.ok(text.endsWith(" · topic by wire is deprecated") && text.length > " · topic by wire is deprecated".length, `${label} ${withBroker}: ${topic}: ${text}`);
-      }
-      // Warned once per deploy, naming the message to send.
-      const warnings = node.warnings.filter((warning) => /sent by wire is deprecated: send .+ instead\. From 7\.0, a node that talks MQTT requires a Broker and reads its topics only through it/.test(String(warning)));
-      const hasSetTopics = [...probe.subscriptions.keys()].some((name) => name !== "homeassistant/status");
-      assert.equal(warnings.length, hasSetTopics ? 1 : 0, `${label} ${withBroker}`);
+  for (const [label] of WITH_BROKER) {
+    const [, register, settings] = ANNOUNCING.find(([name]) => name === label)!;
+    const {config, broker} = withBroker({id: "w-" + label.replace(/\W+/g, "-"), area: "test", name: "", ...settings, homeAssistant: "discovery"});
+    const node = new (runtime(register).Constructor)(config);
+    t.after(() => close(node));
+    broker.connect();
+    const setTopics = [...broker.subscriptions.keys()].filter((name) => name !== "homeassistant/status");
+    for (const topic of setTopics) {
+      const payload = topic.endsWith("/request") ? "{\"requestId\":\"wired-1\",\"activity\":\"tv\"}" : "ON";
+      const state = JSON.stringify(node.context().get("state"));
+      const from = broker.published.length;
+      assert.deepEqual(await receive(node, {topic, payload}), [], `${label}: ${topic}`);
+      assert.equal(JSON.stringify(node.context().get("state")), state, `${label}: ${topic} changed nothing`);
+      assert.deepEqual(mqttOut(broker, from), [], `${label}: ${topic} published nothing`);
+      assert.equal(traces(node).at(-1)?.reason, "topic-by-wire", label);
+      assert.match((node.statuses.at(-1) as {text: string}).text, / · topic by wire not used$/, `${label}: ${topic}`);
     }
+    // Warned once per deploy, naming the message to send.
+    const warnings = node.warnings.filter((warning) => /sent by wire isn't acted on since 7\.0: send .+ instead, or let its Broker read the topic/.test(String(warning)));
+    assert.equal(warnings.length, setTopics.length ? 1 : 0, label);
   }
 });
 
-test("a theatre request: its own message is acted on with no warning; its topic by wire still works, and is deprecated (#244)", async (t) => {
-  const broker = fakeBroker();
-  builtNodes.set("broker-theatre-wired", broker);
-  const contract = new (runtime(registerTheatreStateContract).Constructor)({id: "contract-wired", area: "test", activities: "[\"off\",\"tv\"]",
-    homeAssistant: "discovery", broker: "broker-theatre-wired"});
+test("a theatre request: its own message is acted on with no warning; its topic by wire is refused visibly (#244)", async (t) => {
+  const {config, broker} = withBroker({id: "contract-wired", area: "test", activities: "[\"off\",\"tv\"]", homeAssistant: "discovery"});
+  const contract = new (runtime(registerTheatreStateContract).Constructor)(config);
   t.after(() => close(contract));
   broker.connect();
   const topic = [...broker.subscriptions.keys()].find((name) => name.endsWith("/request"))!;
@@ -3898,12 +4001,12 @@ test("a theatre request: its own message is acted on with no warning; its topic 
   // The same again is a duplicate, as by topic.
   await receive(contract, {theatre: {kind: "request", requestId: "flow-1", activity: "tv"}});
   assert.equal(traces(contract).at(-1)?.outcome, "duplicate");
-  // By topic, by wire: acted on, and deprecated.
+  // By topic, by wire: refused, naming the message to send.
   sent = await receive(contract, {topic, payload: JSON.stringify({requestId: "flow-2", activity: "off"})});
-  assert.deepEqual(intents(sent).map((intent) => intent!.requestId), ["flow-2"]);
-  assert.match(String(contract.warnings.at(-1)), /sent by wire is deprecated: send msg\.theatre = \{kind: "request", requestId, activity\} instead/);
-  assert.match((contract.statuses.at(-1) as {text: string}).text, /^.+ · topic by wire is deprecated$/);
-  // From Home Assistant, through the broker: no warning.
+  assert.deepEqual(intents(sent), []);
+  assert.match(String(contract.warnings.at(-1)), /sent by wire isn't acted on since 7\.0: send msg\.theatre = \{kind: "request", requestId, activity\} instead/);
+  assert.match((contract.statuses.at(-1) as {text: string}).text, /^.+ · topic by wire not used$/);
+  // From Home Assistant, through the broker: acted on, no warning.
   const warned = contract.warnings.length;
   broker.deliver(topic, JSON.stringify({requestId: "ha-1", activity: "tv"}));
   assert.deepEqual(intents(contract.sent).map((intent) => intent!.requestId).at(-1), "ha-1");
@@ -4004,37 +4107,6 @@ test("a broker reconnect keeps a cover's move in flight, and republishes its sta
   t.after(() => close(restarted));
   fresh.connect();
   assert.equal(traces(restarted).some(({event}) => event === "startup"), true);
-});
-
-test("without a broker, a Status node's later 'connected' keeps a receiver's volume change and a cover's move in flight (#248)", async (t) => {
-  const connected = () => mqttStatus("mqtt out", "green", "node-red:common.status.connected");
-  const avrRuntime = runtime(registerAvr);
-  const avr = new avrRuntime.Constructor({id: "avr-status", area: "den", sources: JSON.stringify({shield: "SAT/CBL"}),
-    minVolumeDb: -70, maxVolumeDb: -30, homeAssistant: "discovery"});
-  t.after(() => close(avr));
-  avrRuntime.events.emit("flows:started");
-  await receive(avr, connected());
-  await receive(avr, {avr: {kind: "observed", line: "PWON\rZMON\rSISAT/CBL\rMV31\r"}});
-  const requested = await receive<SendEnvelope>(avr, {avr: {kind: "volume", requestId: "vol-2", mode: "absolute", valueDb: -45}});
-  assert.deepEqual(requested.flatMap((envelope) => envelope[0] ?? []).map(({payload}) => String(payload)), ["MV35\r"]);
-  // MQTT out reconnects: its Status node says connected again.
-  const again = await receive<SendEnvelope>(avr, connected());
-  assert.ok(!again.flatMap((envelope) => envelope[1] ?? []).some((message) => (message as {avr?: {kind: string}}).avr?.kind === "volume_failed"));
-  assert.equal((avr.context().get("state") as {volumeRequest: {requestId: string} | null}).volumeRequest?.requestId, "vol-2");
-  assert.ok(again.flatMap((envelope) => envelope[2] ?? []).some(({topic}) => topic === "home/den/receiver/volume/state"), "its state republished");
-  assert.equal(traces(avr).at(-1)?.reason, "announced");
-
-  const coverRuntime = runtime(registerCover);
-  const cover = new coverRuntime.Constructor({id: "cover-status", area: "test", topicName: "left", homeAssistant: "discovery"});
-  t.after(() => close(cover));
-  coverRuntime.events.emit("flows:started");
-  await receive(cover, connected());
-  await receive(cover, {cover: {kind: "observed", position: 0, observedAt: new Date().toISOString()}});
-  await receive(cover, {payload: "open"});
-  const reconnected = await receive<SendEnvelope>(cover, connected());
-  assert.deepEqual(reconnected.flatMap((envelope) => envelope[0] ?? []), [], "no re-observe replacing the move");
-  assert.equal((cover.context().get("state") as {pending: {operation: string} | null}).pending?.operation, "set_position");
-  assert.ok(reconnected.flatMap((envelope) => envelope[3] ?? []).length > 0, "its state republished");
 });
 
 test("with a broker, each connect runs a node's own startup, not just its announcement (#202)", async (t) => {
@@ -4160,17 +4232,22 @@ test("activity lighting takes a light's reading as the room passes it on", async
 
 test("shelly switch node with a Target: the room's commands switch its relay, readings go back on output 3, other lights' commands are ignored silently", async (t) => {
   type Envelope = Array<Array<Record<string, unknown>> | Record<string, unknown> | null>;
-  const node = new (runtime(registerShellySwitch).Constructor)({id: "w-light", topicPrefix: "shellyplus1-test", channel: "0", mode: "detached", target: "hall"});
+  const {config, broker} = withBroker({id: "w-light", topicPrefix: "shellyplus1-test", channel: "0", mode: "detached", target: "hall"});
+  const node = new (runtime(registerShellySwitch).Constructor)(config);
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
+  broker.connect();
   const port = (sent: unknown[], index: number) => sent.flatMap((envelope) => {
     const out = (envelope as Envelope)[index];
     return out === null || out === undefined ? [] : Array.isArray(out) ? out : [out];
   });
   assert.deepEqual(await receive(node, {light: {kind: "command", target: "lamp", state: "ON", source: "wall", id: "1"}}), [], "another light's");
-  const on = await receive<Envelope>(node, {light: {kind: "command", target: "hall", state: "ON", source: "wall", id: "2"}});
-  assert.deepEqual(port(on, 0), [{topic: "shellyplus1-test/command/switch:0", payload: "on"}]);
-  const report = await receive<Envelope>(node, {topic: "shellyplus1-test/status/switch:0", payload: {id: 0, output: true, source: "MQTT"}});
+  const from = broker.published.length;
+  await receive<Envelope>(node, {light: {kind: "command", target: "hall", state: "ON", source: "wall", id: "2"}});
+  assert.deepEqual(mqttOut(broker, from).map(({topic, payload}) => [topic, payload]), [["shellyplus1-test/command/switch:0", "on"]]);
+  const sentFrom = node.sent.length;
+  broker.deliver("shellyplus1-test/status/switch:0", JSON.stringify({id: 0, output: true, source: "MQTT"}));
+  const report = node.sent.slice(sentFrom);
   assert.deepEqual(port(report, 2).map(({light}) => [(light as {kind: string}).kind, (light as {on: boolean}).on]), [["observed", true]]);
   assert.deepEqual(port(report, 1), [], "nothing for the switch policy");
   assert.deepEqual(node.errors, []);
@@ -4178,11 +4255,11 @@ test("shelly switch node with a Target: the room's commands switch its relay, re
 
 
 // S2 parity (missions/v7-design/inventory.md section 2): each Home Assistant
-// set or request topic and the node's own wired message give the same
-// reducer outcome, whether the topic comes by wire or through the Broker. So
-// 7.0 can refuse the topic by wire with nothing lost. Three nodes of the same
-// settings, each with its own broker; the same input three ways; their saved
-// state (traces aside, times normalised) and their workflow outputs compared.
+// set or request topic, through the Broker, and the node's own wired message
+// give the same reducer outcome; since 7.0 the topic sent by wire is refused
+// visibly, changing nothing. Three nodes of the same settings, each with its
+// own broker; the same input three ways; their saved state (traces aside,
+// times normalised) and their workflow outputs compared.
 type ParityRow = {
   label: string;
   register: NodeInitializer;
@@ -4223,6 +4300,8 @@ async function parity(t: {after(fn: () => unknown): void; mock: {timers: {enable
     broker.connect();
     assert.ok(broker.subscriptions.has(topic), `${row.label}: subscribes to ${topic}: ${[...broker.subscriptions.keys()].join(", ")}`);
     node.sent.length = 0;
+    const holder = row.stateOf ? builtNodes.get(row.stateOf(suffix)) as RuntimeNode : node;
+    const before = timeless(holder.context().get("state"));
     let sent: unknown[] = [];
     // The topic settles before it is acted on: the native message waits as long.
     if (way === "native") {
@@ -4237,18 +4316,22 @@ async function parity(t: {after(fn: () => unknown): void; mock: {timers: {enable
     const envelopes = [...sent, ...node.sent] as unknown[][];
     const workflow = row.outputs.map((index) => envelopes.map((envelope) => (Array.isArray(envelope) ? envelope[index] : index === 0 ? envelope : null))
       .filter((out) => out !== null && out !== undefined));
-    const holder = row.stateOf ? builtNodes.get(row.stateOf(suffix)) as RuntimeNode : node;
-    return {state: timeless(holder.context().get("state")), outputs: timeless(workflow), errors: node.errors};
+    return {before, state: timeless(holder.context().get("state")), outputs: timeless(workflow), errors: node.errors, node};
   };
   const native = await run("native");
   assert.deepEqual(native.errors, [], `${row.label}: native`);
   assert.notDeepEqual(native.state, null, `${row.label}: the native message changed its state`);
-  for (const way of ["wire", "broker"] as const) {
-    const other = await run(way);
-    assert.deepEqual(other.errors, [], `${row.label}: ${way}`);
-    assert.deepEqual(other.state, native.state, `${row.label}: state, ${way} topic vs native`);
-    assert.deepEqual(other.outputs, native.outputs, `${row.label}: outputs, ${way} topic vs native`);
-  }
+  const broker = await run("broker");
+  assert.deepEqual(broker.errors, [], `${row.label}: broker`);
+  assert.deepEqual(broker.state, native.state, `${row.label}: state, broker topic vs native`);
+  assert.deepEqual(broker.outputs, native.outputs, `${row.label}: outputs, broker topic vs native`);
+  // By wire: refused visibly, and nothing changed.
+  const wire = await run("wire");
+  assert.deepEqual(wire.errors, [], `${row.label}: wire`);
+  assert.deepEqual(wire.state, wire.before, `${row.label}: the topic by wire changed nothing`);
+  assert.ok(wire.outputs.every((out: unknown[]) => out.length === 0), `${row.label}: the topic by wire sent nothing`);
+  assert.equal(wire.node.warnings.filter((warning) => /sent by wire isn't acted on since 7\.0/.test(String(warning))).length, 1, `${row.label}: warned`);
+  assert.match((wire.node.statuses.at(-1) as {text: string}).text, / · topic by wire not used$/, `${row.label}: noted`);
 }
 
 const houseFor = (suffix: string) => {
@@ -4285,7 +4368,7 @@ const PARITY: ParityRow[] = [
 ];
 
 for (const row of PARITY) {
-  test(`S2 parity: ${row.label}, its set topic by wire or through the Broker, and its own wired message, give the same outcome`, async (t) => {
+  test(`S2 parity: ${row.label}, its set topic through the Broker and its own wired message give the same outcome; by wire it is refused`, async (t) => {
     if (row.register === registerHouseMqtt) {
       // Its topic is named after its house schedule: one per run, so read it there.
       const probe = fakeBroker();

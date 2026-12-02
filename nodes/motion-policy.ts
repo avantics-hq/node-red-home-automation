@@ -149,8 +149,6 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
       possible: {owner: publishing, topics: () => publishesState(publishing) ? motionRetainedTopics({...publishing, publishState: true, discovery: true}) : []},
       starting: () => motionStartingOutputs(publishing, savedPolicyState()),
       stopping: () => motionStoppingOutputs(publishing),
-      output: 1,
-      outputs: 2,
       startupMessage: {source: "startup"},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
       // A reconnect: its startup only refreshes.
@@ -184,7 +182,7 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
         } else if (effect.kind === "schedule-off-timer") {
           armOffTimer(effect.delayMs, effect.generation);
         } else if (effect.kind === "send") {
-          send([{payload: undefined, ...effect.message}, null]);
+          send([{payload: undefined, ...effect.message}]);
         }
       }
       // Published whenever either changes, and in answer to a set, so Home
@@ -237,7 +235,7 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
       // With a broker, its set topics come from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
       lifecycle.input(msg, send, handle);
-    }, lifecycle.startupOption({source: "startup"}));
+    });
 
     node.on("close", (_removed: boolean, done: () => void) => {
       clearTimeout(offTimer);

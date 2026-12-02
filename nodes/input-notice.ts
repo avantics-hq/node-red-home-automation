@@ -13,19 +13,19 @@ import {appendTrace, type TraceMetadata} from "../lib/bounded-trace";
 
 // What a node that talks MQTT says when it has no Broker, which 7.0 requires
 // (the inventory's D12-D14): once per deploy, in the log and on its status.
-export const NO_BROKER = "no-broker";
-export const STATUS_NODE_STARTUP = "status-node-startup";
-export const NO_BROKER_NOTE = "choose a Broker before upgrading: 7.0 requires one";
-
-export function noBrokerWarning(what: string): string {
-  return `${what} without a Broker: 7.0 requires one for nodes that talk MQTT. Choose this node's Broker (Node-RED's ` +
-    "MQTT broker node) before upgrading to 7.0, then remove the MQTT in and out nodes, and any Status node, wired to " +
-    "it: a node upgraded without one can't publish that it is offline, and Home Assistant keeps showing its last state";
-}
-
-export const STATUS_NODE_STARTUP_WARNING = "a Status node's \"connected\" is this node's startup only without a Broker, which " +
-  "7.0 removes: choose this node's Broker before upgrading to 7.0 (it runs its startup on each connect), then remove the " +
-  "Status node";
+// 7.0: the reason a node that talks MQTT without a Broker is an invalid
+// configuration.
+export const NO_BROKER_REQUIRED = "choose its MQTT broker: 7.0 requires one for nodes that talk MQTT";
+// 7.0 (E1): a logic node set to publish without a Broker keeps running its
+// job, publishing nothing, and says so: once in the log, and on its status.
+export const NOT_PUBLISHING = "not-publishing";
+export const NOT_PUBLISHING_NOTE = "not publishing: choose a Broker";
+export const NOT_PUBLISHING_WARNING = "Publish is on but this node has no Broker, so it publishes nothing and reads no set " +
+  "topics: since 7.0 a node talks MQTT only through its Broker. It keeps running the rest of its job. Choose its Broker, " +
+  "or set Publish to Don't publish";
+// 7.0: a Status node's message is never a node's startup.
+export const STATUS_NODE_REFUSED = "a Status node's message isn't used: since 7.0 a node runs its startup as its Broker " +
+  "connects. Remove the Status node";
 
 export function inputNotice(node: Node, trace: TraceMetadata) {
   const warned = new Set<string>();

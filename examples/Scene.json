@@ -239,8 +239,7 @@
       ],
       [
         "example-scene-motion"
-      ],
-      []
+      ]
     ],
     "broker": "example-mqtt-broker",
     "homeAssistant": "off",

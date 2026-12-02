@@ -131,8 +131,6 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       possible: {owner: publishing, topics: () => publishesState(publishing) ? circadianRetainedTopics({...publishing, publishState: true, discovery: true}) : []},
       starting: () => circadianStartingOutputs(publishing, savedState(), roomsInArea()),
       stopping: () => circadianStoppingOutputs(publishing),
-      output: 1,
-      outputs: 2,
       startupMessage: {lighting: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
       // Following a house, the wake and bed times are the house's to set.
@@ -165,7 +163,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
           const decided = transitionCircadian(saved, event, policyConfig, now);
           return {...decided, traces: [...inboundTraces, ...decided.traces]};
         });
-      if (result.style) send([{payload: undefined, lighting: result.style}, null]);
+      if (result.style) send([{payload: undefined, lighting: result.style}]);
       // Published whenever it changes, and in answer to a set, so Home
       // Assistant shows what is in use.
       if (result.stateChanged || fromSetTopic) lifecycle.publish(send, circadianStateOutputs(publishing, result.state));
@@ -209,7 +207,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       // With a broker, its set topics come from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
       lifecycle.input(msg, send, handle);
-    }, lifecycle.startupOption({lighting: {kind: "startup"}}));
+    });
 
     tickTimer = setInterval(guarded(node, () => process({kind: "tick"}, node.send.bind(node))), policyConfig.intervalSeconds * 1000);
 
@@ -218,7 +216,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
     node.on("close", (removed: boolean, done: () => void) => {
       clearInterval(tickTimer);
       if (wasDeleted(RED, node, removed)) {
-        node.send([{payload: undefined, lighting: {...styleMessage(policyConfig, savedState(), new Date()), values: null}}, null]);
+        node.send([{payload: undefined, lighting: {...styleMessage(policyConfig, savedState(), new Date()), values: null}}]);
       }
       done();
     });

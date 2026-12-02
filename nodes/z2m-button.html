@@ -123,7 +123,7 @@
     <li><i>unsupported model &lt;model&gt;</i>, or <i>invalid configuration</i>, with the reason in the log.</li>
   </ul>
   <h3>By wire</h3>
-  <p>A flow sends it this package's own messages: none, as it only reports. With its Broker, it reads its device's
+  <p>A flow sends it this package's own messages: none, as it only reports. Through its Broker, it reads its device's
     topics itself: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, and the node says so, on
-    its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way.</p>
+    its status and in a warning once per deploy: remove the MQTT in node. A Status node's message is refused the same way, with <code>Status node not used</code> on its status: since 7.0 the node runs its startup as its Broker connects. Remove the Status node.</p>
 </script>
