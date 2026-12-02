@@ -134,8 +134,10 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       startupMessage: {lighting: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
       // Following a house, the wake and bed times are the house's to set.
-      // A reconnect: its startup only refreshes.
-      reconnect: "startup",
+      // Its style and the house's times go out as the flows start, never
+      // waiting on MQTT: its broker's connects only announce (#287).
+      reconnect: "announce",
+      connect: "announce",
       // What a flow sends instead of a set topic.
       wiredForm: 'msg.lighting = {kind: "circadian" or "sleep", enabled} or {kind: "schedule", wakeTime, bedTime}',
       setTopics: publishesState(publishing) ? [
@@ -174,8 +176,8 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
 
 
     // Once the flows have started: the house's times (this node may have
-    // restarted alone) and the style. Its publications go out then too, from
-    // the lifecycle.
+    // restarted alone) and the style, with a broker or without; its
+    // broker's connect only announces (#287).
     whenFlowsStarted(RED, node, guarded(node, () => {
       const send = node.send.bind(node);
       if (house) process({kind: "schedule", ...house.schedule()}, send);

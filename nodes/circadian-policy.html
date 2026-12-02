@@ -74,13 +74,16 @@
       oneditprepare: function () {
         $("#node-input-homeAssistant").val(publishChoice(this));
         // The broker only while it publishes, the prefix only with discovery.
-        function publishRows() {
+        function publishRows(event) {
           var broker = $("#node-input-broker").val();
           $(".publish-through-output").toggle($("#node-input-homeAssistant").val() !== "off" && (!broker || broker === "_ADD_"));
           var choice = $("#node-input-homeAssistant").val();
           $(".publish-broker").toggle(choice !== "off");
           $(".publish-discovery").toggle(choice === "discovery");
-          $("#node-input-area, #node-input-broker").trigger("change");
+          // Revalidates the area, and the broker when Publish changed: never the broker
+          // from its own change, which would call this again without end (#290).
+          $("#node-input-area").trigger("change");
+          if (!event || event.target.id !== "node-input-broker") $("#node-input-broker").trigger("change");
         }
         $("#node-input-homeAssistant, #node-input-broker").on("change", publishRows);
         publishRows();
@@ -157,8 +160,8 @@
     <dd><code>lighting.wakeTime</code> and <code>lighting.bedTime</code>, <code>"HH:MM"</code>, either alone. A time set
       this way lasts until the node is deployed with a different setting for it.</dd>
     <dt>lighting.kind = "startup"</dt>
-    <dd>Sends the style, and with publishing on, its availability, state and discovery. It runs each time its Broker
-      connects.</dd>
+    <dd>Sends the style, and with publishing on, its availability, state and discovery. Its style goes out as the flows start, never waiting on
+      MQTT: its Broker's connects only announce.</dd>
     <dt>topic = home/&lt;area&gt;/circadian/set, home/&lt;area&gt;/sleep/set</dt>
     <dd><code>ON</code> or <code>OFF</code> from Home Assistant, as <code>lighting.kind = "circadian"</code> or
       <code>"sleep"</code> does. Read through its Broker, only while it publishes; sent by wire, not acted on (see By
@@ -197,7 +200,7 @@
   <p>Choose Node-RED's <b>MQTT broker</b> node, and it publishes and reads its set topics itself: it announces everything each time the
     broker connects, reconnects included, and each time Home Assistant comes back (<code>online</code> on
     <code>&lt;prefix&gt;/status</code>), so its entities come back by themselves.
-    Each connect also runs its startup message.
+    Its style, and a house schedule's times, go out as the flows start, so they never wait on MQTT: a connect only announces.
     Since 7.0 a node set to publish without a Broker keeps running its job but publishes nothing and reads no set topics: it warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status. With Publish set to
     <i>Don't publish</i> it talks no MQTT and needs none.
     Opening and saving the node offers the first broker in your flows. A node saved before 7.0 that published through
