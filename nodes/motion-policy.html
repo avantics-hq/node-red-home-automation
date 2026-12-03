@@ -140,25 +140,27 @@
       room controller's third output, read for each of its off targets (the reading's <code>target</code>): once every
       one reads off, a pending vacancy timer is cancelled; while any is on or unread, it stays. Another light's reading
       is ignored. A device's own report on
-      <code>msg.source = "light"</code> (a state of OFF) still does, but is deprecated and removed in 7.0, with a warning
-      once per deploy.</dd>
-    <dt>area-enabled</dt><dd><code>true</code> or <code>false</code> for this node; <code>global-enabled</code> for every
-      motion node (deprecated, removed in 7.0: send <code>area-enabled</code> to each policy instead; it still works
-      until then, with a warning once per deploy and a note on the status. A <code>false</code> it left stays in global
-      context: to move off it, send <code>area-enabled</code> to each policy, send <code>global-enabled</code>
-      <code>true</code> once (or delete <code>MOTION_ENABLED_STATE</code> in the Context sidebar), then remove the flow
-      that sent it). Any other value, such as <code>"ON"</code> (accepted before 6.0), is refused: nothing changes, the
-      node logs a warning once per deploy and shows it on its status.</dd>
+      <code>msg.source = "light"</code> (a state of OFF) was removed in 7.0 and isn't acted on: the node warns once per
+      deploy and notes <code>light payload not used: wire msg.light</code> on its status.</dd>
+    <dt>area-enabled</dt><dd><code>true</code> or <code>false</code> for this node. Any other value, such as
+      <code>"ON"</code> (accepted before 6.0), is refused: nothing changes, the node logs a warning once per deploy and
+      shows it on its status.</dd>
+    <dt>global-enabled</dt><dd>removed in 7.0, and not acted on: the node warns once per deploy and notes
+      <code>global-enabled not used: send area-enabled</code> on its status. Send <code>area-enabled</code> to each
+      policy instead. A <code>false</code> left in global context (<code>MOTION_ENABLED_STATE</code>) by 6.x is
+      ignored: as the node starts with one there, it warns once and notes <code>global-enabled false ignored: send
+      area-enabled</code>. Send <code>area-enabled</code> <code>false</code> to each policy that should stay off, then
+      delete <code>MOTION_ENABLED_STATE</code> in the Context sidebar.</dd>
     <dt>delay</dt><dd>a new vacancy time, in <b>seconds</b>, the same unit as <b>Vacancy seconds</b>.</dd>
     <dt>illuminance-cut-off</dt><dd>a new lux cutoff.</dd>
     <dt>pause</dt><dd><code>true</code> pauses motion lighting, <code>false</code> releases it, for the owner in
       <code>msg.owner</code> (for example a cover's name), which is required. A pause lasts at most the
       <b>Maximum pause</b> unless sent again, so a lost release can't stop motion lighting for good. Motion lighting acts only while no owner holds a pause,
       and a pause cancels a pending vacancy timer, as switching it off does. A vacancy while paused or switched
-      off isn't forgotten: when motion resumes (every pause released or run out, and both enables on) in a room
-      still vacant, the vacancy timer starts then, and the off intent names when the room went vacant. A pause never changes the enables,
-      which are the user's own: wire a cover's <i>moving</i> output here to pause motion while it moves. Any value but
-      <code>true</code> or <code>false</code> is refused, as for the enables.</dd>
+      off isn't forgotten: when motion resumes (every pause released or run out, and switched on) in a room
+      still vacant, the vacancy timer starts then, and the off intent names when the room went vacant. A pause never changes the enable,
+      which is the user's own: wire a cover's <i>moving</i> output here to pause motion while it moves. Any value but
+      <code>true</code> or <code>false</code> is refused, as for <code>area-enabled</code>.</dd>
   </dl>
   <p>A <code>delay</code> or <code>illuminance-cut-off</code> message overrides the setting, and lasts across
     restarts until the node is deployed with a different <b>Vacancy seconds</b> or <b>Lux cutoff</b>, which then
@@ -177,9 +179,7 @@
       <code>home/&lt;area&gt;/motion/delay/state</code>, with <code>online</code> or <code>offline</code> on
       <code>home/&lt;area&gt;/motion/availability</code>. It acts on <code>ON</code>/<code>OFF</code> sent to
       <code>…/enabled/set</code> and a delay of 0 to 86400 seconds sent to <code>…/delay/set</code>, as the
-      <code>area-enabled</code> and <code>delay</code> inputs do, read through its Broker. The shared <code>global-enabled</code> (deprecated) is
-      not published, and the switch shows this node's enable only, so motion can still be off everywhere while it
-      shows on.</dd>
+      <code>area-enabled</code> and <code>delay</code> inputs do, read through its Broker.</dd>
     <dt>Publish: MQTT state and Home Assistant discovery</dt><dd>a motion lighting switch and a vacancy delay number (in the device's
       configuration). It includes the MQTT state, which they read.</dd>
   </dl>

@@ -16,7 +16,7 @@ function occupancy(result: ReturnType<typeof transitionOccupancy>): OccupancyOut
 }
 
 test("PIR-only occupancy follows motion edges", () => {
-  const active = transitionOccupancy(undefined, {source: "motion", payload: {motion: true}}, pirOnly);
+  const active = transitionOccupancy(undefined, {source: "motion", payload: true}, pirOnly);
   assert.deepEqual(occupancy(active), [{
     kind: "occupancy",
     occupied: true,
@@ -25,22 +25,22 @@ test("PIR-only occupancy follows motion edges", () => {
     sources: {motion: true, presence: null}
   }]);
 
-  const inactive = transitionOccupancy(active.state, {source: "motion", payload: {motion: false}}, pirOnly);
+  const inactive = transitionOccupancy(active.state, {source: "motion", payload: false}, pirOnly);
   assert.equal(occupancy(inactive)[0]!.occupied, false);
   assert.equal(occupancy(inactive)[0]!.reason, "all-sources-inactive");
 });
 
 test("presence holds motion-established occupancy but cannot establish it", () => {
-  const presence = transitionOccupancy(undefined, {source: "presence", payload: {presence: true}}, pirAndPresence);
+  const presence = transitionOccupancy(undefined, {source: "presence", payload: true}, pirAndPresence);
   assert.equal(occupancy(presence).length, 0);
   assert.equal(presence.state.occupied, false);
 
-  const motionOn = transitionOccupancy(presence.state, {source: "motion", payload: {motion: true}}, pirAndPresence);
-  const motionOff = transitionOccupancy(motionOn.state, {source: "motion", payload: {motion: false}}, pirAndPresence);
+  const motionOn = transitionOccupancy(presence.state, {source: "motion", payload: true}, pirAndPresence);
+  const motionOff = transitionOccupancy(motionOn.state, {source: "motion", payload: false}, pirAndPresence);
   assert.equal(occupancy(motionOff).length, 0);
   assert.equal(motionOff.state.occupied, true);
 
-  const presenceOff = transitionOccupancy(motionOff.state, {source: "presence", payload: {presence: false}}, pirAndPresence);
+  const presenceOff = transitionOccupancy(motionOff.state, {source: "presence", payload: false}, pirAndPresence);
   assert.equal(occupancy(presenceOff)[0]!.occupied, false);
 });
 
@@ -97,10 +97,11 @@ test("a baseline: someone there as Node-RED starts is occupied with nothing sent
   assert.deepEqual(occupancy(gone).map(({occupied}) => occupied), [false]);
 });
 
-test("a device's own report as the payload still works, traced as deprecated; true or false is not (L5)", () => {
+test("7.0: a device's own report as the payload is ignored, traced as such; true or false is read (D8)", () => {
   let result = transitionOccupancy(undefined, {source: "motion", payload: {occupancy: true}}, pirOnly);
-  assert.equal(result.state.occupied, true);
-  assert.equal(result.traces.some(({reason}) => reason === "device-occupancy-payload"), true);
+  assert.equal(result.state.occupied, false);
+  assert.deepEqual(result.outputs, []);
+  assert.deepEqual(result.traces.map(({outcome, reason}) => [outcome, reason]), [["ignored", "device-occupancy-payload"]]);
   result = transitionOccupancy(undefined, {source: "motion", payload: true}, pirOnly);
   assert.equal(result.traces.some(({reason}) => reason === "device-occupancy-payload"), false);
 });

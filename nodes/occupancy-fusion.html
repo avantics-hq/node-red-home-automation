@@ -125,7 +125,8 @@
   <p>PIR establishes occupancy. Presence can hold an established occupancy but cannot establish one by itself.</p>
   <p>Send <code>msg.payload</code> <code>true</code> or <code>false</code>, as the sensor nodes (zigbee2mqtt sensor,
     Everything Presence One, Apollo R PRO-1) do. A device's own report as an object (<code>{occupancy: true}</code>)
-    still works, but is deprecated and refused from 7.0, with a warning once per deploy and a note on the status.</p>
+    was removed in 7.0 and isn't acted on: the node warns once per deploy and notes <code>device payload not used: send
+    true or false</code> on its status. Send the boolean, or use a change node to set the payload to it.</p>
   <p>With <code>msg.baseline = true</code>, a motion or presence message is the sensor's state as Node-RED starts (such
     as an ESPHome sensor's retained state): on makes the area occupied without sending anything, so no light is switched
     on; off is read as usual, so an empty room starts the motion policy's vacancy countdown.</p>

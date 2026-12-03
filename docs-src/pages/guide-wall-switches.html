@@ -10,7 +10,7 @@
 <p>Every message names its kind in <code>msg.source</code>. The policy accepts three kinds:</p>
 <div class="table-wrap" role="region" aria-label="Switch messages the policy accepts; scroll horizontally on a phone" tabindex="0"><table><caption>Switch messages the policy accepts</caption><thead><tr><th scope="col"><code>msg.source</code></th><th scope="col"><code>msg.payload</code></th><th scope="col">Use it for</th></tr></thead><tbody>
 <tr><td><code>"switch"</code></td><td><code>{state: true}</code> or <code>{state: false}</code></td><td>A wall switch that reports its position (raw edges). The state must be a boolean; anything else is ignored.</td></tr>
-<tr><td><code>"switch-action"</code></td><td><code>"single"</code> or <code>"double"</code>, or an object with that <code>action</code></td><td>A button that already reports which press it saw (pre-classified actions), such as the <a href="node-z2m-button.html">zigbee2mqtt button</a> node sends. Case does not matter. A device’s own report wired in (an object with other fields beside <code>action</code>) is deprecated.</td></tr>
+<tr><td><code>"switch-action"</code></td><td><code>"single"</code> or <code>"double"</code>, or <code>{action}</code> with that action alone</td><td>A button that already reports which press it saw (pre-classified actions), such as the <a href="node-z2m-button.html">zigbee2mqtt button</a> node sends. Case does not matter. A device’s own report wired in (an object with other fields beside <code>action</code>) was removed in 7.0 and isn’t acted on: send <code>{action}</code> alone.</td></tr>
 <tr><td><code>"switch-availability"</code></td><td><code>true</code>, <code>"online"</code>, <code>"available"</code> or <code>"on"</code>; <code>false</code>, <code>"offline"</code>, <code>"unavailable"</code> or <code>"off"</code></td><td>Whether the switch device is reachable.</td></tr>
 </tbody></table></div>
 <p>A raw switch report can carry the time it was observed in <code>msg.observedAt</code> or <code>payload.observedAt</code>. Without one, the policy uses the time the message arrived; a retained report without one has no time, so the status shows stale with <code>age ?</code>.</p>
@@ -29,8 +29,9 @@
 <div class="code-block"><div class="code-label"><span>Function → switch policy · raw switch report</span></div><pre><code>msg.source = "switch";
 msg.payload = {state: msg.payload.state === "&lt;your device’s on value&gt;"};
 return msg;</code></pre></div>
-<p>A button whose message already has an <code>action</code> of <code>single</code> or <code>double</code> needs only the source set:</p>
+<p>A button whose message already has an <code>action</code> of <code>single</code> or <code>double</code> needs the source set and the action alone kept: since 7.0 the policy doesn’t act on a device’s whole report.</p>
 <div class="code-block"><div class="code-label"><span>Function → switch policy · pre-classified button</span></div><pre><code>msg.source = "switch-action";
+msg.payload = {action: msg.payload.action};
 return msg;</code></pre></div>
 <ol class="step-list">
 <li><strong>Match the targets.</strong><p>Set the policy’s <strong>Targets</strong> to the ids of the room controller targets the switch controls. The default is <code>["main"]</code>.</p></li>
@@ -155,7 +156,7 @@ return msg;</code></pre></div>
 </section>
 <section id="z2m-button"><h2>A Zigbee2MQTT button or remote</h2>
 <p>The <a href="node-z2m-button.html">zigbee2mqtt button</a> node connects one button of a Zigbee2MQTT button or remote: its output into the switch policy. Choose its <strong>Broker</strong>, set the <strong>Friendly name</strong>, pick the <strong>Model</strong>, and for a remote with several buttons the <strong>Button</strong>: one node per button. Each supported model’s presses are a fixed list from its Zigbee2MQTT device page, mapped to single, double and long; a dial turn or a dimming hold isn’t a press, and is said once rather than guessed. See its <a href="node-z2m-button.html#models">supported models</a>: on the IKEA RODRET a double press isn’t supported, as the remote sends it as two presses.</p>
-<p>Before this node, a Zigbee2MQTT button’s whole state could be wired into the policy as <code>switch-action</code>. That still works, but is deprecated: the policy warns once per deploy and notes it on its status, and refuses it from 7.0.</p>
+<p>Before this node, a Zigbee2MQTT button’s whole state could be wired into the policy as <code>switch-action</code>. That was removed in 7.0 and isn’t acted on: the policy warns once per deploy and shows <code>device report not used: send {action}</code> on its status. Wire this node in its place, or a change node that keeps only the action.</p>
 </section>
 <section id="settings"><h2>Settings</h2>
 <div class="table-wrap" role="region" aria-label="switch policy settings; scroll horizontally on a phone" tabindex="0"><table><caption>switch policy settings</caption><thead><tr><th scope="col">Setting</th><th scope="col">Default</th><th scope="col">What it does</th></tr></thead><tbody>

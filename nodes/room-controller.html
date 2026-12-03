@@ -363,8 +363,10 @@
   <dl class="message-properties">
     <dt>lighting.kind = "intent"</dt>
     <dd><code>state</code> ON, OFF or TOGGLE for <code>targets</code> (default: all), with optional
-      <code>values</code> (<code>brightnessPct</code> 0-100, <code>colorTempKelvin</code>, <code>effect</code> and other
-      fields passed on as they are).</dd>
+      <code>values</code> (<code>brightnessPct</code> 0-100, <code>colorTempKelvin</code>, <code>colour</code>
+      <code>{hue, saturation}</code> and <code>transitionSeconds</code>). Any other field, such as an effect or
+      Zigbee2MQTT's <code>transition</code>, was removed in 7.0: it is left out, the rest is acted on, and the node
+      warns once per deploy and notes <code>unnamed light fields left out</code> on its status.</dd>
     <dt>lighting.kind = "style"</dt>
     <dd>how lights should look, usually from a circadian lighting policy (see Style).</dd>
     <dt>lighting.owner <span class="property-type">string</span></dt>
@@ -388,7 +390,7 @@
     <li>Unused since 7.0, and sends nothing: the room publishes through its <b>Broker</b>. Delete the wire from it,
       and the MQTT out it fed.</li>
     <li>Light commands, <code>msg.light</code>, for the lights' adapters: <code>{kind: "command", target, state,
-      brightnessPct?, colorTempKelvin?, transitionSeconds?, extra?, restyle?, source, id}</code>, and
+      brightnessPct?, colorTempKelvin?, transitionSeconds?, colour?, restyle?, source, id}</code>, and
       <code>{kind: "observe", target}</code> at its startup message, and <code>{kind: "observe", target, refresh: true}</code>
       for an activity's refresh.</li>
     <li>Each light's reading, <code>msg.light</code>, passed on with <code>control</code> and <code>manual</code>, for

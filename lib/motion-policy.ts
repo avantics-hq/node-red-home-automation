@@ -47,8 +47,10 @@ export interface MotionState {
   offTargetsOn: Record<string, boolean>;
 }
 
-// A light's state as a device's own report, on source "light": deprecated.
-export const DEVICE_LIGHT_PAYLOAD = "device-light-payload";
+// Inputs removed in 7.0, ignored here (the node says so): the house-wide
+// global-enabled (send area-enabled to each policy), and a light's state as
+// a device's own report on source "light" (wire its msg.light reading).
+export const REMOVED_INPUT = "removed-in-7.0";
 
 export interface MotionInput {
   source: string;
@@ -156,16 +158,14 @@ export function transitionMotion(
   saved: Partial<MotionState> | undefined,
   input: MotionInput,
   config: MotionConfig,
-  globalEnabled: boolean,
   now = Date.now()
 ) {
   const state = createMotionState(config, saved);
   const effects: MotionEffect[] = [];
   const traces: TraceEntry[] = [];
-  let nextGlobalEnabled = globalEnabled !== false;
   // Whether motion could act before this input, counting a pause that has
   // just run out, so its running out resumes motion like a release.
-  const wasEnabled = state.areaEnabled && nextGlobalEnabled && state.pausedBy.length === 0;
+  const wasEnabled = state.areaEnabled && state.pausedBy.length === 0;
 
   // A pause past its time counts as released, even if its owner never said.
   for (const pause of state.pausedBy.filter(({until}) => until <= now)) {
@@ -174,7 +174,7 @@ export function transitionMotion(
   state.pausedBy = state.pausedBy.filter(({until}) => until > now);
 
   function enabled() {
-    return state.areaEnabled && nextGlobalEnabled && state.pausedBy.length === 0;
+    return state.areaEnabled && state.pausedBy.length === 0;
   }
 
   function trace(event: string, outcome: string, reason: string | null, details: Record<string, unknown> = {}) {
@@ -220,16 +220,11 @@ export function transitionMotion(
   const source = input.source;
   const payload = input.payload;
 
-  if ((source === "global-enabled" || source === "area-enabled" || source === "pause") && enableValue(payload) === null) {
+  if (source === "global-enabled" || source === "light") {
+    trace(source === "light" ? "light" : "enabled", "ignored", REMOVED_INPUT, {source});
+  } else if ((source === "area-enabled" || source === "pause") && enableValue(payload) === null) {
     // Refused, never read as off: the node warns and says so on its status.
     trace(source === "pause" ? "pause" : "enabled", "ignored", NOT_TRUE_OR_FALSE, {source, payload: describeValue(payload)});
-  } else if (source === "global-enabled") {
-    const previous = nextGlobalEnabled;
-    nextGlobalEnabled = payload === true;
-    if (previous !== nextGlobalEnabled) {
-      trace("enabled", "changed", null, {scope: "global", enabled: nextGlobalEnabled});
-    }
-    if (!enabled()) cancelOffTimer("motion-disabled");
   } else if (source === "pause") {
     // true pauses for this owner until the maximum pause (sending it again
     // renews it), false releases it; motion resumes once every owner has
@@ -283,7 +278,6 @@ export function transitionMotion(
         occupied: true,
         trigger: payloadRecord.trigger ?? null,
         areaEnabled: state.areaEnabled,
-        globalEnabled: nextGlobalEnabled,
         illuminance: state.illuminance,
         illuminanceCutoff: state.illuminanceCutoff,
         targets: config.onTargets
@@ -295,7 +289,6 @@ export function transitionMotion(
       trace("occupancy", enabled() ? "schedule-off" : "suppressed", enabled() ? null : "disabled", {
         occupied: false,
         areaEnabled: state.areaEnabled,
-        globalEnabled: nextGlobalEnabled,
         illuminance: state.illuminance,
         illuminanceCutoff: state.illuminanceCutoff,
         targets: config.offTargets
@@ -320,34 +313,14 @@ export function transitionMotion(
         trace("light", "kept", "other-off-targets-on", {target: reading.target});
       }
     }
-  } else if (source === "light") {
-    // A device's own state report (Zigbee2MQTT's {state: "OFF"}):
-    // deprecated, removed in 7.0; the node warns. Wire msg.light in instead.
-    trace("light", "accepted", DEVICE_LIGHT_PAYLOAD);
-    let parsed: Record<string, unknown> = {};
-    if (typeof payload === "string") {
-      try {
-        const decoded: unknown = JSON.parse(payload);
-        if (decoded && typeof decoded === "object") parsed = decoded as Record<string, unknown>;
-      } catch {
-        parsed = {};
-      }
-    } else if (payload && typeof payload === "object") {
-      parsed = payload as Record<string, unknown>;
-    }
-    if (String(parsed.state || "").toUpperCase() === "OFF") {
-      cancelOffTimer("light-observed-off");
-    }
   } else if (source === "off-timer") {
     if (input.generation !== state.offTimerGeneration || state.offTimerDueAt === null) {
       trace("off-timer", "ignored", "stale-generation", {generation: input.generation});
     } else if (!enabled()) {
-      // The global switch is shared, so a timer scheduled before another node
-      // disabled motion can still fire here.
+      // A timer scheduled before motion was disabled or paused.
       state.offTimerDueAt = null;
       trace("off-timer", "suppressed", "disabled", {
         areaEnabled: state.areaEnabled,
-        globalEnabled: nextGlobalEnabled
       });
     } else {
       // vacantSince lets the room controller keep a light a person set after
@@ -385,7 +358,6 @@ export function transitionMotion(
 
   return {
     state,
-    globalEnabled: nextGlobalEnabled,
     effects,
     traces,
     status: {

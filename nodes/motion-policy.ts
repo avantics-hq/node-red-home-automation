@@ -3,7 +3,6 @@
 import {configureTopicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {
-  DEVICE_LIGHT_PAYLOAD,
   createMotionState,
   normaliseMotionConfig,
   transitionMotion,
@@ -25,6 +24,7 @@ import {ID_SCHEMES, discoveryPrefixSetting} from "../lib/ha-discovery";
 import {optionalBooleanSetting, optionalChoiceSetting} from "../lib/settings";
 import {publishingArea} from "../lib/topic-names";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type Send, type InputMessage} from "./adapter";
+import {inputNotice} from "./input-notice";
 import {publishesState} from "../lib/publishing-node";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
@@ -64,7 +64,6 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
     RED.nodes.createNode(this, config);
     const node = this;
     const context = node.context();
-    const globalContext = context.global;
     let offTimer: ReturnType<typeof setTimeout> | undefined;
     let pauseTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -92,12 +91,6 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
       return;
     }
 
-    // global-enabled, the house-wide enable every motion policy obeys, is
-    // deprecated (removed in 7.0): told once per deploy, and on the status
-    // from then on. It still works until then.
-    let usedGlobalEnabled = false;
-    // A device's own light report on source "light" is deprecated too.
-    let usedDeviceLight = false;
 
     function updateStatus(status: MotionStatus) {
       node.status({
@@ -105,8 +98,7 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
         shape: "dot",
         text: (status.enabled ? "enabled" : status.paused ? "paused" : "disabled") + " · " +
           (status.illuminance === null ? "lux ?" : status.illuminance + " lux") + " · " +
-          status.delaySeconds + "s" + (usedGlobalEnabled ? " · global-enabled is deprecated" : "") +
-          (usedDeviceLight ? " · light payload is deprecated" : "")
+          status.delaySeconds + "s"
       });
     }
 
@@ -159,20 +151,21 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
     }, trace, (msg, send) => handle(msg, send));
 
     function process(input: MotionInput, send: Send, inboundTraces: ReturnType<typeof motionInbound> = null) {
-      const globalEnabled = globalContext.get("MOTION_ENABLED_STATE") !== false;
       const before = savedPolicyState();
       const result = runReducer(node, {area: policyConfig.area, component: "motion-policy"},
         (saved: Partial<MotionState> | undefined, now) => {
-          const decided = transitionMotion(saved, input, policyConfig, globalEnabled, now.getTime());
+          const decided = transitionMotion(saved, input, policyConfig, now.getTime());
           return {...decided, traces: [...(inboundTraces?.traces ?? []), ...decided.traces]};
         });
+      // Inputs removed in 7.0: not acted on (the reducer ignores them), and
+      // said, naming what to send instead.
       if (input.source === "global-enabled") {
-        globalContext.set("MOTION_ENABLED_STATE", result.globalEnabled);
-        if (!usedGlobalEnabled) {
-          usedGlobalEnabled = true;
-          node.warn("global-enabled is deprecated and will be removed in 7.0: send area-enabled (true or false) to each " +
-            "motion lighting policy instead");
-        }
+        tell("global-enabled", "global-enabled was removed in 7.0 and isn't acted on: send area-enabled (true or false) to " +
+          "each motion lighting policy instead", "global-enabled not used: send area-enabled", {}, false);
+      } else if (input.source === "light") {
+        tell("device-light", "source \"light\" with a device's own state report was removed in 7.0 and isn't acted on: wire " +
+          "the light's msg.light reading in instead (from its light node, or the room controller's third output)",
+          "light payload not used: wire msg.light", {}, false);
       }
 
       for (const effect of result.effects) {
@@ -192,17 +185,19 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
         lifecycle.publish(send, motionStateOutputs(publishing, result.state));
       }
       updateStatus(result.status);
-      if (!usedDeviceLight && result.traces.some(({reason}) => reason === DEVICE_LIGHT_PAYLOAD)) {
-        usedDeviceLight = true;
-        node.warn("source \"light\" with a device's own state report is deprecated and will be removed in 7.0: wire the " +
-          "light's msg.light reading in instead (from its light node, or the room controller's third output)");
-        updateStatus(result.status);
-      }
       showRefused(result.traces);
       armPauseTimer(result.state);
       return result;
     }
     const showRefused = refusedEnables(node);
+    const tell = inputNotice(node, {area: policyConfig.area, component: "motion-policy"});
+    // A false left in global context by global-enabled (removed in 7.0) is
+    // ignored: said once, as the node starts.
+    if (context.global.get("MOTION_ENABLED_STATE") === false) {
+      tell("global-disabled", "A false left in global context by global-enabled (MOTION_ENABLED_STATE) is ignored since 7.0: " +
+        "send area-enabled false to each motion lighting policy to keep it off, then delete MOTION_ENABLED_STATE in the " +
+        "Context sidebar", "global-enabled false ignored: send area-enabled", {}, false, true);
+    }
 
     // With a configured context store (see the README) the node's state
     // survives a redeploy or restart, but timers never do: a pending
