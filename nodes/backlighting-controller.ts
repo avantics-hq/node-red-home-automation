@@ -25,8 +25,9 @@ interface BacklightingNodeConfig extends NodeDef {
   confirmationTimeoutMs?: number | string;
   maxAttempts?: number | string;
   // What it drives: "light", a light through the light contract (a new
-  // node's), or "backlighting", its own device messages (a node saved before
-  // 6.8, which has none: deprecated, removed in 7.0).
+  // node's). "backlighting", its own device messages, or none (a node saved
+  // before 6.8): removed in 7.0, so it sends the backlight nothing until
+  // switched.
   drives?: string;
   // With a light, the light contract's id for it.
   target?: string;
@@ -63,11 +64,15 @@ const registerBacklightingController: NodeInitializer = (RED) => {
     }
 
     const tell = inputNotice(node, {area: optionalArea(config), component: "backlighting-controller"});
-    // Its own device messages are deprecated: said once per deploy.
+    // Its own device messages (msg.backlightingCommand out, msg.backlighting
+    // readings in) were removed in 7.0. A node saved on them (Drives
+    // "backlighting", or none, which meant it) still has a device on output
+    // 1 that can't use light commands: it sends the backlight nothing until
+    // switched, says so, and runs the rest of its job (its theatre side).
     if (legacy) {
-      tell("backlighting-messages", "driving the backlight through msg.backlighting device messages is deprecated and removed in " +
-        "7.0: set Drives to a light, give the light's Target, and wire the light's node (such as wled with a Target) to " +
-        "output 1 and back", "backlighting messages are deprecated", {}, false, true);
+      tell("backlighting-messages", "driving the backlight through backlighting device messages was removed in 7.0, so this " +
+        "node sends the backlight nothing: give the backlight's node (such as wled) a Target, wire it to output 1 and back, then " +
+        "set Drives to a light with that Target", "backlight: wire a light to output 1, then set Drives to a light", {}, false, true);
     }
     // The generation of its last command, which a light's reading that
     // answers no command of its own (a change made elsewhere, an observe's
@@ -101,14 +106,10 @@ const registerBacklightingController: NodeInitializer = (RED) => {
       const result = runReducer(node, {area: optionalArea(config), component: "backlighting-controller"},
         (saved: Partial<BacklightingState> | undefined, now) =>
           transitionBacklighting(saved, msg, controllerConfig, now));
-      if (result.commands.length) {
+      // Light commands, for its Target; none until it is switched (above).
+      if (result.commands.length && target) {
         inHand = result.commands.at(-1)!.generation;
-        send([
-          result.commands.map((backlightingCommand) => target
-            ? {payload: undefined, light: lightCommandFor(backlightingCommand, target)}
-            : {payload: undefined, backlightingCommand}),
-          null
-        ]);
+        send([result.commands.map((command) => ({payload: undefined, light: lightCommandFor(command, target!)})), null]);
       }
       const theatre = [...result.events, ...result.observations];
       if (theatre.length) {
@@ -150,9 +151,15 @@ const registerBacklightingController: NodeInitializer = (RED) => {
         }
         return;
       }
-      process({
-        backlighting: objectField<BacklightingMessage["backlighting"]>(msg, "backlighting")
-      }, send);
+      const backlighting = objectField<BacklightingMessage["backlighting"]>(msg, "backlighting");
+      // A device's reading on the removed contract: said, not acted on.
+      if (backlighting && (backlighting.kind === "observed" || backlighting.kind === "command_result")) {
+        tell("backlighting-readings", "backlighting device readings (msg.backlighting observed or command_result) were removed " +
+          "in 7.0 and aren't read: wire the light's node, with a Target, back into this node, and set Drives to a light",
+          "backlighting readings not used: wire the light back", {kind: backlighting.kind});
+        return;
+      }
+      process({backlighting}, send);
     });
 
     node.on("close", (_removed: boolean, done: () => void) => {
