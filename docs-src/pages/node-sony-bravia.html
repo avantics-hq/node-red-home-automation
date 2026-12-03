@@ -7,7 +7,7 @@
 }-->
 <div class="meta"><span class="tag"><code>home-sony-bravia</code></span><span class="tag">1 input · 1 output</span></div>
 <section id="summary"><h2>A TV’s power, for the display controller</h2>
-<p>The <strong>sony bravia</strong> node (type <code>home-sony-bravia</code>; canvas label: its name, or “sony bravia”) answers a <a href="node-display-mode-controller.html">display mode controller</a>’s TV commands over the TV’s own local REST API: the TV has no MQTT. Leave the controller’s <strong>TV host</strong> empty, then wire its output 3 into this node and this node’s output back into the controller. It reads and sets power only, and never goes through Home Assistant.</p>
+<p>The <strong>sony bravia</strong> node (type <code>home-sony-bravia</code>; canvas label: its name, or “sony bravia”) answers a <a href="node-display-mode-controller.html">display mode controller</a>’s TV commands over the TV’s own local REST API: the TV has no MQTT. Wire the controller’s output 3 into this node and this node’s output back into the controller. Since 7.0 it is the TV’s only path: the controller’s own <strong>TV host</strong> and its pre-shared key are ignored, so set the key here and clear the host there. It reads and sets power only, and never goes through Home Assistant.</p>
 <p>On the TV, turn on IP control with pre-shared key authentication, and set the key. The API: <a href="https://pro-bravia.sony.net/remote-display-control/rest-api/reference">Sony’s Bravia REST API reference</a> (its <code>system</code> service).</p>
 </section>
 <section id="inputs"><h2>Inputs</h2>

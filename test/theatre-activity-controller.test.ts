@@ -867,12 +867,12 @@ test("off and ready: unanswered backlighting refreshes end as no-response with t
 // and source answer each command ready for the theatre's generation. After
 // recovery the backlighting reports `afterRecovery`. Refresh cycles follow.
 function recoveryRoundTrip(afterRecovery: "on" | "off") {
-  const avrConfig = {area: "lounge", sources: {shield: "SAT/CBL", playstation: "GAME"}, retryMs: 1000, maxAttempts: 3, minVolumeDb: -80, maxVolumeDb: -20};
+  const avrConfig = {area: "lounge", sources: {shield: "shield", playstation: "playstation"}, retryMs: 1000, maxAttempts: 3, minVolumeDb: -80, maxVolumeDb: -20};
   const backlightingConfig = {pollMs: 1000, confirmationTimeoutMs: 5000, maxAttempts: 2};
   let theatre: ReturnType<typeof transitionTheatre> | undefined;
   let avr: ReturnType<typeof transitionAvr> | undefined;
   let lights: ReturnType<typeof transitionBacklighting> | undefined;
-  let receiverSource = "SAT/CBL";
+  let receiverSource = "shield";
   let lightsPower: "on" | "off" = "on";
   const sent: Array<[number, string, string]> = [];
   const reports: Array<[number, string, number, string, string | null]> = [];
@@ -890,10 +890,11 @@ function recoveryRoundTrip(afterRecovery: "on" | "off") {
         }
       } else if (to === "avr") {
         avr = transitionAvr(avr?.state as Partial<AvrState> | undefined, {avr: event as never}, avrConfig, at(seconds));
-        for (const {avrCommand, payload} of avr.commands) {
+        for (const {avrCommand} of avr.commands) {
           sent.push([seconds, "avr", avrCommand.operation]);
-          if (avrCommand.operation === "query") queue.push({to: "avr", event: {kind: "observed", line: `PWON\rZMON\rSI${receiverSource}\rMV30\r`}});
-          else if (payload.startsWith("SI")) receiverSource = payload.slice(2).trim();
+          // The receiver's device node: its readings, neutral.
+          if (avrCommand.operation === "query") queue.push({to: "avr", event: {kind: "observed", power: "on", mainZone: "on", source: receiverSource, volumeDb: -50}});
+          else if (avrCommand.operation === "source") receiverSource = avrCommand.source!;
         }
         for (const {theatre: state} of avr.targetStates) {
           reports.push([seconds, "avr", state.generation, state.status, state.classification ?? null]);
@@ -922,8 +923,8 @@ function recoveryRoundTrip(afterRecovery: "on" | "off") {
   run(0.5);
   assert.equal(theatre!.state.phase, "ready");
   // By hand: the receiver to the PlayStation.
-  receiverSource = "GAME";
-  queue.push({to: "avr", event: {kind: "observed", line: "SIGAME"}});
+  receiverSource = "playstation";
+  queue.push({to: "avr", event: {kind: "observed", source: "playstation"}});
   run(5);
   assert.equal(theatre!.state.phase, "manual_override");
   const fresh = at(6).toISOString();

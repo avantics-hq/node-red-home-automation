@@ -34,8 +34,9 @@
   <p>A Sony Bravia TV's power, for a <b>home display mode controller</b>, over the TV's own local REST API (it has no
     MQTT).</p>
   <h3>Wiring</h3>
-  <p>Leave the display controller's <b>TV host</b> empty, and wire its output 3 into this node and this node's output
-    back into the controller.</p>
+  <p>The display controller's output 3 into this node, and this node's output back into the controller. The TV's
+    pre-shared key is set here. The controller's own <b>TV host</b> and its pre-shared key were removed in 7.0: a
+    saved one is ignored, with a warning once per deploy; clear it.</p>
   <h3>Inputs</h3>
   <dl class="message-properties">
     <dt>display_command <span class="property-type">object</span></dt>

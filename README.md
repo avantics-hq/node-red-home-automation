@@ -189,38 +189,41 @@ on its status). Example: [`Scene.json`](https://github.com/avantics-hq/node-red-
 ### Home theatre equipment
 
 Each controller owns one kind of device. It accepts a generation-scoped intent,
-sends commands for your device transport on output 1 (the display controller:
+sends commands for its device node on output 1 (the display controller:
 its devices on output 3, the projector's set_power included), and reports
 target state on output 2. Example: [`Home theatre equipment.json`](https://github.com/avantics-hq/node-red-home-automation/blob/main/examples/Home%20theatre%20equipment.json).
 
 | Node | Purpose |
 |---|---|
-| `home-avr-controller` | Owns AVR power, zones, source selection and bounded absolute or relative volume from observed state. With Receiver commands neutral (a new node's default), it sends the receiver contract's `msg.avr_command` to a `home-device-denon-avr` node; its own Denon text (to a TCP node) is deprecated and removed in 7.0. |
+| `home-avr-controller` | Owns AVR power, zones, source selection and bounded absolute or relative volume from observed state. With Receiver commands neutral (a new node's default), it sends the receiver contract's `msg.avr_command` to a `home-device-denon-avr` node. Its own Denon text was removed in 7.0: a node saved with Receiver commands on Denon text sends the receiver nothing until it is set to neutral. |
 | `home-device-denon-avr` | Speaks a Denon or Marantz receiver's telnet protocol for the AVR controller, connecting to the receiver itself: the neutral commands become Denon text, with its own source codes and volume scale, and the receiver's lines neutral readings. Its protocol is the one used with a Denon AVR-X2500H; other Denon receivers speaking the same IP protocol are likely to work, but aren't tested. |
-| `home-display-mode-controller` | Coordinates TV, projector, and screen transitions. |
+| `home-display-mode-controller` | Coordinates TV, projector, and screen transitions, through device nodes on its output 3: it connects to no device itself. |
 | `home-source-capability-controller` | Gates source readiness on fresh availability, active-device, application or playback evidence. |
 | `home-backlighting-controller` | Owns TV-backlight power with observation-gated confirmation, driving its backlight as a light through the neutral light contract (any light node with its Target); a controller saved before 6.8 drives `msg.backlighting` device messages, deprecated. |
 | `home-z2m-power` | Reads a Zigbee2MQTT plug or meter's power as `msg.power`: the display controller's projector power, or a scene's End below. |
-| `home-sony-bravia` | Reads and sets a Sony Bravia TV's power over its own local REST API, for the display controller: wire the controller's third output into it and its output back. The controller's own TV host is deprecated and removed in 7.0, as is its screen host: its screen is a cover node, such as `home-shelly-cover`, on the same output. |
-| `home-shelly-power` | Reads the power a Shelly Gen2+ switch channel meters (`apower`) as `msg.power`, over the device's own MQTT: the display controller's projector power, or a scene's End below. The controller's own power meter host is deprecated and removed in 7.0. |
-| `home-device-broadlink-ir` | Sends a projector's IR power code from a Broadlink RM4 mini (the only model supported for now) over its own local protocol, for the display controller's projector power: no Home Assistant. Learns a code on request. With the display controller's Projector power set to set_power, it takes its projector's `set_power` on output 3 and owns the presses, a confirm press included (Confirm press after); a controller saved before 6.7 sends power toggles on output 1 (deprecated). The RM4 mini's framing is still to be confirmed on a real blaster. |
+| `home-sony-bravia` | Reads and sets a Sony Bravia TV's power over its own local REST API, for the display controller: wire the controller's third output into it and its output back. The controller's own TV host was removed in 7.0, as was its screen host: its screen is a cover node, such as `home-shelly-cover`, on the same output. |
+| `home-shelly-power` | Reads the power a Shelly Gen2+ switch channel meters (`apower`) as `msg.power`, over the device's own MQTT: the display controller's projector power, or a scene's End below. The controller's own power meter host was removed in 7.0. |
+| `home-device-broadlink-ir` | Sends a projector's IR power code from a Broadlink RM4 mini (the only model supported for now) over its own local protocol, for the display controller's projector power: no Home Assistant. Learns a code on request. With the display controller's Projector power set to set_power, it takes its projector's `set_power` on output 3 and owns the presses, a confirm press included (Confirm press after). Since 7.0 the controller sends no power toggles: one saved with Projector power on toggles sends the projector nothing until it is set to set_power. The RM4 mini's framing is still to be confirmed on a real blaster. |
 | `home-wled` | Connects a WLED strip to a backlighting controller over WLED's own MQTT: on and off, read back from the brightness WLED reports. With a Target it is also a light on the neutral light contract. |
 
 The display controller reads the projector's power from any meter or adapter:
 send `msg.display = {kind: "observed", device: "projector", power: "on"}`
-(`"on"`, `"standby"` or `"transitioning"`), or `watts` from a meter. Its
-built-in Shelly meter host is deprecated (removed in 7.0): use a shelly power or
-zigbee2mqtt power node on output 3. Output 3 carries the TV's
-and the screen's commands and the projector's reading requests: wire it to the
-device nodes (sony bravia, the screen's cover node, and a power meter node:
-zigbee2mqtt power or shelly power), each wired back into the controller, and
-leave it unwired only when all three deprecated hosts are set. A device that
-doesn't report fails the request with reason `no-reading`. The node's help has the details.
+(`"on"`, `"standby"` or `"transitioning"`), or `watts` from a meter, such as a
+shelly power or zigbee2mqtt power node on output 3. Output 3 carries the TV's
+and the screen's commands, the projector's reading requests and its set_power:
+wire it to the device nodes (sony bravia, the screen's cover node and a power
+meter node: zigbee2mqtt power or shelly power), each wired back into the
+controller, and to a broadlink ir node for the projector's power. Its own TV, screen and meter hosts were removed in 7.0: a saved
+host is ignored, with a warning naming the node to add. Its output 1 sends
+nothing since 7.0: delete its wire. A device that doesn't report fails the
+request with reason `no-reading`. The node's help has the details.
 
 For projector mode it opens the screen to its **Screen viewing position**, or,
 left empty (the default for a new node), by the screen's own open command,
 confirmed when the screen reports itself fully open. A node saved with a
-position keeps it.
+position keeps it. The screen must be calibrated: a Shelly cover calibrates
+only on a channel that meters power, and a screen that isn't calibrated fails
+every request with reason `not-calibrated`.
 
 ### Theatre activities
 
@@ -1519,7 +1522,7 @@ Each example uses synthetic identifiers and configuration, asserts its central i
 
 The repository contains no home-network addresses, deployment coordinates, or live credentials. Device hosts are required configuration where applicable.
 
-The sony bravia node (and the display controller's deprecated TV host) stores the TV's pre-shared key as a Node-RED credential. Keep credentials in Node-RED's encrypted credential store rather than flow fields or repository files.
+The sony bravia node stores the TV's pre-shared key as a Node-RED credential. Keep credentials in Node-RED's encrypted credential store rather than flow fields or repository files.
 
 The broadlink ir node controls the blaster over the local network, which the Broadlink app allows only while the device isn't locked: in the app, leave it unlocked.
 

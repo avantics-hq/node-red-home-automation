@@ -365,18 +365,17 @@ test("the zigbee2mqtt cover adapter defaults the base topic, has no default devi
   assert.deepEqual([definition.outputs, definition.outputLabels], [2, ["unused since 7.0: MQTT goes through the Broker", "to the cover controller"]]);
 });
 
-test("a display node's projector power meter host is optional: empty is valid unless the removed old name is still set", () => {
+test("7.0: a display node keeps its removed hosts' keys, so a saved one is carried and named, with no validator, no TV key, and output 1 unused (D2-D5)", () => {
   const definition = editorDefinition("display-mode-controller.html");
-  const {projectorPowerMeterHost: setting} = definition.defaults;
-  assert.equal(setting!.required, undefined);
-  assert.deepEqual([setting!.validate!.call({}, ""), setting!.validate!.call({}, "meter.example")], [true, true]);
+  for (const key of ["tvHost", "screenHost", "projectorPowerMeterHost", "projectorMeterHost", "transportTimeoutMs", "projectorShutdownConfirmMs"]) {
+    assert.ok(key in definition.defaults, key);
+  }
+  for (const key of ["tvHost", "screenHost", "projectorPowerMeterHost"]) assert.equal(definition.defaults[key]!.validate, undefined, key);
+  assert.equal((definition as Definition & {credentials?: unknown}).credentials, undefined, "the TV's key is its sony bravia node's");
   assert.equal(definition.outputs, 3);
-  assert.deepEqual(definition.outputLabels, ["projector power toggles (deprecated)", "state and results", "device commands: the TV's, the screen's, the projector's set_power, and its power queries"]);
-  // A new node sends set_power; a node saved before (undefined) keeps the toggles.
+  assert.deepEqual(definition.outputLabels, ["unused since 7.0: projector power goes on output 3 as set_power", "state and results", "device commands: the TV's, the screen's, the projector's set_power, and its power queries"]);
+  // A new node sends set_power; a node saved before (undefined) still says toggles, which send nothing until switched.
   assert.equal(definition.defaults.projectorPower!.value, "set-power");
-  // The TV and screen hosts are optional since their device nodes: empty is valid.
-  assert.equal(definition.defaults.tvHost!.required, undefined);
-  assert.equal(definition.defaults.screenHost!.required, undefined);
 });
 
 // A saved node as the editor holds it: only the properties its defaults
@@ -394,24 +393,23 @@ function dialog(values: Record<string, unknown> = {}) {
       return this;
     },
     prop() { return this; },
+    toggle() { return this; },
     on() { return this; },
     trigger() { return this; },
     length: 1
   }), {values});
 }
 
-test("a display node naming only projectorMeterHost (removed in 6.0) keeps it through the editor and shows invalid until the new host is set", () => {
+test("a display node naming only projectorMeterHost keeps it through the editor, and clearing the meter host clears it too", () => {
   const $ = dialog();
   const definition = editorDefinition("display-mode-controller.html", $);
-  // Kept in defaults, so a deploy from the editor carries it and the runtime stays invalid, not silently meterless.
+  // Kept in defaults, so a deploy from the editor carries it and the runtime still names it.
   const node = asLoaded(definition, {type: "home-display-mode-controller", projectorMeterHost: "meter.example"});
   assert.equal(node.projectorMeterHost, "meter.example");
-  const valid = (target: Record<string, unknown>) => definition.defaults.projectorPowerMeterHost!.validate!.call(target, target.projectorPowerMeterHost);
-  assert.equal(valid(node), false, "invalid in the editor");
-  assert.equal(valid({}), true, "no host at all is fine: the flow reports power");
-  assert.equal(valid({projectorPowerMeterHost: "meter.example", projectorMeterHost: "meter.example"}), true);
-  // Saving with the new host set clears the old name.
-  $.values["#node-input-projectorPowerMeterHost"] = "meter.example";
+  // The dialog shows it under the meter host, so it can be cleared.
+  definition.oneditprepare!.call(node);
+  assert.equal($.values["#node-input-projectorPowerMeterHost"], "meter.example");
+  $.values["#node-input-projectorPowerMeterHost"] = "";
   definition.oneditsave!.call(node);
   assert.equal(node.projectorMeterHost, "");
 });

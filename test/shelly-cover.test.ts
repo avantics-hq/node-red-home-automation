@@ -65,7 +65,7 @@ test("an uncalibrated cover, or one that doesn't know its position, fails the co
   let result = apply(undefined, command("observe", 4));
   result = apply(result.state, status({state: "stopped", pos_control: false}));
   assert.deepEqual(result.readings, [{cover: {kind: "command_result", generation: 4, ok: false, reason: "not-calibrated"}}]);
-  assert.equal(result.status.text, "not calibrated");
+  assert.equal(result.status.text, "not calibrated: calibrate it in the Shelly app; that needs power metering");
   // A position isn't sent to a cover known to be uncalibrated, which would refuse it.
   const refused = apply(result.state, command("set_position", 5, 50));
   assert.deepEqual([refused.publications, refused.readings], [[], [{cover: {kind: "command_result", generation: 5, ok: false, reason: "not-calibrated"}}]]);

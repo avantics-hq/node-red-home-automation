@@ -1,19 +1,19 @@
 "use strict";
 
-// Powering a device whose only power command is a toggle, judged from a
-// power reading (a projector lamp behind a power meter). A toggle sent at
-// the wrong moment switches a warming lamp off, so the sequence is careful:
-// - start: one toggle, then wait for "on", and not before the minimum
-//   warm-up even if the meter already reads on;
-// - shutdown: one toggle, then read the meter after shutdownConfirmMs; if it
-//   is still on, the lamp wants a second, confirming toggle, then the
-//   cool-down until it reads standby;
+// Powering a projector lamp judged from a power reading (behind a power
+// meter), through its device node's set_power (which presses its toggle,
+// and the confirming press, itself; this node's own toggles were removed in
+// 7.0):
+// - start: wait for "on", and not before the minimum warm-up even if the
+//   meter already reads on;
+// - shutdown: the cool-down, until it reads standby;
 // - a reading between the bands is a lamp warming or cooling: wait for it to
-//   settle, never toggle on it.
+//   settle.
 // These functions decide each step from the pending step, the reading and
 // the time; the display reducer sends the commands and traces them. The
 // operation names are kept as the display has always saved and reported
-// them.
+// them, the shutdown's two toggle steps included, so a step saved before
+// 7.0 still ends on its reading.
 
 import type {PowerReading} from "./power-reading";
 
@@ -69,33 +69,7 @@ export function holdForWarmup(pending: {operation: string; readyAt?: number; dea
   return Math.min(pending.deadlineAt, pending.readyAt);
 }
 
-// The shutdown's first toggle: read the meter after shutdownConfirmMs.
-export function shutdownRequestPending<Device, Command>(device: Device, command: Command, nowMs: number, timing: TogglePowerTiming): TogglePending<Device, Command> {
-  return {
-    device,
-    operation: TOGGLE_SHUTDOWN_OBSERVE,
-    command,
-    attempt: 1,
-    retryable: false,
-    deadlineAt: nowMs + timing.shutdownConfirmMs + timing.queryTimeoutMs,
-    nextAt: nowMs + timing.shutdownConfirmMs
-  };
-}
-
-// Time to read the meter after the shutdown toggle: the step now waits for
-// that reading, for at most queryTimeoutMs.
-export function beginShutdownConfirm(pending: {operation: string; nextAt: number; deadlineAt: number}, nowMs: number, timing: TogglePowerTiming): void {
-  pending.operation = TOGGLE_SHUTDOWN_CONFIRM;
-  pending.nextAt = nowMs + timing.queryTimeoutMs;
-  pending.deadlineAt = pending.nextAt;
-}
-
-// Still on after the shutdown toggle: it wants the confirming toggle.
-export function needsShutdownConfirm(pending: {operation: string}, power: PowerReading | undefined): boolean {
-  return pending.operation === TOGGLE_SHUTDOWN_CONFIRM && power === "on";
-}
-
-// After the confirming toggle: the cool-down, until it reads standby.
+// After set_power standby: the cool-down, until it reads standby.
 export function cooldownPending<Device, Command>(device: Device, command: Command, nowMs: number, timing: TogglePowerTiming): TogglePending<Device, Command> {
   return {
     device,

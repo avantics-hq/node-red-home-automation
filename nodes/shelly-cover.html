@@ -83,7 +83,7 @@
   <p>On the device, MQTT must be on with <b>Enable MQTT Control</b> (the default): without it the device ignores
     the commands this node sends. <b>RPC status notifications</b> (also the default) report each change; with
     <b>Generic status update</b> it also reports a full status on every significant change. Calibrate the cover
-    on the device first.</p>
+    on the device first, in the Shelly app: a Shelly calibrates only on a channel that meters power.</p>
   <h3>Settings</h3>
   <dl class="message-properties">
     <dt>MQTT topic prefix</dt><dd>the device's topic prefix: its device ID (such as
@@ -107,7 +107,9 @@
     <li>A cover that isn't calibrated, or doesn't know its position, has no position to report: the controller's
       command in hand fails with reason <code>not-calibrated</code> or <code>position-unknown</code>, and a
       position isn't sent to an uncalibrated cover, which would refuse it.</li>
-    <li>Anything else on the input is ignored. The node's status shows the cover's last state and position.</li>
+    <li>Anything else on the input is ignored. The node's status shows the cover's last state and position, or, for
+      a cover that isn't calibrated, <code>not calibrated: calibrate it in the Shelly app; that needs power
+      metering</code>.</li>
   </ul>
   <h3>By wire</h3>
   <p>A flow sends it this package's own messages (above). It reads its device's topics itself, through its Broker: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node's message is refused the same way, with <code>Status node not used</code> on its status: since 7.0 the node runs its startup as its Broker connects. Remove the Status node.</p>
