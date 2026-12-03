@@ -63,7 +63,7 @@
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
   <div class="form-tips">It subscribes to its device's topics and publishes on them only through its broker (7.0).</div>
-  <div class="form-tips device-through-output">This node reached its device through MQTT in and out nodes before 7.0, which it no longer does: choose its Broker, then delete the MQTT in and out nodes around it. Its first output stays, unused.</div>
+  <div class="form-tips device-through-output">This node reached its device through MQTT in and out nodes before 7.0, which it no longer does: choose its Broker, then delete the MQTT in and out nodes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node).</div>
   <div class="form-row"><label for="node-input-baseTopic">Base topic</label><input type="text" id="node-input-baseTopic"></div>
   <div class="form-row"><label for="node-input-friendlyName">Friendly name</label><input type="text" id="node-input-friendlyName" placeholder="the device's name in Zigbee2MQTT"></div>
 </script>
@@ -74,12 +74,11 @@
   <p>The devices: <a href="https://www.zigbee2mqtt.io/supported-devices/" target="_blank">Zigbee2MQTT's supported devices</a>.</p>
   <h3>Wiring</h3>
   <p>It subscribes to <code>&lt;base&gt;/&lt;friendly name&gt;</code> and its <code>/availability</code> (exactly these: a friendly name can contain <code>/</code>) and publishes on its device's topics itself, through its <b>Broker</b>, which it needs since 7.0: without one it is an
-    invalid configuration. No MQTT in, MQTT out or Status node goes around it. Its first output is unused since 7.0
-    and sends nothing: delete any wire from it, and the MQTT out it fed. It reads its cover on each connect. A node saved before 6.2
+    invalid configuration. No MQTT in, MQTT out or Status node goes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node). It reads its cover on each connect. A node saved before 6.2
     on MQTT in and out nodes needs its Broker chosen; then delete those nodes.</p>
   <ol>
     <li>The cover controller's first output (its device commands) → this node.</li>
-    <li>This node's second output → the cover controller.</li>
+    <li>This node's readings output → the cover controller.</li>
   </ol>
   <p>Availability needs Zigbee2MQTT's <b>availability</b> setting on; without it the cover is taken as available.</p>
   <h3>Settings</h3>

@@ -44,7 +44,9 @@ test("every example is on 7.0's shapes: a Broker on every node that talks MQTT, 
       // 7.0's names: a type renamed in 7.0 appears under its new name.
       if (RENAMED_BEFORE_7.includes(node.type)) say("its name before 7.0");
       if (["mqtt in", "mqtt out", "status"].includes(node.type)) say("MQTT in, out or Status node");
-      const publishes = node.homeAssistant === "state" || node.homeAssistant === "discovery";
+      // A room reads an unset Publish as on; the others read it as off.
+      const publishes = node.homeAssistant === "state" || node.homeAssistant === "discovery" ||
+        (node.type === "home-lighting-room-controller" && (node.homeAssistant === undefined || node.homeAssistant === null));
       if ((devices.includes(node.type) || (node.type.startsWith("home-") && publishes)) && !node.broker) say("no Broker");
       if (node.type === "home-theatre-avr-controller" && node.receiverCommands !== "neutral") say("Receiver commands not neutral");
       if (node.type === "home-theatre-display-controller") {

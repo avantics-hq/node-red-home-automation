@@ -54,11 +54,9 @@ const registerShellySwitch: NodeInitializer = (RED) => {
       });
       // Another light's command: nothing to keep, send or show.
       if (result.ignored) return;
-      // MQTT publications for the device: to the broker, or on output 1 for
-      // an MQTT out node;
-      // readings on output 2: for the switch lighting policy when detached,
-      // the relay's state otherwise; with a Target, the light's readings for
-      // the room on output 3.
+      // Its switch messages output: for the switch lighting policy when
+      // detached, the relay's state otherwise; with a Target, the light's
+      // readings for the room on its readings output.
       // Its commands to the device, through its Broker. Its outputs since 7.0
       // (renamed): readings first; the old type puts back its quiet output 1.
       side.publish(result.publications);

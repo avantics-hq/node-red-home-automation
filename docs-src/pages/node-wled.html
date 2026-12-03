@@ -5,9 +5,9 @@
  "htmlTitle": "WLED · Node-RED Home Automation",
  "node": "home-wled"
 }-->
-<div class="meta"><span class="tag"><code>home-wled</code></span><span class="tag">1 input · 1 output</span></div>
+<div class="meta"><span class="tag"><code>home-device-wled</code></span><span class="tag">before 7.0: <code>home-wled</code></span><span class="tag">1 input · 1 output</span></div>
 <section id="summary"><h2>Backlight power through WLED’s own MQTT</h2>
-<p>The <strong>wled</strong> node (type <code>home-wled</code>; canvas label: its name, its device topic, or “wled”) is a light on the <a href="node-room-controller.html#light-contract">light contract</a>, on/off only, for its <strong>Target</strong>. A <a href="node-backlighting-controller.html">backlighting controller</a> that drives a light with that Target sends it <code>msg.light</code> commands, which it turns into WLED’s <code>ON</code> or <code>OFF</code>; WLED’s brightness reports come back as <code>msg.light</code> readings. It talks to WLED through Node-RED’s MQTT broker node, with no MQTT in or out nodes, no function nodes, and never Home Assistant.</p>
+<p>The <strong>wled</strong> node (type <code>home-device-wled</code>; canvas label: its name, its device topic, or “wled”) is a light on the <a href="node-room-controller.html#light-contract">light contract</a>, on/off only, for its <strong>Target</strong>. A <a href="node-backlighting-controller.html">backlighting controller</a> that drives a light with that Target sends it <code>msg.light</code> commands, which it turns into WLED’s <code>ON</code> or <code>OFF</code>; WLED’s brightness reports come back as <code>msg.light</code> readings. It talks to WLED through Node-RED’s MQTT broker node, with no MQTT in or out nodes, no function nodes, and never Home Assistant.</p>
 <p>The device: <a href="https://kno.wled.ge/">WLED</a> (the WLED project’s documentation).</p>
 </section>
 <section id="inputs"><h2>Inputs</h2>

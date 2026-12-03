@@ -661,7 +661,7 @@ export function transitionRoom(
     for (const target of config.targets) commands.push({kind: "observe", target: target.id});
   } else if (event.kind === "observe") {
     // An activity's refresh of the lights it holds: each named light of this
-    // room is asked for a fresh reading, which comes back on output 3.
+    // room is asked for a fresh reading, which comes back on its light readings output.
     for (const id of Array.isArray(event.targets) ? event.targets : []) {
       if (config.targets.some((target) => target.id === id)) {
         commands.push({kind: "observe", target: id, refresh: true});

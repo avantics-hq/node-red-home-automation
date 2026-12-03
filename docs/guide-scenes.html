@@ -17,7 +17,7 @@
 <details class="mobile-toc"><summary>On this page</summary><a href="#before">Before you wire it</a><a href="#wiring">Wire a scene</a><a href="#end-trigger">End it when something happens</a><a href="#hand-back">What happens when it ends</a><a href="#stacking">Two scenes at once</a><a href="#home-assistant">Start and stop it from Home Assistant</a><a href="#restarts">Restarts and deploys</a></details>
 <div class="meta"><span class="tag">Guide</span><span class="tag">One scene node per scene · safety timer 4 h</span><a class="tag" href="node-scene.html">Scene reference →</a></div>
 <section id="before"><h2>Before you wire it</h2>
-<p>A <strong>scene</strong> (<code>home-scene</code>) takes some of a room’s lights for a while. It holds each on or off with the values you give it, and pauses motion lighting, so motion doesn’t switch the bath lights off or the exercise light back on. When it ends, each room gives its lights back what they were before the scene.</p>
+<p>A <strong>scene</strong> (<code>home-lighting-scene</code>) takes some of a room’s lights for a while. It holds each on or off with the values you give it, and pauses motion lighting, so motion doesn’t switch the bath lights off or the exercise light back on. When it ends, each room gives its lights back what they were before the scene.</p>
 <ul>
 <li>You need a <a href="guide-room-lighting.html">room lighting controller</a> for the room, with each light and socket in its Targets JSON. A socket is a target marked <code>"onOffOnly": true</code>, through its own adapter.</li>
 <li>To pause motion lighting, a <a href="guide-motion-occupancy.html">motion lighting policy</a> wired into that room.</li>
