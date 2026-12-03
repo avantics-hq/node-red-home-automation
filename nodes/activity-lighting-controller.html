@@ -1,5 +1,5 @@
 <script type="text/javascript">
-  RED.nodes.registerType("home-activity-lighting-controller", {
+  RED.nodes.registerType("home-theatre-lighting-controller", {
     category: "home theatre",
     paletteLabel: "activity lighting",
     color: "#c7d9f1",
@@ -21,7 +21,7 @@
   });
 </script>
 
-<script type="text/html" data-template-name="home-activity-lighting-controller">
+<script type="text/html" data-template-name="home-theatre-lighting-controller">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
   <div class="form-row"><label for="node-input-profiles">Profiles JSON</label><input type="text" id="node-input-profiles"></div>
@@ -30,7 +30,7 @@
   <div class="form-row"><label for="node-input-maxAttempts">Attempts</label><input type="number" id="node-input-maxAttempts"></div>
 </script>
 
-<script type="text/html" data-help-name="home-activity-lighting-controller">
+<script type="text/html" data-help-name="home-theatre-lighting-controller">
   <p>Applies configuration-owned activity styles only to room lights that are already on and not manually owned. If
     a person changes a light the activity holds, the node reports <code>manual_override</code>, as the display,
     receiver and backlight do; lighting is optional, so the theatre is degraded, not failed, and the next request takes
@@ -58,4 +58,9 @@
     no longer includes a light, including a switch to an off profile with no targets, the node emits
     <code>{kind: "release", owner, targets}</code> for those lights, and the room controller gives each back what it was before the activity took it: one the room was running is restyled.
     Give each activity-lighting node that feeds the same room controller its own owner.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-activity-lighting-controller", "home-theatre-lighting-controller");
 </script>

@@ -1,5 +1,5 @@
 <script type="text/javascript">
-  RED.nodes.registerType("home-z2m-sensor", {
+  RED.nodes.registerType("home-device-z2m-sensor", {
     category: "home devices",
     color: "#e2d96e",
     defaults: {
@@ -30,7 +30,7 @@
   });
 </script>
 
-<script type="text/html" data-template-name="home-z2m-sensor">
+<script type="text/html" data-template-name="home-device-z2m-sensor">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
   <div class="form-row"><label for="node-input-baseTopic">Base topic</label><input type="text" id="node-input-baseTopic"></div>
@@ -42,7 +42,7 @@
   <div class="form-tips">It subscribes to the device's topic and its availability itself: no MQTT in or change nodes.</div>
 </script>
 
-<script type="text/html" data-help-name="home-z2m-sensor">
+<script type="text/html" data-help-name="home-device-z2m-sensor">
   <p>Connects a Zigbee2MQTT motion, presence or light sensor to a room: its reports become the messages <b>home occupancy
     fusion</b> and the <b>home motion lighting policy</b> take, over Zigbee2MQTT's MQTT messages: no function or change
     nodes, and never Home Assistant.</p>
@@ -68,4 +68,9 @@
   </ul>
   <h3>By wire</h3>
   <p>A flow sends it this package's own messages (above). It reads its device's topics itself, through its Broker: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node's message is refused the same way, with <code>Status node not used</code> on its status: since 7.0 the node runs its startup as its Broker connects. Remove the Status node.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-z2m-sensor", "home-device-z2m-sensor");
 </script>

@@ -111,7 +111,10 @@ function runtime(
   // `flows`: other nodes deployed in the same flows (as their saved configs,
   // with their type), which eachNode lists too.
   // `settings`: Node-RED's settings.js, as RED.settings.
-  {contextStore = false, flows = [], settings}: {contextStore?: boolean; flows?: Array<{id: string; type: string} & Record<string, unknown>>; settings?: unknown} = {}
+  // `type`: which of the module's types to build (a renamed node's module
+  // registers its new type first, then its name before 7.0): the first by
+  // default.
+  {contextStore = false, flows = [], settings, type}: {contextStore?: boolean; flows?: Array<{id: string; type: string} & Record<string, unknown>>; settings?: unknown; type?: string} = {}
 ): {Constructor: RuntimeConstructor; events: EventEmitter; flowNodeIds: Set<string>} {
   let Constructor: RuntimeConstructor | undefined;
   const globalValues = new Map<string, unknown>([["MOTION_ENABLED_STATE", true]]);
@@ -187,6 +190,8 @@ function runtime(
         for (const other of flows) callback(other);
       },
       registerType(name: string, implementation: RuntimeConstructor) {
+        if (Constructor && name !== type) return;
+        if (type && name !== type) return;
         typeName = name;
         Constructor = implementation;
       }
@@ -204,7 +209,15 @@ function receive<T>(
   return new Promise<T[]>((resolve, reject) => {
     const sent: T[] = [];
     // As Node-RED's done does, an error is reported against the message.
-    node.emit("input", msg, (message: T) => sent.push(message), (error?: Error) => {
+    // As Node-RED's per-message send does, through node.send (5.0.10
+    // runtime/lib/nodes/Node.js _emitInput), so a node's own send (a renamed
+    // type's port layout) applies; what it sends is returned here, not kept.
+    const send = (message: T) => {
+      const before = node.sent.length;
+      node.send(message);
+      sent.push(...(node.sent.splice(before) as T[]));
+    };
+    node.emit("input", msg, send, (error?: Error) => {
       if (error) {
         node.error(error, msg);
         reject(error);
@@ -429,7 +442,7 @@ test("room adapter publishes startup messages and standard traces", async (t) =>
     lighting: {kind: "intent", targets: ["cooking"], state: "OFF", source: "test"}
   });
   // Output 2: the neutral command, for the light's adapter.
-  const command = (commanded[0] as unknown as Array<Array<{light?: {kind: string; target: string; state: string}}> | null>)[1]?.[0]?.light;
+  const command = (commanded[0] as unknown as Array<Array<{light?: {kind: string; target: string; state: string}}> | null>)[0]?.[0]?.light;
   assert.deepEqual([command?.kind, command?.target, command?.state], ["command", "cooking", "OFF"]);
   assert.deepEqual(
     await receive<SendEnvelope>(node, {
@@ -903,27 +916,27 @@ const displayConfig = {
 // message from the display's output 3, from the devices' values: the reply
 // that goes back into the display, or null when the message isn't its own.
 // Each change it makes is named in `changes`.
-const DISPLAY_DEVICE_TYPES = ["home-sony-bravia", "home-shelly-cover", "home-shelly-power", "home-device-broadlink-ir"];
+const DISPLAY_DEVICE_TYPES = ["home-device-sony-bravia", "home-device-shelly-cover", "home-device-shelly-power", "home-device-broadlink-ir"];
 function displayDeviceAnswer(type: string, msg: Record<string, unknown>, devices: {tv: string; screen: number; projectorWatts: number},
   changes: string[] = []): Record<string, unknown> | null {
   const display = msg.display_command as (DisplayCommand & {power?: string}) | undefined;
   const cover = msg.cover_command as {operation: string; position?: number} | undefined;
   const observedAt = new Date().toISOString();
-  if (type === "home-shelly-cover" && cover) {
+  if (type === "home-device-shelly-cover" && cover) {
     if (cover.operation !== "observe") {
       changes.push("screen move");
       devices.screen = cover.operation === "close" ? 0 : cover.operation === "open" ? 100 : cover.position ?? devices.screen;
     }
     return {cover: {kind: "observed", position: devices.screen, motion: "stopped", observedAt}};
   }
-  if (type === "home-sony-bravia" && display?.device === "tv") {
+  if (type === "home-device-sony-bravia" && display?.device === "tv") {
     if (display.operation === "set_power") {
       changes.push("tv set power");
       devices.tv = display.power!;
     }
     return {display: {kind: "observed", device: "tv", power: devices.tv, source: "device", generation: display.generation, observedAt}};
   }
-  if (type === "home-shelly-power" && display?.device === "projector" && display.operation === "query_power") {
+  if (type === "home-device-shelly-power" && display?.device === "projector" && display.operation === "query_power") {
     return {power: {kind: "observed", watts: devices.projectorWatts, observedAt}};
   }
   // The projector's IR node presses; its output isn't wired back.
@@ -931,9 +944,9 @@ function displayDeviceAnswer(type: string, msg: Record<string, unknown>, devices
   return null;
 }
 
-// The projector's power commands, on output 3.
+// The projector's power commands, on the display's device output (output 2 since 7.0).
 function projectorPowerCommands(node: RuntimeNode): number {
-  return (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
+  return (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[1] ?? [])
     .filter((msg) => {
       const command = (msg as {display_command?: DisplayCommand}).display_command;
       return command?.device === "projector" && command.operation === "set_power";
@@ -941,11 +954,11 @@ function projectorPowerCommands(node: RuntimeNode): number {
 }
 
 // The display's device nodes (sony bravia, shelly cover, shelly power, and
-// broadlink ir, which answers nothing), answering what it has sent on output 3 since `from`, from
+// broadlink ir, which answers nothing), answering what it has sent on its device output since `from`, from
 // these devices' values. Returns how far it has served.
 async function serveDisplay(node: RuntimeNode, devices: {tv: "on" | "standby"; screen: number; watts: number}, from = 0): Promise<number> {
   const sent = node.sent.length;
-  const commands = (node.sent as SendEnvelope[]).slice(from, sent).flatMap((envelope) => envelope[2] ?? []) as Array<Record<string, unknown>>;
+  const commands = (node.sent as SendEnvelope[]).slice(from, sent).flatMap((envelope) => envelope[1] ?? []) as Array<Record<string, unknown>>;
   const observedAt = new Date().toISOString();
   for (const msg of commands) {
     const display = msg.display_command as (DisplayCommand & {power?: string}) | undefined;
@@ -966,7 +979,7 @@ async function serveDisplay(node: RuntimeNode, devices: {tv: "on" | "standby"; s
   return sent;
 }
 
-test("display node: the TV's commands go out on output 3 to a sony bravia node, whose readings it reads", async (t) => {
+test("display node: the TV's commands go out on its device output to a sony bravia node, whose readings it reads", async (t) => {
   const devices = fakeDisplayDevices(t);
   const asked: string[] = [];
   const bravia = globalThis.fetch;
@@ -981,7 +994,7 @@ test("display node: the TV's commands go out on output 3 to a sony bravia node, 
   assert.deepEqual([node.errors, node.warnings], [[], []]);
   await receive(node, {display: {kind: "startup"}});
   await wait(50);
-  const commands = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
+  const commands = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[1] ?? [])
     .filter((msg) => (msg as {display_command?: DisplayCommand}).display_command?.device === "tv");
   assert.deepEqual(commands.map((msg) => msg.payload), ["query"]);
   assert.equal(asked.length, 0, "the controller itself connects to nothing");
@@ -1002,13 +1015,13 @@ test("display node: the TV's commands go out on output 3 to a sony bravia node, 
   assert.deepEqual(await receive(tv, {payload: "anything"}), []);
 });
 
-test("display node: the screen's commands go out on output 3 as cover commands, and a cover node's readings come back", async (t) => {
+test("display node: the screen's commands go out on its device output as cover commands, and a cover node's readings come back", async (t) => {
   const node = new (runtime(registerDisplay).Constructor)(displayConfig);
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
   await receive(node, {display: {kind: "startup"}});
   await wait(50);
-  const covers = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
+  const covers = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[1] ?? [])
     .filter((msg) => (msg as {cover_command?: unknown}).cover_command);
   assert.deepEqual(covers.map((msg) => [msg.payload, (msg as {cover_command: {operation: string}}).cover_command.operation]), [["observe", "observe"]]);
   // The cover node's reading, as shelly cover sends it.
@@ -1031,7 +1044,7 @@ test("a shelly power node through a broker answers a display controller's every 
   let queried = 0;
   let answered = 0;
   const serve = async () => {
-    const queries = (display.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
+    const queries = (display.sent as SendEnvelope[]).flatMap((envelope) => envelope[1] ?? [])
       .filter((msg) => (msg as {display_command?: DisplayCommand}).display_command?.operation === "query_power" &&
         (msg as {display_command?: DisplayCommand}).display_command?.device === "projector").slice(queried);
     queried += queries.length;
@@ -1080,9 +1093,9 @@ test("7.0: a display's own TV, screen and meter hosts are ignored, each said onc
     await receive(node, {display: {kind: "startup"}});
     await wait(50);
     assert.match((node.statuses.at(-1) as {text: string}).text,
-      / · TV host: add a sony bravia node on output 3 · screen host: add a shelly cover node on output 3 · meter host: add a shelly power node on output 3$/);
+      / · TV host: add a sony bravia node on its device output · screen host: add a shelly cover node on its device output · meter host: add a shelly power node on its device output$/);
     // Every device is still asked, through output 3; nothing directly.
-    const devices = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
+    const devices = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[1] ?? [])
       .map((msg) => (msg as {display_command?: DisplayCommand}).display_command?.device ?? "screen").sort();
     assert.deepEqual(devices, ["projector", "screen", "tv"]);
     assert.deepEqual(asked, []);
@@ -1157,8 +1170,8 @@ test("7.0: a display saved with projector toggles sends the projector nothing un
     for (let round = 0; round < 4; round += 1) served = await serveDisplay(node, devices, served);
     assert.equal(projectorPowerCommands(node), 0, "no set_power for the projector");
     assert.ok((node.sent as SendEnvelope[]).every((envelope) => !envelope[0]), "and nothing on output 1, where its IR node is");
-    assert.ok((node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? []).length > 0, "the other devices still asked");
-    assert.match((node.statuses.at(-1) as {text: string}).text, / · projector: wire broadlink ir to output 3, then set Projector power to set power$/);
+    assert.ok((node.sent as SendEnvelope[]).flatMap((envelope) => envelope[1] ?? []).length > 0, "the other devices still asked");
+    assert.match((node.statuses.at(-1) as {text: string}).text, / · projector: wire broadlink ir to its device output, then set Projector power to set power$/);
   }
 });
 
@@ -1204,13 +1217,13 @@ test("sony bravia node: an unreachable TV shows on its status and is reported to
   assert.ok(!JSON.stringify([failure, tv.statuses]).includes("synthetic"), "the key never leaves");
 });
 
-test("display node: it asks for the projector's power on output 3 and reads what the flow sends", async (t) => {
+test("display node: it asks for the projector's power on its device output and reads what the flow sends", async (t) => {
   const node = new (runtime(registerDisplay).Constructor)(displayConfig);
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
   await receive(node, {display: {kind: "startup"}});
   await wait(50);
-  const queries = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
+  const queries = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[1] ?? [])
     .filter((msg) => (msg as {display_command?: DisplayCommand}).display_command?.device === "projector");
   assert.deepEqual(queries.map(({payload}) => payload), ["query"]);
   assert.equal((queries[0] as {display_command?: DisplayCommand}).display_command?.operation, "query_power");
@@ -1451,13 +1464,13 @@ test("the example theatre flow reaches ready with no translation and stays ready
   const registers: Record<string, NodeInitializer> = {
     "home-theatre-state-contract": registerTheatreStateContract,
     "home-theatre-activity-controller": registerTheatreActivity,
-    "home-display-mode-controller": registerDisplay,
-    "home-avr-controller": registerAvr,
-    "home-source-capability-controller": registerSource,
-    "home-activity-lighting-controller": registerActivityLighting,
-    "home-backlighting-controller": registerBacklighting,
-    "home-room-lighting-controller": registerRoom,
-    "home-z2m-light": registerZ2mLight
+    "home-theatre-display-controller": registerDisplay,
+    "home-theatre-avr-controller": registerAvr,
+    "home-theatre-source-controller": registerSource,
+    "home-theatre-lighting-controller": registerActivityLighting,
+    "home-theatre-backlighting-controller": registerBacklighting,
+    "home-lighting-room-controller": registerRoom,
+    "home-device-z2m-light": registerZ2mLight
   };
 
   // The devices behind the controllers. The display controller reaches its
@@ -1493,7 +1506,8 @@ test("the example theatre flow reaches ready with no translation and stays ready
     if (!register) continue;
     // What the example leaves for the user to fill in.
     const config = entry.type === "home-theatre-state-contract" ? {...entry, area: "lounge"} : entry;
-    const node = new (runtime(register).Constructor)(config);
+    // The type the flow names (a 6.x name until the examples move).
+    const node = new (runtime(register, {}, {type: entry.type}).Constructor)(config);
     assert.deepEqual(node.errors, [], entry.type);
     nodes.set(entry.id, node);
     t.after(() => close(node));
@@ -1549,9 +1563,9 @@ test("the example theatre flow reaches ready with no translation and stays ready
     }
   }
   const idOf = (type: string) => flow.find((entry) => entry.type === type)!.id;
-  const avrId = idOf("home-avr-controller");
-  const sourceId = idOf("home-source-capability-controller");
-  const backlightingId = idOf("home-backlighting-controller");
+  const avrId = idOf("home-theatre-avr-controller");
+  const sourceId = idOf("home-theatre-source-controller");
+  const backlightingId = idOf("home-theatre-backlighting-controller");
   const activityId = idOf("home-theatre-activity-controller");
 
   async function settle() {
@@ -1586,7 +1600,7 @@ test("the example theatre flow reaches ready with no translation and stays ready
         } else if (DISPLAY_DEVICE_TYPES.includes(entry.type)) {
           // The display's device nodes, each answering back into the display.
           const reply = displayDeviceAnswer(entry.type, msg, devices, undefined);
-          if (reply) queue.push([idOf("home-display-mode-controller"), reply]);
+          if (reply) queue.push([idOf("home-theatre-display-controller"), reply]);
         } else if (entry.type === "home-device-denon-avr") {
           // The receiver, behind the example's denon avr node.
           device("avr commands", msg);
@@ -1670,13 +1684,13 @@ test("the example theatre flow, started with nothing saved while the devices sho
   const registers: Record<string, NodeInitializer> = {
     "home-theatre-state-contract": registerTheatreStateContract,
     "home-theatre-activity-controller": registerTheatreActivity,
-    "home-display-mode-controller": registerDisplay,
-    "home-avr-controller": registerAvr,
-    "home-source-capability-controller": registerSource,
-    "home-activity-lighting-controller": registerActivityLighting,
-    "home-backlighting-controller": registerBacklighting,
-    "home-room-lighting-controller": registerRoom,
-    "home-z2m-light": registerZ2mLight
+    "home-theatre-display-controller": registerDisplay,
+    "home-theatre-avr-controller": registerAvr,
+    "home-theatre-source-controller": registerSource,
+    "home-theatre-lighting-controller": registerActivityLighting,
+    "home-theatre-backlighting-controller": registerBacklighting,
+    "home-lighting-room-controller": registerRoom,
+    "home-device-z2m-light": registerZ2mLight
   };
 
   // The devices behind the controllers. The display controller reaches its
@@ -1719,7 +1733,8 @@ test("the example theatre flow, started with nothing saved while the devices sho
     if (!register) continue;
     // What the example leaves for the user to fill in.
     const config = entry.type === "home-theatre-state-contract" ? {...entry, area: "lounge"} : entry;
-    const node = new (runtime(register).Constructor)(config);
+    // The type the flow names (a 6.x name until the examples move).
+    const node = new (runtime(register, {}, {type: entry.type}).Constructor)(config);
     assert.deepEqual(node.errors, [], entry.type);
     nodes.set(entry.id, node);
     t.after(() => close(node));
@@ -1776,9 +1791,9 @@ test("the example theatre flow, started with nothing saved while the devices sho
     }
   }
   const idOf = (type: string) => flow.find((entry) => entry.type === type)!.id;
-  const avrId = idOf("home-avr-controller");
-  const sourceId = idOf("home-source-capability-controller");
-  const backlightingId = idOf("home-backlighting-controller");
+  const avrId = idOf("home-theatre-avr-controller");
+  const sourceId = idOf("home-theatre-source-controller");
+  const backlightingId = idOf("home-theatre-backlighting-controller");
   const activityId = idOf("home-theatre-activity-controller");
 
   async function settle() {
@@ -1813,7 +1828,7 @@ test("the example theatre flow, started with nothing saved while the devices sho
         } else if (DISPLAY_DEVICE_TYPES.includes(entry.type)) {
           // The display's device nodes, each answering back into the display.
           const reply = displayDeviceAnswer(entry.type, msg, devices, changes);
-          if (reply) queue.push([idOf("home-display-mode-controller"), reply]);
+          if (reply) queue.push([idOf("home-theatre-display-controller"), reply]);
         } else if (entry.type === "home-device-denon-avr") {
           // The receiver, behind the example's denon avr node.
           device("avr commands", msg);
@@ -2050,7 +2065,7 @@ test("a display controller's every request gets its projector reading from a zig
   let queried = 0;
   let answered = 0;
   const serve = async () => {
-    const queries = (display.sent as SendEnvelope[]).flatMap((envelope) => envelope[2] ?? [])
+    const queries = (display.sent as SendEnvelope[]).flatMap((envelope) => envelope[1] ?? [])
       .filter((msg) => (msg as {display_command?: DisplayCommand}).display_command?.operation === "query_power" &&
         (msg as {display_command?: DisplayCommand}).display_command?.device === "projector").slice(queried);
     queried += queries.length;
@@ -2175,9 +2190,9 @@ test("7.0: a device node with no Broker is an invalid configuration; a logic nod
   // It still controls its lights.
   for (let i = 0; i < 2; i += 1) {
     const sent = await receive<SendEnvelope>(room, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "wall"}});
-    const commands = sent.flatMap((envelope) => (envelope as unknown as Array<Array<{light?: {kind: string; target: string; state: string}}> | null>)[1] ?? []);
+    const commands = sent.flatMap((envelope) => (envelope as unknown as Array<Array<{light?: {kind: string; target: string; state: string}}> | null>)[0] ?? []);
     assert.deepEqual(commands.map(({light}) => [light?.kind, light?.target, light?.state]), [["command", "main", "ON"]]);
-    assert.ok(sent.every((envelope) => (envelope as unknown[])[0] === null), "its unused output 1 sends nothing");
+    assert.ok(sent.every((envelope) => (envelope as unknown[]).length === 2), "no output 1 since 7.0 (renamed)");
   }
   assert.equal(room.warnings.filter(notPublishing).length, 1, "once per deploy");
   assert.match((room.statuses.at(-1) as {text: string}).text, / · not publishing: choose a Broker$/);
@@ -2214,7 +2229,7 @@ test("a room passes an activity's observe to its named lights, and says once whe
   assert.deepEqual(node.errors, []);
   const sent = await receive<unknown[]>(node, {lighting: {kind: "observe", targets: ["main", "lamp"]}});
   // Output 2: the lights' commands.
-  assert.deepEqual(sent.flatMap((envelope) => (envelope[1] ?? []) as Array<{light: unknown}>).map(({light}) => light),
+  assert.deepEqual(sent.flatMap((envelope) => (envelope[0] ?? []) as Array<{light: unknown}>).map(({light}) => light),
     [{kind: "observe", target: "main", refresh: true}, {kind: "observe", target: "lamp", refresh: true}]);
   assert.deepEqual(node.warnings.filter((warning) => /observe/.test(String(warning))), []);
   for (let i = 0; i < 2; i += 1) await receive(node, {lighting: {kind: "observe", targets: ["main", "hall"]}});
@@ -2228,7 +2243,7 @@ test("7.0: a room leaves out a light field the contract doesn't name, effects in
   assert.deepEqual(node.errors, []);
   for (const effect of ["blink", "okay"]) {
     const sent = await receive<SendEnvelope>(node, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "scene", values: {effect, brightnessPct: 30}}});
-    const light = (sent.flatMap((envelope) => (envelope as unknown as Array<Array<{light?: Record<string, unknown>}> | null>)[1] ?? []))[0]?.light;
+    const light = (sent.flatMap((envelope) => (envelope as unknown as Array<Array<{light?: Record<string, unknown>}> | null>)[0] ?? []))[0]?.light;
     assert.deepEqual([light?.state, light?.brightnessPct, light?.extra], ["ON", 30, undefined], "the intent acted on, without the effect");
   }
   const warnings = node.warnings.filter((warning) => /doesn't name \(such as effect, .*\) were removed in 7\.0 and are left out/.test(String(warning)));
@@ -2361,11 +2376,11 @@ test("a room controller with publishing off and no area still commands its light
     lighting: {kind: "intent", targets: ["main"], state: "ON", source: "motion"}
   });
   const circadian = await receive<Array<Array<{topic?: string}>>>(node, {lighting: {kind: "circadian", enabled: false}});
-  // Nothing on output 1 (publications); its light's command and reading request on output 2, for its adapter.
+  // No publications output since 7.0; its light's command and reading request on output 1, for its adapter.
   const outputs = (sent: unknown[], port: number) => sent.flatMap((envelope) => (envelope as Array<unknown[] | null>)[port] ?? []);
-  assert.deepEqual([...startup, ...on, ...circadian].flatMap((envelope) => outputs([envelope], 0)), [], "nothing published");
-  assert.deepEqual(outputs(startup, 1), [{payload: undefined, light: {kind: "observe", target: "main"}}]);
-  assert.deepEqual((outputs(on, 1) as Array<{light: {kind: string; target: string; state: string}}>).map(({light}) => [light.kind, light.target, light.state]),
+  assert.ok([...startup, ...on, ...circadian].every((envelope) => (envelope as unknown[]).length === 2), "two outputs");
+  assert.deepEqual(outputs(startup, 0), [{payload: undefined, light: {kind: "observe", target: "main"}}]);
+  assert.deepEqual((outputs(on, 0) as Array<{light: {kind: string; target: string; state: string}}>).map(({light}) => [light.kind, light.target, light.state]),
     [["command", "main", "ON"]]);
 });
 
@@ -3564,8 +3579,8 @@ test("shelly cover node: device messages become cover readings, and cover comman
   let sentFrom = node.sent.length;
   broker.deliver("shellyplus2pm-test/status/cover:0", JSON.stringify({id: 0, state: "stopped", current_pos: 30, pos_control: true}));
   const status = node.sent.slice(sentFrom) as SendEnvelope[];
-  const reading = status[0]?.[1] as Array<{cover?: {kind: string; position: number; motion: string}}> | undefined;
-  assert.deepEqual([status[0]?.[0], reading?.map(({cover}) => [cover?.kind, cover?.position, cover?.motion])], [null, [["observed", 30, "stopped"]]]);
+  const reading = status[0]?.[0] as Array<{cover?: {kind: string; position: number; motion: string}}> | undefined;
+  assert.deepEqual(reading?.map(({cover}) => [cover?.kind, cover?.position, cover?.motion]), [["observed", 30, "stopped"]]);
   assert.equal((node.statuses.at(-1) as {text?: string}).text, "stopped · 30%");
   const from = broker.published.length;
   await receive<SendEnvelope>(node, {cover_command: {operation: "observe", requestId: "r", generation: 1, attempt: 1}});
@@ -3586,7 +3601,7 @@ test("room node: lighting values in Zigbee2MQTT's units (removed in 6.0) are lef
   t.after(() => close(node));
   // The neutral command on output 2, for the light's adapter.
   const send = async (values: Record<string, unknown>) => (((await receive<SendEnvelope>(node, {lighting: {kind: "intent", state: "ON", manual: true, values}}))[0] as unknown as
-    Array<Array<{light: Record<string, unknown>}> | null>)[1] ?? []).map(({light}) => {
+    Array<Array<{light: Record<string, unknown>}> | null>)[0] ?? []).map(({light}) => {
     const {kind: _kind, target: _target, source: _source, id: _id, ...rest} = light;
     return rest;
   });
@@ -3616,8 +3631,8 @@ test("zigbee2mqtt cover node: state reports become cover readings, and cover com
   let sentFrom = node.sent.length;
   broker.deliver("z2m/test-cover", JSON.stringify({position: 30, state: "OPEN", motor_state: "closing"}));
   const reported = node.sent.slice(sentFrom) as SendEnvelope[];
-  const reading = reported[0]?.[1] as Array<{cover?: {kind: string; position: number; motion: string}}> | undefined;
-  assert.deepEqual([reported[0]?.[0], reading?.map(({cover}) => [cover?.kind, cover?.position, cover?.motion])], [null, [["observed", 30, "closing"]]]);
+  const reading = reported[0]?.[0] as Array<{cover?: {kind: string; position: number; motion: string}}> | undefined;
+  assert.deepEqual(reading?.map(({cover}) => [cover?.kind, cover?.position, cover?.motion]), [["observed", 30, "closing"]]);
   assert.equal((node.statuses.at(-1) as {text?: string}).text, "closing · 30%");
   const from = broker.published.length;
   await receive<SendEnvelope>(node, {cover_command: {operation: "observe", requestId: "r", generation: 1, attempt: 1}});
@@ -3649,7 +3664,7 @@ test("shelly switch node: reads the device's configuration once the flows start,
   assert.equal((node.statuses.at(-1) as {text?: string}).text, "detached, switch input");
   const sentFrom = node.sent.length;
   broker.deliver("shellyplus1-test/events/rpc", JSON.stringify({method: "NotifyStatus", params: {"input:0": {id: 0, state: true}}}));
-  const toPolicy = (node.sent[sentFrom] as SendEnvelope | undefined)?.[1] as Array<{source?: string; payload?: {state: boolean}}> | undefined;
+  const toPolicy = (node.sent[sentFrom] as SendEnvelope | undefined)?.[0] as Array<{source?: string; payload?: {state: boolean}}> | undefined;
   assert.deepEqual(toPolicy?.map(({source, payload}) => [source, payload?.state]), [["switch", true]]);
   // Detached: a relay command is never sent.
   assert.deepEqual(await receive(node, {switchCommand: {power: "off"}}), []);
@@ -3779,19 +3794,19 @@ test("a room and a zigbee2mqtt light node, wired as in the examples: commands, r
   // The room starts as its Broker connects, and asks its lights to report.
   broker.connect();
   let from = broker.published.length;
-  await receive<Envelope>(light, port(room.sent, 1)[0]!);
+  await receive<Envelope>(light, port(room.sent, 0)[0]!);
   assert.deepEqual(lightOut(from), [{topic: "z2m/hall-main/get", payload: {state: ""}, retain: false}], "asked to report");
 
   const on = await receive<Envelope>(room, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "wall", manual: true, values: {brightnessPct: 25}}});
   from = broker.published.length;
-  await receive<Envelope>(light, port(on, 1)[0]!);
+  await receive<Envelope>(light, port(on, 0)[0]!);
   assert.deepEqual(lightOut(from), [{topic: "z2m/hall-main/set", payload: {state: "ON", brightness: 64, transition: 1}, retain: false}]);
 
   // The light reports: the room gets the reading, and passes it on, with the light's control state, for activity lighting.
   let sentFrom = light.sent.length;
   broker.deliver("z2m/hall-main", JSON.stringify({state: "ON", brightness: 64}));
-  const roomAnswer = await receive<Envelope>(room, port(light.sent.slice(sentFrom), 1)[0]!);
-  const passed = port(roomAnswer, 2)[0] as {light: Record<string, unknown>};
+  const roomAnswer = await receive<Envelope>(room, port(light.sent.slice(sentFrom), 0)[0]!);
+  const passed = port(roomAnswer, 1)[0] as {light: Record<string, unknown>};
   assert.deepEqual([passed.light.kind, passed.light.target, passed.light.on, passed.light.showsLast, passed.light.control, passed.light.manual],
     ["observed", "main", true, true, "manual", true]);
 
@@ -3799,9 +3814,9 @@ test("a room and a zigbee2mqtt light node, wired as in the examples: commands, r
   sentFrom = light.sent.length;
   broker.deliver("z2m/hall-main/availability", JSON.stringify({state: "offline"}));
   from = broker.published.length;
-  const shown = await receive<Envelope>(room, port(light.sent.slice(sentFrom), 1)[0]!);
+  const shown = await receive<Envelope>(room, port(light.sent.slice(sentFrom), 0)[0]!);
   assert.deepEqual(mqttOut(broker, from), [{topic: "home/hall/lighting/main/control", payload: {state: "manual", owner: null, available: false}, retain: true}]);
-  assert.deepEqual(port(shown, 1), [], "no command");
+  assert.deepEqual(port(shown, 0), [], "no command");
   assert.match(String((room.statuses.at(-1) as {text: string}).text), /· 1 offline$/);
   assert.equal((room.context().get("state") as {control: Record<string, {state: string}>}).control.main?.state, "manual");
 });
@@ -3820,7 +3835,7 @@ test("two zigbee2mqtt light nodes fed one room's light output: each acts on its 
   });
 
   const on = await receive<Envelope>(room, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "wall", manual: true, values: {brightnessPct: 25}}});
-  const command = port(on, 1)[0]!;
+  const command = port(on, 0)[0]!;
   const from = broker.published.length;
   assert.deepEqual(await receive<Envelope>(side, command), [], "nothing from the other light");
   await receive<Envelope>(main, command);
@@ -3829,7 +3844,7 @@ test("two zigbee2mqtt light nodes fed one room's light output: each acts on its 
   // The other light still works afterwards.
   const sentFrom = side.sent.length;
   broker.deliver("z2m/hall-side", JSON.stringify({state: "OFF"}));
-  assert.deepEqual(port(side.sent.slice(sentFrom), 1).map((entry) => (entry.light as {kind: string}).kind), ["observed"]);
+  assert.deepEqual(port(side.sent.slice(sentFrom), 0).map((entry) => (entry.light as {kind: string}).kind), ["observed"]);
 });
 
 // Each node that announces itself as its Broker connects, with publishing on,
@@ -3928,7 +3943,7 @@ test("scene node: settings it can't use are an invalid configuration naming them
   }
 });
 
-test("room with a broker: publishes itself, announcing on every connect; output 1 quiet; a Status node left wired changes nothing", async (t) => {
+test("room with a broker: publishes itself, announcing on every connect; no publications output; a Status node left wired changes nothing", async (t) => {
   type Envelope = Array<Array<Record<string, unknown>> | Record<string, unknown> | null>;
   const broker = fakeBroker();
   builtNodes.set("broker-room", broker);
@@ -3953,10 +3968,10 @@ test("room with a broker: publishes itself, announcing on every connect; output 
   assert.ok(!node.statuses.some((status) => String((status as {text?: string}).text).includes("connected")), "the broker never sets the room's status");
   assert.deepEqual([...broker.subscriptions.keys()], ["homeassistant/status"]);
 
-  // A person's change: the control state goes to the broker, not output 1.
+  // A person's change: the control state goes to the broker; the light's command on output 1.
   broker.published.length = 0;
   const changed = await receive<Envelope>(node, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "wall", manual: true, values: {brightnessPct: 30}}});
-  assert.deepEqual(changed.map((envelope) => (envelope as Envelope)[0]), [null]);
+  assert.deepEqual(changed.map((envelope) => (envelope as Envelope).length), [2], "no publications output since 7.0");
   assert.deepEqual(broker.published.map(({topic, payload}) => [topic, payload]),
     [["home/hall/lighting/main/control", "{\"state\":\"manual\",\"owner\":null}"]]);
 
@@ -4205,7 +4220,7 @@ test("with a broker, each connect runs a node's own startup, not just its announ
   cover.sent.length = 0;
   broker.connect();
   // The room asks each light for a reading.
-  assert.deepEqual(port(room.sent, 1).map(({light}) => light), [{kind: "observe", target: "main"}]);
+  assert.deepEqual(port(room.sent, 0).map(({light}) => light), [{kind: "observe", target: "main"}]);
   // The cover controller reads its cover.
   assert.ok(port(cover.sent, 0).some((message) => (message.cover_command as {operation?: string} | undefined)?.operation === "observe"),
     JSON.stringify(cover.sent));
@@ -4221,7 +4236,7 @@ test("with a broker, each connect runs a node's own startup, not just its announ
   assert.ok(broker.published.some(({topic, payload}) => topic === "home/test/lighting/availability" && payload === "online"));
 });
 
-test("device adapters with a broker: their device's topics from the broker, commands to it, output 1 quiet, echoes still their own", async (t) => {
+test("device adapters with a broker: their device's topics from the broker, commands to it, no device output, echoes still their own", async (t) => {
   type Envelope = Array<Array<Record<string, unknown>> | Record<string, unknown> | null>;
   const port = (sent: unknown[], index: number) => sent.flatMap((envelope) => {
     const out = (envelope as Envelope)[index];
@@ -4248,22 +4263,22 @@ test("device adapters with a broker: their device's topics from the broker, comm
     ["z2m/hall-main/get", "{\"state\":\"\"}"], ["z2m/blind/get", "{\"position\":\"\"}"], ["shellyplus2pm-test/command/cover:0", "status_update"]]);
   assert.deepEqual(broker.published.slice(3).map(({topic}) => topic), ["shellyplus1-test/rpc", "shellyplus1-test/command"]);
   // Its own read answers no command of the controller's.
-  assert.equal(port(shellyCover.sent, 1).length, 0);
+  assert.equal(port(shellyCover.sent, 0).length, 0);
   broker.published.length = 0;
 
   // The room's command: published on the light's /set, nothing on output 1.
   const sent = await receive<Envelope>(light, {light: {kind: "command", target: "main", state: "ON", brightnessPct: 25, transitionSeconds: 1, source: "wall", id: "1"}});
-  assert.deepEqual(port(sent, 0), []);
+  assert.ok(sent.every((envelope) => (envelope as unknown[]).length === 1), "its one output since 7.0: no device output");
   assert.deepEqual(broker.published, [{topic: "z2m/hall-main/set", payload: "{\"state\":\"ON\",\"brightness\":64,\"transition\":1}", retain: false}]);
   // Its own command back through its subscription is its own; someone else's is external; the report is a reading.
   light.sent.length = 0;
   broker.deliver("z2m/hall-main/set", "{\"state\":\"ON\",\"brightness\":64,\"transition\":1}");
-  assert.deepEqual(port(light.sent, 1), [], "its own echo");
+  assert.deepEqual(port(light.sent, 0), [], "its own echo");
   broker.deliver("z2m/hall-main/set", "{\"state\":\"OFF\"}");
-  assert.deepEqual(port(light.sent, 1).map(({light: reading}) => (reading as {kind: string}).kind), ["external"]);
+  assert.deepEqual(port(light.sent, 0).map(({light: reading}) => (reading as {kind: string}).kind), ["external"]);
   light.sent.length = 0;
   broker.deliver("z2m/hall-main", "{\"state\":\"OFF\",\"brightness\":64}");
-  assert.deepEqual(port(light.sent, 1).map(({light: reading}) => (reading as {kind: string; on: boolean}).kind), ["observed"]);
+  assert.deepEqual(port(light.sent, 0).map(({light: reading}) => (reading as {kind: string; on: boolean}).kind), ["observed"]);
   // Another device named under it ("hall-main/spots") never reaches it.
   const traced = traces(light).length;
   broker.deliver("z2m/hall-main/spots", "{\"state\":\"ON\"}");
@@ -4282,14 +4297,14 @@ test("device adapters with a broker: their device's topics from the broker, comm
   // The covers: their device's reports from the broker become readings.
   z2mCover.sent.length = 0;
   broker.deliver("z2m/blind", "{\"position\":40,\"state\":\"STOP\"}");
-  assert.ok(port(z2mCover.sent, 1).length > 0, "a zigbee2mqtt cover reading");
+  assert.ok(port(z2mCover.sent, 0).length > 0, "a zigbee2mqtt cover reading");
   shellyCover.sent.length = 0;
   broker.deliver("shellyplus2pm-test/status/cover:0", "{\"id\":0,\"state\":\"stopped\",\"current_pos\":30,\"pos_control\":true}");
-  assert.deepEqual(port(shellyCover.sent, 1).map(({cover}) => [(cover as {position: number}).position]), [[30]]);
+  assert.deepEqual(port(shellyCover.sent, 0).map(({cover}) => [(cover as {position: number}).position]), [[30]]);
   // A cover command: to the broker.
   broker.published.length = 0;
   const observe = await receive<Envelope>(shellyCover, {cover_command: {operation: "observe", requestId: "r", generation: 1, attempt: 1}});
-  assert.deepEqual(port(observe, 0), []);
+  assert.deepEqual(observe, [], "nothing on its output: the command goes to the broker");
   assert.deepEqual(broker.published, [{topic: "shellyplus2pm-test/command/cover:0", payload: "status_update", retain: false}]);
 });
 
@@ -4325,8 +4340,8 @@ test("shelly switch node with a Target: the room's commands switch its relay, re
   const sentFrom = node.sent.length;
   broker.deliver("shellyplus1-test/status/switch:0", JSON.stringify({id: 0, output: true, source: "MQTT"}));
   const report = node.sent.slice(sentFrom);
-  assert.deepEqual(port(report, 2).map(({light}) => [(light as {kind: string}).kind, (light as {on: boolean}).on]), [["observed", true]]);
-  assert.deepEqual(port(report, 1), [], "nothing for the switch policy");
+  assert.deepEqual(port(report, 1).map(({light}) => [(light as {kind: string}).kind, (light as {on: boolean}).on]), [["observed", true]]);
+  assert.deepEqual(port(report, 0), [], "nothing for the switch policy");
   assert.deepEqual(node.errors, []);
 });
 
@@ -4524,4 +4539,82 @@ test("7.0 (C2): two topic roots in one process don't leak: each runtime's nodes 
   assert.deepEqual([roots(site.broker), roots(home.broker), roots(other.broker)], [["site-a/house"], ["home"], ["site-b"]]);
   assert.ok(site.broker.subscriptions.has("site-a/house/living_room/motion/delay/set"));
   assert.ok(home.broker.subscriptions.has("home/living_room/motion/delay/set"));
+});
+
+// 7.0's renames: each module's new type, and its name before 7.0.
+const RENAMES: Array<[NodeInitializer, string, string]> = [
+  [registerZ2mLight, "home-device-z2m-light", "home-z2m-light"], [registerZ2mCover, "home-device-z2m-cover", "home-z2m-cover"],
+  [registerZ2mSensor, "home-device-z2m-sensor", "home-z2m-sensor"], [registerZ2mPower, "home-device-z2m-power", "home-z2m-power"],
+  [registerShellySwitch, "home-device-shelly-switch", "home-shelly-switch"], [registerShellyCover, "home-device-shelly-cover", "home-shelly-cover"],
+  [registerShellyPower, "home-device-shelly-power", "home-shelly-power"], [registerWled, "home-device-wled", "home-wled"],
+  [registerSonyBravia, "home-device-sony-bravia", "home-sony-bravia"],
+  [registerEverythingPresenceOne, "home-device-everything-presence-one", "home-everything-presence-one"],
+  [registerApolloRPro1, "home-device-apollo-r-pro-1", "home-apollo-r-pro-1"],
+  [registerRoom, "home-lighting-room-controller", "home-room-lighting-controller"], [registerOccupancy, "home-lighting-occupancy", "home-occupancy-fusion"],
+  [registerMotion, "home-lighting-motion-policy", "home-motion-lighting-policy"], [registerSwitch, "home-lighting-switch-policy", "home-switch-lighting-policy"],
+  [registerCircadian, "home-lighting-circadian-policy", "home-circadian-lighting-policy"], [registerScene, "home-lighting-scene", "home-scene"],
+  [registerDisplay, "home-theatre-display-controller", "home-display-mode-controller"], [registerAvr, "home-theatre-avr-controller", "home-avr-controller"],
+  [registerSource, "home-theatre-source-controller", "home-source-capability-controller"],
+  [registerBacklighting, "home-theatre-backlighting-controller", "home-backlighting-controller"],
+  [registerActivityLighting, "home-theatre-lighting-controller", "home-activity-lighting-controller"]
+];
+
+test("7.0's renames: each of the 22 registers its new type first, then its name before 7.0, with the same credentials", () => {
+  assert.equal(RENAMES.length, 22);
+  for (const [register, newType, oldType] of RENAMES) {
+    const registered: Array<[string, unknown]> = [];
+    register({nodes: {registerType: (name: string, _ctor: unknown, options?: unknown) => registered.push([name, options])},
+      settings: {}, log: {error() {}}, events: new EventEmitter()} as unknown as Parameters<NodeInitializer>[0]);
+    assert.deepEqual(registered.map(([name]) => name), [newType, oldType], newType);
+    assert.deepEqual(registered[1]![1], registered[0]![1], `${oldType}: the same credentials`);
+  }
+});
+
+test("7.0's renames: a node of its old type runs the same, says once it was renamed, and keeps its 6.x ports", async (t) => {
+  const timeless = (value: unknown) => JSON.parse(JSON.stringify(value).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>"));
+  // The same node twice, as its new type and its old, each with its own broker; `act` gives each the same input.
+  const both = async (register: NodeInitializer, oldType: string, config: Record<string, unknown>,
+    act: (node: RuntimeNode, broker: ReturnType<typeof fakeBroker>) => Promise<void>) => {
+    const sent: unknown[][] = [];
+    for (const type of [undefined, oldType]) {
+      const {config: withId, broker} = withBroker({...config, id: `${config.id}-${type ? "old" : "new"}`});
+      const node = new (runtime(register, {}, type ? {type} : {}).Constructor)(withId);
+      t.after(() => close(node));
+      assert.deepEqual(node.errors, [], oldType);
+      broker.connect();
+      await settle();
+      const renamed = node.warnings.filter((warning) => /^renamed in 7\.0 to /.test(String(warning))).length;
+      assert.equal(renamed, type ? 1 : 0, `${oldType}: ${type ? "the old type says once it was renamed" : "the new type says nothing"}`);
+      node.sent.length = 0;
+      await act(node, broker);
+      sent.push(timeless(node.sent));
+    }
+    return sent as [unknown[], unknown[]];
+  };
+  // The six that dropped their first port: the old type's sends are the new type's with a quiet port 1 before them.
+  const shifted = async (...args: Parameters<typeof both>) => {
+    const [now, before] = await both(...args);
+    assert.ok(now.length > 0, `${args[1]}: sends something`);
+    assert.deepEqual(before, now.map((envelope) => [null, ...(envelope as unknown[])]), args[1]);
+  };
+  const viaInput = (msg: Record<string, unknown>) => async (node: RuntimeNode) => {
+    const sent = await receive<unknown>(node, structuredClone(msg));
+    node.sent.push(...sent);
+  };
+  const viaBroker = (topic: string, payload: string) => async (_node: RuntimeNode, broker: ReturnType<typeof fakeBroker>) => broker.deliver(topic, payload);
+  await shifted(registerRoom, "home-room-lighting-controller", {id: "r8", area: "test", targets: "[{\"id\":\"main\"}]", homeAssistant: "off"},
+    viaInput({lighting: {kind: "intent", targets: ["main"], state: "ON", source: "wall"}}));
+  await shifted(registerZ2mLight, "home-z2m-light", {id: "l8", target: "main", baseTopic: "z2m", friendlyName: "hall"},
+    viaInput({light: {kind: "command", target: "main", state: "ON", source: "wall", id: "1"}}));
+  await shifted(registerZ2mCover, "home-z2m-cover", {id: "c8", baseTopic: "z2m", friendlyName: "blind"},
+    viaBroker("z2m/blind", JSON.stringify({position: 30, state: "OPEN"})));
+  await shifted(registerShellyCover, "home-shelly-cover", {id: "sc8", topicPrefix: "shellyplus2pm-test", channel: "0"},
+    viaBroker("shellyplus2pm-test/status/cover:0", JSON.stringify({id: 0, state: "stopped", current_pos: 30, pos_control: true})));
+  await shifted(registerShellySwitch, "home-shelly-switch", {id: "ss8", topicPrefix: "shellyplus1-test", channel: "0", mode: "detached", target: "main"},
+    viaInput({light: {kind: "command", target: "main", state: "ON", source: "wall", id: "1"}}));
+  await shifted(registerDisplay, "home-display-mode-controller", {id: "d8", ...displayConfig}, viaInput({display: {kind: "startup"}}));
+  // The others keep their ports: the same sends.
+  const [now, before] = await both(registerMotion, "home-motion-lighting-policy", {id: "m8", ...motionConfig},
+    viaInput({source: "occupancy", payload: {occupied: true}}));
+  assert.deepEqual(before, now);
 });

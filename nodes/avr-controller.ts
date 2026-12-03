@@ -35,6 +35,7 @@ import {publishingArea} from "../lib/topic-names";
 import {publishesState} from "../lib/publishing-node";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
+import {registerRenamed} from "./renamed";
 import {publishingChoice} from "../lib/home-assistant-setting";
 
 interface AvrControllerConfig extends NodeDef {
@@ -268,7 +269,9 @@ const registerAvrController: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-avr-controller", HomeAvrController);
+  RED.nodes.registerType("home-theatre-avr-controller", HomeAvrController);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-avr-controller", newType: "home-theatre-avr-controller"}, HomeAvrController as never);
 };
 
 export = registerAvrController;

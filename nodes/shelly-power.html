@@ -1,5 +1,5 @@
 <script type="text/javascript">
-  RED.nodes.registerType("home-shelly-power", {
+  RED.nodes.registerType("home-device-shelly-power", {
     category: "home devices",
     paletteLabel: "shelly power",
     color: "#e2d96e",
@@ -26,7 +26,7 @@
   });
 </script>
 
-<script type="text/html" data-template-name="home-shelly-power">
+<script type="text/html" data-template-name="home-device-shelly-power">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
   <div class="form-row"><label for="node-input-topicPrefix">MQTT topic prefix</label><input type="text" id="node-input-topicPrefix" placeholder="the device's ID, e.g. shellyplus1pm-a8032ab12345"></div>
@@ -34,7 +34,7 @@
   <div class="form-tips">On the device: turn on MQTT, with its RPC status notifications. The node subscribes to the switch's topics itself: no MQTT in or change nodes.</div>
 </script>
 
-<script type="text/html" data-help-name="home-shelly-power">
+<script type="text/html" data-help-name="home-device-shelly-power">
   <p>Reads the power metered on a Shelly Gen2 or later switch channel, for whatever judges it: a <b>home display mode
     controller</b> (its projector's power) or a <b>home scene</b> (its <b>End below</b>). Over the device's own MQTT
     API: no HTTP, no function nodes, and never Home Assistant.</p>
@@ -60,4 +60,9 @@
   </ul>
   <h3>By wire</h3>
   <p>A flow sends it this package's own messages (above). It reads its device's topics itself, through its Broker: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node's message is refused the same way, with <code>Status node not used</code> on its status: since 7.0 the node runs its startup as its Broker connects. Remove the Status node.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-shelly-power", "home-device-shelly-power");
 </script>

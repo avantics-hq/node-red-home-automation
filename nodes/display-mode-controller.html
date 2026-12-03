@@ -1,5 +1,5 @@
 <script type="text/javascript">
-  RED.nodes.registerType("home-display-mode-controller", {
+  RED.nodes.registerType("home-theatre-display-controller", {
     category: "home theatre",
     paletteLabel: "display",
     color: "#c7d9f1",
@@ -70,14 +70,14 @@
       if (String($("#node-input-projectorPowerMeterHost").val() || "").trim() === "") this.projectorMeterHost = "";
     },
     inputs: 1,
-    outputs: 3,
-    outputLabels: ["unused since 7.0: projector power goes on output 3 as set_power", "state and results", "device commands: the TV's, the screen's, the projector's set_power, and its power queries"],
+    outputs: 2,
+    outputLabels: ["state and results", "device commands: the TV's, the screen's, the projector's set_power, and its power queries"],
     icon: "font-awesome/fa-television",
     label: function () { return this.name || (this.area ? this.area + " " : "") + "display mode"; }
   });
 </script>
 
-<script type="text/html" data-template-name="home-display-mode-controller">
+<script type="text/html" data-template-name="home-theatre-display-controller">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
   <div class="form-row removed-tvHost"><label for="node-input-tvHost">TV host</label><input type="text" id="node-input-tvHost"></div>
@@ -110,7 +110,7 @@
   <div class="form-row"><label for="node-input-projectorPowerFallback">Projector power is fallback</label><input type="checkbox" id="node-input-projectorPowerFallback"></div>
 </script>
 
-<script type="text/html" data-help-name="home-display-mode-controller">
+<script type="text/html" data-help-name="home-theatre-display-controller">
   <p>Owns Bravia power, projector lamp power and projector-screen position for <code>off</code>, <code>tv</code> and <code>projector</code> modes.</p>
   <p>Switching between the TV and the projector is make before break, so a source that is already playing keeps a
     picture: for the projector, the lamp starts and warms up, then the screen opens, and the TV goes to standby last;
@@ -157,4 +157,9 @@
     <b>Maximum idempotent attempts</b> in all, and then the request fails with reason <code>no-reading</code>, naming
     the device.</p>
   <p>An unsolicited physical-state change after readiness latches manual ownership. The controller observes and reports it without issuing corrective commands; a newer activity intent resumes automation.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-display-mode-controller", "home-theatre-display-controller", {dropped: {outputs: 3, outputLabels: ["unused since 7.0: projector power goes on output 3 as set_power", "state and results", "device commands: the TV's, the screen's, the projector's set_power, and its power queries"]}});
 </script>

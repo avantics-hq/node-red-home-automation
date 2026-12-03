@@ -111,14 +111,13 @@
   },
   {
     "id": "example-cover-control-adapter",
-    "type": "home-z2m-cover",
+    "type": "home-device-z2m-cover",
     "name": "",
     "baseTopic": "zigbee2mqtt",
     "friendlyName": "<your cover>",
     "x": 420,
     "y": 320,
     "wires": [
-      [],
       [
         "example-cover-control-cover"
       ]

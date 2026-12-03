@@ -6,6 +6,7 @@ import {safeReason} from "../lib/transports/http-json";
 import {invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
 import {inputNotice} from "./input-notice";
+import {registerRenamed} from "./renamed";
 import type {BrokerNode} from "./mqtt-broker-link";
 
 interface WledNodeConfig extends NodeDef {
@@ -90,7 +91,9 @@ const registerWled: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-wled", HomeWled);
+  RED.nodes.registerType("home-device-wled", HomeWled);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-wled", newType: "home-device-wled"}, HomeWled as never);
 };
 
 export = registerWled;

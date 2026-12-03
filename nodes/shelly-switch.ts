@@ -11,6 +11,7 @@ import {
 } from "../lib/shelly-switch";
 import {guarded, invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
+import {registerRenamed} from "./renamed";
 import type {BrokerNode} from "./mqtt-broker-link";
 
 interface ShellySwitchNodeConfig extends NodeDef {
@@ -58,8 +59,10 @@ const registerShellySwitch: NodeInitializer = (RED) => {
       // readings on output 2: for the switch lighting policy when detached,
       // the relay's state otherwise; with a Target, the light's readings for
       // the room on output 3.
+      // Its commands to the device, through its Broker. Its outputs since 7.0
+      // (renamed): readings first; the old type puts back its quiet output 1.
+      side.publish(result.publications);
       const outputs = [
-        side.publish(result.publications),
         result.readings.length ? result.readings.map((reading) => ({payload: undefined, ...reading})) : null,
         result.lightReadings.length ? result.lightReadings.map((reading) => ({payload: undefined, light: reading})) : null
       ];
@@ -85,7 +88,9 @@ const registerShellySwitch: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-shelly-switch", HomeShellySwitch);
+  RED.nodes.registerType("home-device-shelly-switch", HomeShellySwitch);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-shelly-switch", newType: "home-device-shelly-switch", droppedFirstOutput: true}, HomeShellySwitch as never);
 };
 
 export = registerShellySwitch;

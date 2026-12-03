@@ -28,6 +28,7 @@ import {homeAssistantSetting} from "../lib/home-assistant-setting";
 import {brokerLink, type BrokerNode} from "./mqtt-broker-link";
 import {homeAssistantDiscovery, type HomeAssistantDiscovery} from "./home-assistant-discovery";
 import {ID_SCHEMES, discoveryPrefixSetting} from "../lib/ha-discovery";
+import {registerRenamed} from "./renamed";
 import {publishingArea} from "../lib/topic-names";
 
 interface RoomControllerConfig extends NodeDef {
@@ -194,16 +195,15 @@ const registerRoomController: NodeInitializer = (RED) => {
       // With a broker, the publications go to it, and output 1 is quiet.
       if (homeAssistant) homeAssistant.publish(result.outputs);
       // Output 1: MQTT publications (control states, availability,
-      // discovery). Output 2: light commands, for the lights' adapters.
-      // Output 3: each light's reading passed on with its control state, for
-      // activity lighting.
+      // discovery, before 7.0). Output 1: light commands, for the lights'
+      // adapters. Output 2: each light's reading passed on with its control
+      // state, for activity lighting.
       const reading = isLightReading(msg.light) && msg.light.kind === "observed" &&
         controllerConfig.targets.some(({id}) => id === (msg.light as {target: string}).target) ? msg.light : null;
       const control = reading ? result.status.control[reading.target] : undefined;
+      // Its outputs since 7.0 (renamed): light commands, then readings. The
+      // old type puts back its quiet output 1, so no saved wire moves.
       const outputs = [
-        // Output 1 is quiet since 7.0 (its MQTT goes through the Broker); it
-        // stays so no saved wire moves.
-        null,
         result.commands.length ? result.commands.map((light) => ({payload: undefined, light})) : null,
         reading ? {payload: undefined, light: {...reading, control, manual: control === "manual"}} : null
       ];
@@ -253,7 +253,9 @@ const registerRoomController: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-room-lighting-controller", HomeRoomLightingController);
+  RED.nodes.registerType("home-lighting-room-controller", HomeRoomLightingController);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-room-lighting-controller", newType: "home-lighting-room-controller", droppedFirstOutput: true}, HomeRoomLightingController as never);
 };
 
 export = registerRoomController;

@@ -19,6 +19,7 @@ import {areaId, publishingArea} from "../lib/topic-names";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, wasDeleted, whenFlowsStarted, type InputMessage, type Send} from "./adapter";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
+import {registerRenamed} from "./renamed";
 import {publishingChoice} from "../lib/home-assistant-setting";
 
 interface SceneNodeConfig extends NodeDef {
@@ -157,7 +158,9 @@ const registerScene: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-scene", HomeScene);
+  RED.nodes.registerType("home-lighting-scene", HomeScene);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-scene", newType: "home-lighting-scene"}, HomeScene as never);
 };
 
 export = registerScene;

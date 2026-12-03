@@ -26,7 +26,7 @@
     var saved = !$("#node-input-homeAssistant").length && (node.homeAssistant === null || node.homeAssistant === undefined);
     return publishChoice(node) !== "off" || (saved && (on(node.publishState) || on(node.discovery)));
   }
-  RED.nodes.registerType("home-motion-lighting-policy", {
+  RED.nodes.registerType("home-lighting-motion-policy", {
     category: "home lighting",
     paletteLabel: "motion policy",
     color: "#d8bfd8",
@@ -102,7 +102,7 @@
   })();
 </script>
 
-<script type="text/html" data-template-name="home-motion-lighting-policy">
+<script type="text/html" data-template-name="home-lighting-motion-policy">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
   <div class="form-row"><label for="node-input-onTargets">ON targets</label><input type="text" id="node-input-onTargets"></div>
@@ -124,7 +124,7 @@
   <div class="form-row publish-discovery"><label for="node-input-discoveryPrefix">Discovery prefix</label><input type="text" id="node-input-discoveryPrefix"></div>
 </script>
 
-<script type="text/html" data-help-name="home-motion-lighting-policy">
+<script type="text/html" data-help-name="home-lighting-motion-policy">
   <p>Turns normalised occupancy, illuminance and enable-state events into <code>msg.lighting</code> intents: ON when
     the room is occupied and dark enough, and OFF once it has been vacant for the vacancy time. The OFF intent carries
     <code>vacantSince</code>, so the room lighting controller keeps any light a person set after the room went
@@ -202,4 +202,9 @@
     its output needs its Broker chosen; then delete the MQTT out it fed, the MQTT in on its set topics and any Status node wired to it.</p>
   <h3>By wire</h3>
   <p>Send it <code>msg.source = "area-enabled"</code> with <code>true</code> or <code>false</code>, or <code>"delay"</code> with seconds: a flow's input is the package's own messages, and its MQTT topics are its Broker's. Since 7.0, a set topic sent by wire (as from an MQTT in node) isn't acted on: the node warns once per deploy, naming the message to send, and shows <code>topic by wire not used</code> on its status. Its Broker reads the topic itself; remove the MQTT in node. A Status node's message isn't acted on either, as the node runs its startup as its Broker connects: it warns once per deploy and shows <code>Status node not used</code>. Remove the Status node.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-motion-lighting-policy", "home-lighting-motion-policy");
 </script>

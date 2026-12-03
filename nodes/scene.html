@@ -53,7 +53,7 @@
       var saved = !$("#node-input-homeAssistant").length && (node.homeAssistant === null || node.homeAssistant === undefined);
       return publishChoice(node) !== "off" || (saved && (on(node.publishState) || on(node.discovery)));
     }
-    RED.nodes.registerType("home-scene", {
+    RED.nodes.registerType("home-lighting-scene", {
       category: "home lighting",
       color: "#e2d96e",
       defaults: {
@@ -66,7 +66,7 @@
           var self = this;
           var clash = false;
           RED.nodes.eachNode(function (other) {
-            if (other.type === "home-scene" && other.id !== self.id && topicName(other.name) === own) clash = true;
+            if ((other.type === "home-lighting-scene" || other.type === "home-scene") && other.id !== self.id && topicName(other.name) === own) clash = true;
           });
           return clash ? "another scene has this name" : true;
         }},
@@ -137,7 +137,7 @@
   })();
 </script>
 
-<script type="text/html" data-template-name="home-scene">
+<script type="text/html" data-template-name="home-lighting-scene">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name" placeholder="Bath, for example"></div>
   <div class="form-row"><label for="node-input-lights">Lights</label><input type="text" id="node-input-lights" placeholder='[{"area":"gym","target":"main","state":"OFF"}]'></div>
   <div class="form-row"><label for="node-input-safetyHours">Safety timer (hours)</label><input type="number" id="node-input-safetyHours" min="0" step="0.25"> <span>(0: off)</span></div>
@@ -160,7 +160,7 @@
   <div class="form-row publish-discovery"><label for="node-input-discoveryPrefix">Discovery prefix</label><input type="text" id="node-input-discoveryPrefix"></div>
 </script>
 
-<script type="text/html" data-help-name="home-scene">
+<script type="text/html" data-help-name="home-lighting-scene">
   <p>One scene, such as <i>Bath</i> or <i>Exercise mode</i>. While it is on, it holds some of a room's lights on or
     off with the values it gives them, and pauses motion lighting. When it ends, it lets them go, and each room gives
     its lights back what they were before the scene (or to a scene that is still on beneath it). It reaches lights
@@ -240,4 +240,9 @@
     <b>home-assistant</b>, <b>deleted</b> or what the end gave; <b>off</b> before it has run.</p>
   <h3>By wire</h3>
   <p>Send it <code>msg.scene = {kind: "start"}</code> or <code>{kind: "end"}</code>: a flow's input is the package's own messages, and its MQTT topics are its Broker's. Since 7.0, a set topic sent by wire (as from an MQTT in node) isn't acted on: the node warns once per deploy, naming the message to send, and shows <code>topic by wire not used</code> on its status. Its Broker reads the topic itself; remove the MQTT in node. A Status node's message isn't acted on either, as the node starts as the flows start and announces as its Broker connects: it warns once per deploy and shows <code>Status node not used</code>. Remove the Status node.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-scene", "home-lighting-scene");
 </script>

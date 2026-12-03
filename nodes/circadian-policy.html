@@ -26,7 +26,7 @@
       var saved = !$("#node-input-homeAssistant").length && (node.homeAssistant === null || node.homeAssistant === undefined);
       return publishChoice(node) !== "off" || (saved && (on(node.publishState) || on(node.discovery)));
     }
-    RED.nodes.registerType("home-circadian-lighting-policy", {
+    RED.nodes.registerType("home-lighting-circadian-policy", {
       category: "home lighting",
       paletteLabel: "circadian policy",
       color: "#ffd27f",
@@ -104,7 +104,7 @@
   })();
 </script>
 
-<script type="text/html" data-template-name="home-circadian-lighting-policy">
+<script type="text/html" data-template-name="home-lighting-circadian-policy">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-houseSchedule">Schedule</label><input type="text" id="node-input-houseSchedule"></div>
   <div class="form-row circadian-own-times"><label for="node-input-wakeTime">Wake time</label><input type="text" id="node-input-wakeTime" placeholder="07:00"></div>
@@ -131,7 +131,7 @@
   <div class="form-row publish-discovery"><label for="node-input-discoveryPrefix">Discovery prefix</label><input type="text" id="node-input-discoveryPrefix"></div>
 </script>
 
-<script type="text/html" data-help-name="home-circadian-lighting-policy">
+<script type="text/html" data-help-name="home-lighting-circadian-policy">
   <p>Works out how lights should look over the day and sends it to room lighting controllers as a <i>style</i>: a
     brightness and colour temperature for lights that nobody has set otherwise. Wire its first output to one or more
     room lighting controllers. A room without it styles nothing: its lights just go on and off.</p>
@@ -207,4 +207,9 @@
     its output needs its Broker chosen; then delete the MQTT out it fed, the MQTT in on its set topics and any Status node wired to it.</p>
   <h3>By wire</h3>
   <p>Send it <code>msg.lighting = {kind: "circadian"}</code> or <code>{kind: "sleep"}</code> with <code>enabled</code>, or <code>{kind: "schedule", wakeTime, bedTime}</code>: a flow's input is the package's own messages, and its MQTT topics are its Broker's. Since 7.0, a set topic sent by wire (as from an MQTT in node) isn't acted on: the node warns once per deploy, naming the message to send, and shows <code>topic by wire not used</code> on its status. Its Broker reads the topic itself; remove the MQTT in node. A Status node's message isn't acted on either, as the node starts as the flows start and announces as its Broker connects: it warns once per deploy and shows <code>Status node not used</code>. Remove the Status node.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-circadian-lighting-policy", "home-lighting-circadian-policy");
 </script>

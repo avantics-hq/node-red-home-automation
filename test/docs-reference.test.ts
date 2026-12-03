@@ -22,18 +22,20 @@ interface EditorDefinition {
 const nodeFiles = (JSON.parse(read("package.json")) as {"node-red": {nodes: Record<string, string>}})["node-red"].nodes;
 
 // The definition the editor registers, from the node's HTML, with the
-// editor's globals stubbed out.
+// editor's globals stubbed out: the first it registers (a renamed node's new
+// type, before its name before 7.0). `type` is the node's set in
+// package.json.
 function editorDefinition(type: string): EditorDefinition {
   const html = read(`nodes/${nodeFiles[type]!.split("/").pop()!.replace(/\.js$/, ".html")}`);
   let definition: EditorDefinition | undefined;
   const stub: unknown = new Proxy(function () {}, {get: () => stub, apply: () => stub});
   const RED = new Proxy({}, {
     get: (_, key) => key === "nodes"
-      ? {registerType: (registered: string, value: EditorDefinition) => { if (registered === type) definition = value; }}
+      ? {registerType: (_registered: string, value: EditorDefinition) => { if (!definition) definition = value; }}
       : stub
   });
   for (const [, script] of html.matchAll(/<script type="text\/javascript">([\s\S]*?)<\/script>/g)) {
-    runInNewContext(script!, {RED, $: stub, jQuery: stub, window: stub, document: stub});
+    runInNewContext(script!, {RED, $: stub, jQuery: stub, window: stub, document: stub, HomeRenamed: stub});
   }
   assert.ok(definition, `${type} registers no editor definition`);
   return definition;

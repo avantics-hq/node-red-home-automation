@@ -17,6 +17,7 @@ import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, 
 import {numberSetting} from "../lib/settings";
 import {backlightingEventFor, lightCommandFor} from "../lib/backlight-light";
 import {isLightReading} from "../lib/light-contract";
+import {registerRenamed} from "./renamed";
 import {inputNotice} from "./input-notice";
 
 interface BacklightingNodeConfig extends NodeDef {
@@ -168,7 +169,9 @@ const registerBacklightingController: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-backlighting-controller", HomeBacklightingController);
+  RED.nodes.registerType("home-theatre-backlighting-controller", HomeBacklightingController);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-backlighting-controller", newType: "home-theatre-backlighting-controller"}, HomeBacklightingController as never);
 };
 
 export = registerBacklightingController;

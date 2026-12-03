@@ -30,7 +30,7 @@
     var saved = !$("#node-input-homeAssistant").length && (node.homeAssistant === null || node.homeAssistant === undefined);
     return publishChoice(node) !== "off" || (saved && (on(node.publishState) || on(node.discovery)));
   }
-  RED.nodes.registerType("home-avr-controller", {
+  RED.nodes.registerType("home-theatre-avr-controller", {
     category: "home theatre",
     paletteLabel: "receiver",
     color: "#c7d9f1",
@@ -135,7 +135,7 @@
   })();
 </script>
 
-<script type="text/html" data-template-name="home-avr-controller">
+<script type="text/html" data-template-name="home-theatre-avr-controller">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
   <div class="form-row"><label for="node-input-receiverCommands">Receiver commands</label><select id="node-input-receiverCommands">
@@ -164,7 +164,7 @@
   <div class="form-row publish-discovery"><label for="node-input-discoveryPrefix">Discovery prefix</label><input type="text" id="node-input-discoveryPrefix"></div>
 </script>
 
-<script type="text/html" data-help-name="home-avr-controller">
+<script type="text/html" data-help-name="home-theatre-avr-controller">
   <p>Owns explicit power, main-zone, source and bounded volume commands for a receiver.</p>
   <p>With <b>Receiver commands</b> set to neutral (a new node's default), output 1 carries the receiver contract's
     <code>msg.avr_command = {operation: "query" | "power" | "main_zone" | "source" | "volume", power, mainZone, source,
@@ -220,4 +220,9 @@
   <p>When a theatre activity controller recovers after a restart, it probes this node with a refresh that has no
     request (the probe): with no request of its own, the node reads its device and answers on output 2 with
     <code>msg.theatre = {kind: "target_observation", target, observedAt, values}</code>, what the device shows.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-avr-controller", "home-theatre-avr-controller");
 </script>

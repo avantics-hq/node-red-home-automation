@@ -23,6 +23,7 @@ import {inputNotice} from "./input-notice";
 import {publishesState} from "../lib/publishing-node";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
+import {registerRenamed} from "./renamed";
 import {publishingChoice} from "../lib/home-assistant-setting";
 
 interface OccupancyFusionConfig extends NodeDef {
@@ -145,7 +146,9 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
 
   }
 
-  RED.nodes.registerType("home-occupancy-fusion", HomeOccupancyFusion);
+  RED.nodes.registerType("home-lighting-occupancy", HomeOccupancyFusion);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-occupancy-fusion", newType: "home-lighting-occupancy"}, HomeOccupancyFusion as never);
 };
 
 export = registerOccupancyFusion;

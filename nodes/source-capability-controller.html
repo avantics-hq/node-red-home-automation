@@ -1,5 +1,5 @@
 <script type="text/javascript">
-  RED.nodes.registerType("home-source-capability-controller", {
+  RED.nodes.registerType("home-theatre-source-controller", {
     category: "home theatre",
     paletteLabel: "source",
     color: "#c7d9f1",
@@ -21,7 +21,7 @@
   });
 </script>
 
-<script type="text/html" data-template-name="home-source-capability-controller">
+<script type="text/html" data-template-name="home-theatre-source-controller">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
   <div class="form-row"><label for="node-input-sources">Source capabilities</label><input type="text" id="node-input-sources"></div>
@@ -30,7 +30,7 @@
   <div class="form-row"><label for="node-input-maxAttempts">Maximum attempts</label><input type="number" id="node-input-maxAttempts"></div>
 </script>
 
-<script type="text/html" data-help-name="home-source-capability-controller">
+<script type="text/html" data-help-name="home-theatre-source-controller">
   <p>Coordinates configured source capabilities without containing source names, entity IDs or transport logic.</p>
   <p>Send <code>msg.sourceCapability</code> with <code>kind: "intent"</code>, a request ID, generation, source ID and <code>activate</code> or <code>deactivate</code> action. Adapter observations carry source status, timestamp, optional application identity and optional playback state.</p>
   <p>Source JSON maps deployment-owned IDs to <code>activation</code>, <code>deactivation</code> and <code>confirmation</code> capabilities. Control values are <code>command</code>, <code>external</code> or <code>unavailable</code>. Confirmation values are <code>available</code>, <code>active</code>, <code>application</code>, <code>playing</code> or <code>unavailable</code>.</p>
@@ -38,4 +38,9 @@
   <p>When a theatre activity controller recovers after a restart, it probes this node with a refresh that has no
     request (the probe): with no request of its own, the node reads its device and answers on output 2 with
     <code>msg.theatre = {kind: "target_observation", target, observedAt, values}</code>, what the device shows.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-source-capability-controller", "home-theatre-source-controller");
 </script>

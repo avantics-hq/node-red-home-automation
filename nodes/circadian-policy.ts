@@ -25,6 +25,7 @@ import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
 import {publishingChoice} from "../lib/home-assistant-setting";
 import {refusedEnables} from "./refused-enable";
+import {registerRenamed} from "./renamed";
 import {referencedSchedule} from "./shared-schedule";
 
 interface CircadianPolicyConfig extends NodeDef {
@@ -117,7 +118,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       const ids: string[] = [];
       RED.nodes.eachNode((entry) => {
         const room = entry as {id: string; type: string; area?: unknown};
-        if (room.type === "home-room-lighting-controller" && typeof room.area === "string" && publishing.area !== "" &&
+        if ((room.type === "home-lighting-room-controller" || room.type === "home-room-lighting-controller") && typeof room.area === "string" && publishing.area !== "" &&
           areaId(room.area) === areaId(publishing.area)) ids.push(room.id);
       });
       return ids;
@@ -225,7 +226,9 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
     updateStatus(transitionCircadian(context.get("state") as Partial<CircadianState> | undefined, {kind: "tick"}, policyConfig).status);
   }
 
-  RED.nodes.registerType("home-circadian-lighting-policy", HomeCircadianLightingPolicy);
+  RED.nodes.registerType("home-lighting-circadian-policy", HomeCircadianLightingPolicy);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-circadian-lighting-policy", newType: "home-lighting-circadian-policy"}, HomeCircadianLightingPolicy as never);
 };
 
 export = registerCircadianPolicy;

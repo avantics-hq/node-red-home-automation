@@ -76,7 +76,7 @@
   },
   {
     "id": "example-home-theatre-activity-activity-lighting-controller",
-    "type": "home-activity-lighting-controller",
+    "type": "home-theatre-lighting-controller",
     "name": "",
     "area": "",
     "profiles": "{\"off\":{\"targets\":[],\"values\":{}},\"tv\":{\"targets\":[\"main\"],\"values\":{\"brightnessPct\":25,\"colorTempKelvin\":2500}}}",
@@ -172,7 +172,7 @@
   },
   {
     "id": "example-home-theatre-activity-display-controller",
-    "type": "home-display-mode-controller",
+    "type": "home-theatre-display-controller",
     "name": "",
     "area": "",
     "tvHost": "",
@@ -196,7 +196,6 @@
     "x": 1380,
     "y": 200,
     "wires": [
-      [],
       [
         "example-home-theatre-activity-theatre-activity-controller"
       ],
@@ -226,7 +225,7 @@
   },
   {
     "id": "example-home-theatre-activity-sony-bravia",
-    "type": "home-sony-bravia",
+    "type": "home-device-sony-bravia",
     "name": "",
     "host": "",
     "timeoutMs": 5000,
@@ -240,7 +239,7 @@
   },
   {
     "id": "example-home-theatre-activity-screen-cover",
-    "type": "home-shelly-cover",
+    "type": "home-device-shelly-cover",
     "name": "",
     "broker": "example-mqtt-broker",
     "publishesThroughOutput": false,
@@ -249,7 +248,6 @@
     "x": 1880,
     "y": 160,
     "wires": [
-      [],
       [
         "example-home-theatre-activity-display-controller"
       ]
@@ -257,7 +255,7 @@
   },
   {
     "id": "example-home-theatre-activity-projector-power",
-    "type": "home-shelly-power",
+    "type": "home-device-shelly-power",
     "name": "",
     "broker": "example-mqtt-broker",
     "topicPrefix": "shellyplus1pm-a8032ab12347",
@@ -293,7 +291,7 @@
   },
   {
     "id": "example-home-theatre-activity-avr-controller",
-    "type": "home-avr-controller",
+    "type": "home-theatre-avr-controller",
     "name": "",
     "area": "",
     "sources": "[\"shield\", \"playstation\"]",
@@ -352,7 +350,7 @@
   },
   {
     "id": "example-home-theatre-activity-source-controller",
-    "type": "home-source-capability-controller",
+    "type": "home-theatre-source-controller",
     "name": "",
     "area": "",
     "sources": "{\"streamer\":{\"activation\":\"command\",\"deactivation\":\"command\",\"confirmation\":\"active\"}}",
@@ -430,7 +428,7 @@
   },
   {
     "id": "example-home-theatre-activity-backlighting-controller",
-    "type": "home-backlighting-controller",
+    "type": "home-theatre-backlighting-controller",
     "name": "",
     "area": "",
     "pollMs": 2000,
@@ -467,7 +465,7 @@
   },
   {
     "id": "example-home-theatre-activity-room",
-    "type": "home-room-lighting-controller",
+    "type": "home-lighting-room-controller",
     "name": "",
     "area": "",
     "idScheme": "node",
@@ -478,7 +476,6 @@
     "x": 1630,
     "y": 440,
     "wires": [
-      [],
       [
         "example-home-theatre-activity-room-light-main"
       ],
@@ -491,7 +488,7 @@
   },
   {
     "id": "example-home-theatre-activity-room-light-main",
-    "type": "home-z2m-light",
+    "type": "home-device-z2m-light",
     "name": "",
     "target": "main",
     "baseTopic": "zigbee2mqtt",
@@ -500,7 +497,6 @@
     "x": 1630,
     "y": 520,
     "wires": [
-      [],
       [
         "example-home-theatre-activity-room"
       ]

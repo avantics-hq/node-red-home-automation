@@ -86,7 +86,7 @@ try {
 // Home Assistant entities after it); the examples leave them for the user to
 // fill in.
 async function checkExamples() {
-  const expectedInvalid = new Set(["home-display-mode-controller", "home-sony-bravia", "home-device-broadlink-ir", "home-device-denon-avr", "home-theatre-state-contract"]);
+  const expectedInvalid = new Set(["home-theatre-display-controller", "home-device-sony-bravia", "home-device-broadlink-ir", "home-device-denon-avr", "home-theatre-state-contract"]);
   const examplesDir = join(dirname(require.resolve(`${packageName}/package.json`)), "examples");
   const statuses = new Map();
   RED.events.on("node-status", (event) => statuses.set(event.id, event.status));
@@ -134,11 +134,11 @@ async function checkExamples() {
 // on its status (E1).
 async function checkBrokerRequired() {
   const tab = {id: "smoke0required0tab", type: "tab", label: "broker required"};
-  const room = {id: "smoke0required0room", type: "home-room-lighting-controller", z: tab.id, name: "", area: "smoke",
+  const room = {id: "smoke0required0room", type: "home-lighting-room-controller", z: tab.id, name: "", area: "smoke",
     targets: "[{\"id\":\"main\"}]", homeAssistant: "state", broker: "", idScheme: "node", discoveryPrefix: "homeassistant", initialTransitionSeconds: 1,
-    wires: [[], [], []]};
-  const light = {id: "smoke0required0light", type: "home-z2m-light", z: tab.id, name: "", target: "main", baseTopic: "z2m", friendlyName: "smoke",
-    broker: "", wires: [[], []]};
+    wires: [[], []]};
+  const light = {id: "smoke0required0light", type: "home-device-z2m-light", z: tab.id, name: "", target: "main", baseTopic: "z2m", friendlyName: "smoke",
+    broker: "", wires: [[]]};
   const statuses = new Map();
   const listener = (event) => statuses.set(event.id, event.status);
   RED.events.on("node-status", listener);
@@ -172,8 +172,8 @@ async function checkBrokerLink() {
   const tab = {id: "smoke0link0tab", type: "tab", label: "broker link"};
   const brokerNode = {id: "smoke0link0broker", type: "mqtt-broker", name: "", broker: "broker.invalid", port: "1883", clientid: "", autoConnect: false,
     usetls: false, protocolVersion: "4", keepalive: "60", cleansession: true};
-  const room = {id: "smoke0link0room", type: "home-room-lighting-controller", z: tab.id, name: "", area: "smoke", targets: "[{\"id\":\"main\"}]",
-    homeAssistant: "discovery", broker: brokerNode.id, idScheme: "node", discoveryPrefix: "homeassistant", initialTransitionSeconds: 1, wires: [[], [], []]};
+  const room = {id: "smoke0link0room", type: "home-lighting-room-controller", z: tab.id, name: "", area: "smoke", targets: "[{\"id\":\"main\"}]",
+    homeAssistant: "discovery", broker: brokerNode.id, idScheme: "node", discoveryPrefix: "homeassistant", initialTransitionSeconds: 1, wires: [[], []]};
   const statuses = new Map();
   const listener = (event) => statuses.set(event.id, event.status);
   RED.events.on("node-status", listener);
