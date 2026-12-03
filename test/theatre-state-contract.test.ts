@@ -223,10 +223,13 @@ test("stale controller snapshots cannot overwrite a newer requested generation",
 });
 
 test("a contract area that isn't an identifier names topics and IDs by its ID", () => {
-  const living = normaliseStateContractConfig({...config, area: "Living Room", displayName: "", baseTopic: ""});
+  const living = normaliseStateContractConfig({...config, topicRoot: "home", area: "Living Room", displayName: "", baseTopic: ""});
   assert.equal(living.area, "Living Room");
   assert.equal(living.displayName, "Living Room");
   assert.equal(living.baseTopic, "home/living_room/theatre");
+  // The default base topic is named from the root it is given, never a kept one (C2).
+  assert.equal(normaliseStateContractConfig({...config, topicRoot: "site-a", area: "Living Room", baseTopic: ""}).baseTopic, "site-a/living_room/theatre");
+  assert.throws(() => normaliseStateContractConfig({...config, area: "Living Room", baseTopic: ""}), /topic root is required/);
   const topics = transitionTheatreStateContract(undefined, {theatreStateContract: {kind: "startup"}}, living, at(0)).publications.map(({topic}) => topic);
   assert.ok(topics.includes("homeassistant/select/living_room_theatre_activity/config"), topics.join());
   assert.ok(topics.every((topic) => !/[A-Z ]/.test(topic)), topics.join());

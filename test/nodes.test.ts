@@ -110,7 +110,8 @@ function runtime(
   credentials: Record<string, string> = {},
   // `flows`: other nodes deployed in the same flows (as their saved configs,
   // with their type), which eachNode lists too.
-  {contextStore = false, flows = []}: {contextStore?: boolean; flows?: Array<{id: string; type: string} & Record<string, unknown>>} = {}
+  // `settings`: Node-RED's settings.js, as RED.settings.
+  {contextStore = false, flows = [], settings}: {contextStore?: boolean; flows?: Array<{id: string; type: string} & Record<string, unknown>>; settings?: unknown} = {}
 ): {Constructor: RuntimeConstructor; events: EventEmitter; flowNodeIds: Set<string>} {
   let Constructor: RuntimeConstructor | undefined;
   const globalValues = new Map<string, unknown>([["MOTION_ENABLED_STATE", true]]);
@@ -126,6 +127,7 @@ function runtime(
   const flowConfigs = new Map<string, Record<string, unknown>>();
   let typeName = "";
   const RED = {
+    settings,
     events,
     nodes: {
       createNode(node: RuntimeNode, config?: {id?: string}) {
@@ -4500,4 +4502,26 @@ test("circadian and scene with a broker: their work runs once as the flows start
   broker.connect();
   assert.deepEqual([styles(), pauses()], [1, 1], "a reconnect only announces");
   assert.ok(broker.published.some(({topic, payload}) => topic === "home/test/scene/bath/state" && payload === "ON"));
+});
+
+test("7.0 (C2): two topic roots in one process don't leak: each runtime's nodes publish under their own", async (t) => {
+  const run = async (root: string | undefined, id: string) => {
+    const {config, broker} = withBroker({id, area: "Living Room", onTargets: "[\"main\"]", homeAssistant: "state"});
+    const node = new (runtime(registerMotion, {}, {settings: root === undefined ? {} : {homeAutomation: {topicRoot: root}}}).Constructor)(config);
+    t.after(() => close(node));
+    assert.deepEqual(node.errors, []);
+    return {node, broker};
+  };
+  // Built in turn, then connected and driven interleaved.
+  const site = await run("site-a/house", "motion-root-site");
+  const home = await run(undefined, "motion-root-home");
+  const other = await run("site-b", "motion-root-other");
+  for (const {broker} of [site, home, other]) broker.connect();
+  for (const {node} of [home, site, other]) await receive(node, {source: "delay", payload: 300});
+  // Its own topics (discovery's are under Home Assistant's prefix, apart from the root).
+  const roots = (broker: ReturnType<typeof fakeBroker>) => [...new Set(broker.published.filter(({topic}) => !topic.startsWith("homeassistant/"))
+    .map(({topic}) => topic.split("/living_room/")[0]))];
+  assert.deepEqual([roots(site.broker), roots(home.broker), roots(other.broker)], [["site-a/house"], ["home"], ["site-b"]]);
+  assert.ok(site.broker.subscriptions.has("site-a/house/living_room/motion/delay/set"));
+  assert.ok(home.broker.subscriptions.has("home/living_room/motion/delay/set"));
 });

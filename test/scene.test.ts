@@ -102,7 +102,7 @@ test("after a restart it stays on with its timer, or ends at once if its time ra
 });
 
 test("Home Assistant: a switch per scene, its state, and ON or OFF on its set topic", () => {
-  const publishing = {area: "lounge", name: "Exercise mode", publishState: true, discovery: true, discoveryPrefix: "homeassistant", nodeId: "s1", idScheme: "node" as const};
+  const publishing = {topicRoot: "home", area: "lounge", name: "Exercise mode", publishState: true, discovery: true, discoveryPrefix: "homeassistant", nodeId: "s1", idScheme: "node" as const};
   const [entry] = sceneDiscovery(publishing);
   const config = JSON.parse(entry!.payload) as Record<string, unknown>;
   assert.equal(entry!.topic, "homeassistant/switch/nrha_s1_scene_exercise_mode/config");

@@ -1,6 +1,6 @@
 "use strict";
 
-import {configureTopicRoot} from "./topic-root";
+import {topicRoot} from "./topic-root";
 import {NOT_PUBLISHING, NOT_PUBLISHING_NOTE, NOT_PUBLISHING_WARNING, STATUS_NODE_REFUSED, inputNotice} from "./input-notice";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {
@@ -72,7 +72,6 @@ function parseTargets(value: unknown): RoomTarget[] {
 
 const registerRoomController: NodeInitializer = (RED) => {
   // Its topics' root, from settings.js.
-  configureTopicRoot(RED);
   function HomeRoomLightingController(this: RoomControllerNode, config: RoomControllerConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -117,6 +116,7 @@ const registerRoomController: NodeInitializer = (RED) => {
         if (!broker) throw new Error("its MQTT broker node isn't in the flows: choose one, or set Publish to Don't publish");
       }
       controllerConfig = {
+        topicRoot: topicRoot(RED),
         nodeId: node.id,
         // Not set: a node saved before node IDs, which keeps its area-named
         // entities. The editor gives new nodes "node".

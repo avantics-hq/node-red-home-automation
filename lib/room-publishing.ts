@@ -25,12 +25,14 @@ import {
 } from "./room-lighting-discovery";
 import {areaId} from "./topic-names";
 
-type PublishSettings = {area: string; publishState?: boolean; discovery?: boolean};
+type PublishSettings = {topicRoot: string; area: string; publishState?: boolean; discovery?: boolean};
 
 // What the room's publishing needs beyond the controller's own settings: the
 // Node-RED node it runs in and how it names its Home Assistant device and
 // entity. Absent means the area scheme every room used before node IDs.
 export interface RoomPublishingConfig {
+  // Its topics' root (settings.js homeAutomation.topicRoot).
+  topicRoot: string;
   nodeId?: string;
   idScheme?: IdScheme;
   // Where Home Assistant listens for discovery. Absent means its default.
@@ -58,8 +60,8 @@ function discoveryConfig(config: PublishingRoomConfig): RoomDiscoveryConfig {
 export function roomRetainedTopics(config: PublishingRoomConfig): string[] {
   const topics = areaId(config.area) ? roomDiscovery(discoveryConfig(config), targetIds(config)).map(({topic}) => topic) : [];
   if (roomPublishesState(config)) {
-    topics.push(roomAvailabilityTopic(config.area));
-    topics.push(...config.targets.map((target) => roomControlTopic(config.area, target.id)));
+    topics.push(roomAvailabilityTopic(config));
+    topics.push(...config.targets.map((target) => roomControlTopic(config, target.id)));
   }
   return topics;
 }
@@ -112,13 +114,13 @@ function roomDiscoveryOutputs(config: PublishingRoomConfig): RoomOutput[] {
 // publish them.
 export function roomStartingOutputs(config: PublishingRoomConfig): RoomOutput[] {
   const entries = roomPublishesDiscovery(config) ? roomDiscoveryOutputs(config) : [];
-  return [...oldCircadianClears(config), ...entries, ...(roomPublishesState(config) ? [roomAvailabilityMessage(config.area, true)] : [])];
+  return [...oldCircadianClears(config), ...entries, ...(roomPublishesState(config) ? [roomAvailabilityMessage(config, true)] : [])];
 }
 
 // At the startup message: as at the flows start, and with discovery off,
 // its entries removed.
 function roomStartupOutputs(config: PublishingRoomConfig): RoomOutput[] {
-  return [...oldCircadianClears(config), ...roomDiscoveryOutputs(config), ...(roomPublishesState(config) ? [roomAvailabilityMessage(config.area, true)] : [])];
+  return [...oldCircadianClears(config), ...roomDiscoveryOutputs(config), ...(roomPublishesState(config) ? [roomAvailabilityMessage(config, true)] : [])];
 }
 
 // Everything the room announces when its broker connects, or Home
@@ -133,15 +135,15 @@ export function roomAnnouncement(config: PublishingRoomConfig, saved: Partial<Ro
 }
 
 export function roomStoppingOutputs(config: PublishSettings): RoomOutput[] {
-  return roomPublishesState(config) ? [roomAvailabilityMessage(config.area, false)] : [];
+  return roomPublishesState(config) ? [roomAvailabilityMessage(config, false)] : [];
 }
 
 // A light's retained control state: in-control, overridden or manual.
-function controlMessage(config: RoomConfig, state: RoomState, targetId: string): RoomOutput {
+function controlMessage(config: PublishingRoomConfig, state: RoomState, targetId: string): RoomOutput {
   const entry = state.control[targetId];
   const available = state.available[targetId];
   return {
-    topic: roomControlTopic(config.area, targetId),
+    topic: roomControlTopic(config, targetId),
     // Its availability once its adapter has reported it: shown, never acted on.
     payload: {state: entry?.state ?? "in-control", owner: entry?.state === "overridden" ? entry.owner : null,
       ...(available !== undefined ? {available} : {})},

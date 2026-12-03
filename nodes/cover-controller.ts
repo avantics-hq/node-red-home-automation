@@ -1,6 +1,6 @@
 "use strict";
 
-import {configureTopicRoot} from "./topic-root";
+import {topicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {COVER_TYPES, openCloseCover, positionCover, type CoverModel} from "../lib/cover-models";
 import {
@@ -59,7 +59,6 @@ function coverTopicName(value: unknown): string {
 
 const registerCoverController: NodeInitializer = (RED) => {
   // Its topics' root, from settings.js.
-  configureTopicRoot(RED);
   function HomeCoverController(this: CoverControllerNode, config: CoverControllerConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -84,6 +83,7 @@ const registerCoverController: NodeInitializer = (RED) => {
       if (publish.needsArea) publishingArea(area, true);
       broker = brokerSetting(RED, config.broker, publish.publishState);
       publishing = {
+        topicRoot: topicRoot(RED),
         area,
         // No default: two covers in a room must not share topics.
         name: publish.needsArea ? coverTopicName(config.topicName) : "",

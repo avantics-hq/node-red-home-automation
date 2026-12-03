@@ -4,7 +4,7 @@
 // the shared schedule it references: its times as retained state, time
 // entities, and the set topics Home Assistant changes them by.
 
-import {configureTopicRoot} from "./topic-root";
+import {topicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {ID_SCHEMES, discoveryPrefixSetting} from "../lib/ha-discovery";
 import type {SharedSchedule} from "../lib/house-schedule";
@@ -38,7 +38,6 @@ interface HouseScheduleMqttConfig extends NodeDef {
 
 const registerHouseScheduleMqtt: NodeInitializer = (RED) => {
   // Its topics' root, from settings.js.
-  configureTopicRoot(RED);
   function HomeHouseScheduleMqtt(this: Node, config: HouseScheduleMqttConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -51,6 +50,7 @@ const registerHouseScheduleMqtt: NodeInitializer = (RED) => {
       if (!referenced.schedule) throw new Error(referenced.missing ? "the house schedule is missing" : "no house schedule");
       house = referenced.schedule;
       publishing = {
+        topicRoot: topicRoot(RED),
         area: publishingArea(house.name, true),
         // Publishing is what this node is for; discovery is off unless
         // switched on. Publish (MQTT state, or MQTT state and Home Assistant
@@ -88,7 +88,7 @@ const registerHouseScheduleMqtt: NodeInitializer = (RED) => {
       reconnect: "startup",
       // What a flow sends instead of a set topic.
       wiredForm: 'msg.lighting = {kind: "schedule", wakeTime, bedTime}',
-      setTopics: [houseCommandTopic(publishing.area, "wake-time"), houseCommandTopic(publishing.area, "bed-time")]
+      setTopics: [houseCommandTopic(publishing, "wake-time"), houseCommandTopic(publishing, "bed-time")]
     }, trace, (msg, send) => handle(msg, send));
 
     const unsubscribe = house.subscribe(guarded(node, () => {

@@ -20,7 +20,7 @@ type PublishRoom = typeof currentRoom;
 
 export function replay(history: RegressionHistory, {perturb = false, publishRoom = currentRoom}: {perturb?: boolean; publishRoom?: PublishRoom} = {}) {
   const config = {
-    area: "test", displayName: "Test", initialTransitionSeconds: 1, publishState: true, discovery: false,
+    topicRoot: "home", area: "test", displayName: "Test", initialTransitionSeconds: 1, publishState: true, discovery: false,
     targets: history.lights.map((light) => ({id: light.id, ...(light.onOffOnly ? {onOffOnly: true} : {})}))
   };
   const adapters = Object.fromEntries(history.lights.map((light) =>

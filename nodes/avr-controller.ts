@@ -1,6 +1,6 @@
 "use strict";
 
-import {configureTopicRoot} from "./topic-root";
+import {topicRoot} from "./topic-root";
 import type {
   Node,
   NodeDef,
@@ -76,7 +76,6 @@ function parseSources(value: unknown): unknown {
 
 const registerAvrController: NodeInitializer = (RED) => {
   // Its topics' root, from settings.js.
-  configureTopicRoot(RED);
   function HomeAvrController(this: AvrControllerNode, config: AvrControllerConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -97,6 +96,7 @@ const registerAvrController: NodeInitializer = (RED) => {
       if (publish.needsArea) publishingArea(controllerConfig.area, true);
       broker = brokerSetting(RED, config.broker, publish.publishState);
       publishing = {
+        topicRoot: topicRoot(RED),
         area: controllerConfig.area,
         publishState: publish.publishState,
         discovery: publish.discovery,
@@ -169,7 +169,7 @@ const registerAvrController: NodeInitializer = (RED) => {
       reconnect: "announce",
       // What a flow sends instead of a set topic.
       wiredForm: 'msg.avr = {kind: "volume", requestId, mode: "absolute", valueDb}',
-      setTopics: publishesState(publishing) ? [receiverTopic(publishing.area, "volume/set")] : []
+      setTopics: publishesState(publishing) ? [receiverTopic(publishing, "volume/set")] : []
     }, trace, (msg, send) => handle(msg, send));
 
     let warnedRemovedVolume = false;

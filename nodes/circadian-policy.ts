@@ -1,6 +1,6 @@
 "use strict";
 
-import {configureTopicRoot} from "./topic-root";
+import {topicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {scheduledLighting} from "../lib/circadian";
 import {createCircadianState, styleMessage, transitionCircadian, type CircadianConfig, type CircadianEvent, type CircadianState} from "../lib/circadian-policy";
@@ -53,7 +53,6 @@ interface CircadianPolicyConfig extends NodeDef {
 
 const registerCircadianPolicy: NodeInitializer = (RED) => {
   // Its topics' root, from settings.js.
-  configureTopicRoot(RED);
   function HomeCircadianLightingPolicy(this: Node, config: CircadianPolicyConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -91,6 +90,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       if (publish.needsArea) publishingArea(area, true);
       broker = brokerSetting(RED, config.broker, publish.publishState);
       publishing = {
+        topicRoot: topicRoot(RED),
         area,
         publishState: publish.publishState,
         discovery: publish.discovery,
@@ -141,10 +141,10 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       // What a flow sends instead of a set topic.
       wiredForm: 'msg.lighting = {kind: "circadian" or "sleep", enabled} or {kind: "schedule", wakeTime, bedTime}',
       setTopics: publishesState(publishing) ? [
-        circadianSwitchTopic(publishing.area, "circadian", "set"),
-        circadianSwitchTopic(publishing.area, "sleep", "set"),
+        circadianSwitchTopic(publishing, "circadian", "set"),
+        circadianSwitchTopic(publishing, "sleep", "set"),
         ...(publishing.timesFrom !== "house"
-          ? [circadianTimeTopic(publishing.area, "wake-time", "set"), circadianTimeTopic(publishing.area, "bed-time", "set")]
+          ? [circadianTimeTopic(publishing, "wake-time", "set"), circadianTimeTopic(publishing, "bed-time", "set")]
           : [])
       ] : []
     }, trace, (msg, send) => handle(msg, send));

@@ -19,9 +19,9 @@ export function areaId(area: string): string {
 // The root of every <root>/<area ID>/... topic: "home" unless Node-RED's
 // settings.js sets homeAutomation.topicRoot (one per Node-RED instance, so
 // two instances on one broker, or an existing topic scheme, can each have
-// their own). Set once as the package loads (nodes/topic-root.ts).
+// their own). Each publishing node reads it (nodes/topic-root.ts) and passes
+// it in its config: these functions depend on their inputs only.
 export const DEFAULT_TOPIC_ROOT = "home";
-let topicRoot = DEFAULT_TOPIC_ROOT;
 
 // A topic root: one or more levels, with no wildcards and no empty level.
 export function topicRootSetting(value: unknown): string {
@@ -33,19 +33,17 @@ export function topicRootSetting(value: unknown): string {
   return root;
 }
 
-export function setTopicRoot(value: unknown): void {
-  topicRoot = topicRootSetting(value);
-}
-
-export function currentTopicRoot(): string {
-  return topicRoot;
+// Where a node publishes: its topic root and its area (or, for the house
+// schedule, its name).
+export interface TopicPlace {
+  topicRoot: string;
+  area: string;
 }
 
 // The one place a <root>/<area ID>/... topic is named, for every node that
-// publishes under its area (or, for the house schedule, its name): the rest
-// of the path follows as given.
-export function homeTopic(area: string, ...path: string[]): string {
-  return [topicRoot, areaId(area), ...path].join("/");
+// publishes under its area: the rest of the path follows as given.
+export function homeTopic(place: TopicPlace, ...path: string[]): string {
+  return [place.topicRoot, areaId(place.area), ...path].join("/");
 }
 
 // The area of a node that publishes under it, as typed. `needed` says

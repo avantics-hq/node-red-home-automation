@@ -1,6 +1,6 @@
 "use strict";
 
-import {configureTopicRoot} from "./topic-root";
+import {topicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {
   normaliseStateContractConfig,
@@ -42,7 +42,6 @@ interface TheatreStateContractNode extends Node {}
 
 const registerTheatreStateContract: NodeInitializer = (RED) => {
   // Its topics' root, from settings.js.
-  configureTopicRoot(RED);
   function HomeTheatreStateContract(this: TheatreStateContractNode, config: TheatreStateContractNodeConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -56,6 +55,7 @@ const registerTheatreStateContract: NodeInitializer = (RED) => {
       const choice = optionalChoiceSetting(config.homeAssistant, "Publish", HOME_ASSISTANT_CHOICES);
       const activities = jsonSetting(config.activities, "activities", []);
       controllerConfig = normaliseStateContractConfig({
+        topicRoot: topicRoot(RED),
         nodeId: node.id,
         // Not set: a node saved before node IDs, which keeps its area-named
         // entities. The editor gives new nodes "node".

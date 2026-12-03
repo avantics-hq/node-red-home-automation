@@ -8,7 +8,7 @@
 
 import type {TraceEntry} from "./bounded-trace";
 import type {MotionInput} from "./motion-policy";
-import {homeTopic} from "./topic-names";
+import {homeTopic, type TopicPlace} from "./topic-names";
 import {
   discoveryEntry,
   publishesState,
@@ -24,32 +24,32 @@ export type MotionPublication = RetainedText;
 // The vacancy delays Home Assistant offers, in seconds: up to a day.
 export const MAX_DELAY_SECONDS = 86400;
 
-function motionTopic(area: string, name: string): string {
-  return homeTopic(area, "motion", name);
+function motionTopic(place: TopicPlace, name: string): string {
+  return homeTopic(place, "motion", name);
 }
 
-export const motionEnabledTopic = (area: string, end: "state" | "set") => motionTopic(area, "enabled/" + end);
-export const motionDelayTopic = (area: string, end: "state" | "set") => motionTopic(area, "delay/" + end);
-export const motionAvailabilityTopic = (area: string) => motionTopic(area, "availability");
+export const motionEnabledTopic = (place: TopicPlace, end: "state" | "set") => motionTopic(place, "enabled/" + end);
+export const motionDelayTopic = (place: TopicPlace, end: "state" | "set") => motionTopic(place, "delay/" + end);
+export const motionAvailabilityTopic = (place: TopicPlace) => motionTopic(place, "availability");
 
 const DEVICE = {kind: "motion", label: "Motion Lighting", model: "Motion lighting policy"};
 
 // The enable switch and the vacancy delay number, on one device per node.
 export function motionDiscovery(config: MotionPublishingConfig): MotionPublication[] {
-  const availability = motionAvailabilityTopic(config.area);
+  const availability = motionAvailabilityTopic(config);
   return [
     discoveryEntry(config, DEVICE, availability, {component: "switch", id: "motion_lighting", name: "Motion lighting", fields: {
       icon: "mdi:motion-sensor",
-      command_topic: motionEnabledTopic(config.area, "set"),
-      state_topic: motionEnabledTopic(config.area, "state"),
+      command_topic: motionEnabledTopic(config, "set"),
+      state_topic: motionEnabledTopic(config, "state"),
       payload_on: "ON",
       payload_off: "OFF",
       optimistic: false
     }}),
     discoveryEntry(config, DEVICE, availability, {component: "number", id: "vacancy_delay", name: "Vacancy delay", fields: {
       icon: "mdi:timer-outline",
-      command_topic: motionDelayTopic(config.area, "set"),
-      state_topic: motionDelayTopic(config.area, "state"),
+      command_topic: motionDelayTopic(config, "set"),
+      state_topic: motionDelayTopic(config, "state"),
       device_class: "duration",
       unit_of_measurement: "s",
       min: 0,
@@ -65,15 +65,15 @@ export function motionDiscovery(config: MotionPublishingConfig): MotionPublicati
 export function motionStateOutputs(config: MotionPublishingConfig, state: {areaEnabled: boolean; delaySeconds: number}): MotionPublication[] {
   if (!publishesState(config)) return [];
   return [
-    retainedText(motionEnabledTopic(config.area, "state"), state.areaEnabled ? "ON" : "OFF"),
-    retainedText(motionDelayTopic(config.area, "state"), String(state.delaySeconds))
+    retainedText(motionEnabledTopic(config, "state"), state.areaEnabled ? "ON" : "OFF"),
+    retainedText(motionDelayTopic(config, "state"), String(state.delaySeconds))
   ];
 }
 
 const motion = publishingNode<{areaEnabled: boolean; delaySeconds: number}>({
   entries: motionDiscovery,
   availabilityTopic: motionAvailabilityTopic,
-  stateTopics: (config) => [motionEnabledTopic(config.area, "state"), motionDelayTopic(config.area, "state")],
+  stateTopics: (config) => [motionEnabledTopic(config, "state"), motionDelayTopic(config, "state")],
   stateOutputs: motionStateOutputs
 });
 
@@ -90,8 +90,8 @@ export function motionInbound(
   config: MotionPublishingConfig
 ): {input: MotionInput; traces: TraceEntry[]} | null {
   if (!publishesState(config)) return null;
-  const enabledSet = msg.topic === motionEnabledTopic(config.area, "set");
-  const delaySet = msg.topic === motionDelayTopic(config.area, "set");
+  const enabledSet = msg.topic === motionEnabledTopic(config, "set");
+  const delaySet = msg.topic === motionDelayTopic(config, "set");
   if (!enabledSet && !delaySet) return null;
   const event = enabledSet ? "enabled-set" : "delay-set";
   const ignored = (reason: string, details: Record<string, unknown> = {}) =>
