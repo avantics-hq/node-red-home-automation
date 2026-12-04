@@ -15,6 +15,7 @@ const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 
 interface EditorDefinition {
   category?: string;
+  outputs?: number;
   defaults: Record<string, {value?: unknown; type?: string}>;
   credentials?: Record<string, unknown>;
 }
@@ -22,18 +23,20 @@ interface EditorDefinition {
 const nodeFiles = (JSON.parse(read("package.json")) as {"node-red": {nodes: Record<string, string>}})["node-red"].nodes;
 
 // The definition the editor registers, from the node's HTML, with the
-// editor's globals stubbed out.
+// editor's globals stubbed out: the first it registers (a renamed node's new
+// type, before its name before 7.0). `type` is the node's set in
+// package.json.
 function editorDefinition(type: string): EditorDefinition {
   const html = read(`nodes/${nodeFiles[type]!.split("/").pop()!.replace(/\.js$/, ".html")}`);
   let definition: EditorDefinition | undefined;
   const stub: unknown = new Proxy(function () {}, {get: () => stub, apply: () => stub});
   const RED = new Proxy({}, {
     get: (_, key) => key === "nodes"
-      ? {registerType: (registered: string, value: EditorDefinition) => { if (registered === type) definition = value; }}
+      ? {registerType: (_registered: string, value: EditorDefinition) => { if (!definition) definition = value; }}
       : stub
   });
   for (const [, script] of html.matchAll(/<script type="text\/javascript">([\s\S]*?)<\/script>/g)) {
-    runInNewContext(script!, {RED, $: stub, jQuery: stub, window: stub, document: stub});
+    runInNewContext(script!, {RED, $: stub, jQuery: stub, window: stub, document: stub, HomeRenamed: stub});
   }
   assert.ok(definition, `${type} registers no editor definition`);
   return definition;
@@ -52,6 +55,23 @@ function referencePages(): ReferencePage[] {
 }
 
 const plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+
+test("each reference page's meta line gives its node's outputs, and its outputs table a row per port", () => {
+  const problems: string[] = [];
+  for (const page of referencePages()) {
+    const outputs = editorDefinition(page.node).outputs ?? 0;
+    const meta = /<div class="meta">([\s\S]*?)<\/div>/.exec(page.text)![1]!;
+    const count = Number(/(\d+) outputs?\b/.exec(meta)?.[1] ?? 0);
+    // A cover group's outputs follow its members.
+    if (count !== outputs && !/per member/.test(meta)) problems.push(`${page.file}: the meta line says ${count} outputs, the node has ${outputs}`);
+    const table = /<section id="outputs">[\s\S]*?<\/section>/.exec(page.text)?.[0] ?? "";
+    const ports = [...table.matchAll(/<tr><td>(\d+) · /g)].map(([, port]) => Number(port));
+    if (ports.length && !/per member/.test(meta) && ports.join() !== Array.from({length: outputs}, (_, port) => port + 1).join()) {
+      problems.push(`${page.file}: the outputs table's ports are ${ports.join(", ")}, the node has ${outputs}`);
+    }
+  }
+  assert.deepEqual(problems, []);
+});
 
 test("every node the package registers has a reference page", () => {
   const documented = new Set(referencePages().map((page) => page.node));

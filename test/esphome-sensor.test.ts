@@ -89,7 +89,7 @@ function room(baselines: Array<{source: "motion" | "presence"; payload: boolean;
     const fused = transitionOccupancy(fusion, message, {presenceMode: "hold"});
     fusion = fused.state;
     for (const output of fused.outputs) {
-      const result = transitionMotion(motion, output, motionConfig, true, 1000);
+      const result = transitionMotion(motion, output, motionConfig, 1000);
       motion = result.state;
       effects.push(...result.effects);
     }
@@ -110,7 +110,7 @@ test("a restart with the room empty starts its vacancy: the lights go off when t
   const timer = empty.effects.filter((effect) => effect.kind === "schedule-off-timer").at(-1) as Extract<MotionEffect, {kind: "schedule-off-timer"}>;
   assert.ok(timer, "the vacancy countdown started");
   assert.equal(timer.delayMs, 120000);
-  const fired = transitionMotion(empty.motion, {source: "off-timer", generation: timer.generation}, empty.motionConfig, true, 121000);
+  const fired = transitionMotion(empty.motion, {source: "off-timer", generation: timer.generation}, empty.motionConfig, 121000);
   assert.ok(fired.effects.some((effect) => effect.kind === "send" && (effect.message as {lighting: {state: string}}).lighting.state === "OFF"));
 });
 

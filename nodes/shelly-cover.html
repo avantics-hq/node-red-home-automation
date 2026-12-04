@@ -1,5 +1,5 @@
 <script type="text/javascript">
-  RED.nodes.registerType("home-shelly-cover", {
+  RED.nodes.registerType("home-device-shelly-cover", {
     category: "home devices",
     color: "#e2d96e",
     defaults: {
@@ -10,7 +10,7 @@
       // topics and publishes on them itself. The editor offers the first broker
       // when the dialog is opened and saved, not when the node is dropped.
       broker: {value: "", type: "mqtt-broker", required: false, validate: function (v) {
-        return (Boolean(v) && v !== "_ADD_") || this.publishesThroughOutput !== false ? true : "choose a broker";
+        return (Boolean(v) && v !== "_ADD_") ? true : "choose a broker: 7.0 requires one";
       }},
       // Whether it reaches its device through MQTT in and out nodes, as before
       // 6.2, and so needs no broker until one is chosen. A node saved before
@@ -50,43 +50,39 @@
       else if (this.publishesThroughOutput !== false) this.publishesThroughOutput = true;
     },
     inputs: 1,
-    outputs: 2,
-    outputLabels: ["to the device (MQTT out, without a broker)", "to the cover controller"],
+    outputs: 1,
+    outputLabels: ["to the cover controller"],
     icon: "font-awesome/fa-exchange",
     label: function () { return this.name || "shelly cover"; },
     paletteLabel: "shelly cover"
   });
 </script>
 
-<script type="text/html" data-template-name="home-shelly-cover">
+<script type="text/html" data-template-name="home-device-shelly-cover">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
-  <div class="form-tips">With a broker, it subscribes to its device's topics and publishes on them itself: the MQTT in and
-    MQTT out nodes around it are no longer needed and can be deleted.</div>
-  <div class="form-tips device-through-output">This node reaches its device through MQTT in and out nodes, as before 6.2,
-    and keeps working that way. Choose a Broker to let it do so itself.</div>
+  <div class="form-tips">It subscribes to its device's topics and publishes on them only through its broker (7.0).</div>
+  <div class="form-tips device-through-output">This node reached its device through MQTT in and out nodes before 7.0, which it no longer does: choose its Broker, then delete the MQTT in and out nodes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node).</div>
   <div class="form-row"><label for="node-input-topicPrefix">MQTT topic prefix</label><input type="text" id="node-input-topicPrefix" placeholder="the device's ID, e.g. shellyplus2pm-a8032ab12345"></div>
   <div class="form-row"><label for="node-input-channel">Cover ID</label><input type="number" min="0" step="1" id="node-input-channel"></div>
 </script>
 
-<script type="text/html" data-help-name="home-shelly-cover">
+<script type="text/html" data-help-name="home-device-shelly-cover">
   <p>Connects a Shelly Gen2 or later device in cover mode to a <b>home cover controller</b>, over the device's own
     MQTT API: no function nodes, no Home Assistant and no HTTP.</p>
   <p>The devices: <a href="https://shelly-api-docs.shelly.cloud/gen2/" target="_blank">Shelly's Gen2+ device documentation</a>.</p>
   <h3>Wiring</h3>
-  <p>With a <b>Broker</b>, it subscribes to <code>&lt;prefix&gt;/#</code> and publishes on its device's topics itself: leave out the MQTT
-    in and MQTT out nodes below (still wired, they change nothing). Its first output then sends nothing. It reads its cover on each connect, as a Status node's startup did through the cover controller. A node saved
-    before 6.2 keeps using them until you choose a broker.</p>
+  <p>It subscribes to <code>&lt;prefix&gt;/#</code> and publishes on its device's topics itself, through its <b>Broker</b>, which it needs since 7.0: without one it is an
+    invalid configuration. No MQTT in, MQTT out or Status node goes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node). It reads its cover on each connect. A node saved before 6.2
+    on MQTT in and out nodes needs its Broker chosen; then delete those nodes.</p>
   <ol>
-    <li>An <b>MQTT in</b> node subscribed to <code>&lt;prefix&gt;/#</code> (output: auto-detect) → this node.</li>
     <li>The cover controller's first output (its device commands) → this node.</li>
-    <li>This node's first output → an <b>MQTT out</b> node on the same broker, with no topic set.</li>
-    <li>This node's second output → the cover controller.</li>
+    <li>This node's readings output → the cover controller.</li>
   </ol>
   <p>On the device, MQTT must be on with <b>Enable MQTT Control</b> (the default): without it the device ignores
     the commands this node sends. <b>RPC status notifications</b> (also the default) report each change; with
     <b>Generic status update</b> it also reports a full status on every significant change. Calibrate the cover
-    on the device first.</p>
+    on the device first, in the Shelly app: a Shelly calibrates only on a channel that meters power.</p>
   <h3>Settings</h3>
   <dl class="message-properties">
     <dt>MQTT topic prefix</dt><dd>the device's topic prefix: its device ID (such as
@@ -110,8 +106,15 @@
     <li>A cover that isn't calibrated, or doesn't know its position, has no position to report: the controller's
       command in hand fails with reason <code>not-calibrated</code> or <code>position-unknown</code>, and a
       position isn't sent to an uncalibrated cover, which would refuse it.</li>
-    <li>Anything else on the input is ignored. The node's status shows the cover's last state and position.</li>
+    <li>Anything else on the input is ignored. The node's status shows the cover's last state and position, or, for
+      a cover that isn't calibrated, <code>not calibrated: calibrate it in the Shelly app; that needs power
+      metering</code>.</li>
   </ul>
   <h3>By wire</h3>
-  <p>A flow sends it this package's own messages (above). With a Broker, it reads its device's topics itself: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way.</p>
+  <p>A flow sends it this package's own messages (above). It reads its device's topics itself, through its Broker: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node's message is refused the same way, with <code>Status node not used</code> on its status: since 7.0 the node runs its startup as its Broker connects. Remove the Status node.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-shelly-cover", "home-device-shelly-cover", {dropped: {outputs: 2, outputLabels: ["unused since 7.0: MQTT goes through the Broker", "to the cover controller"]}});
 </script>

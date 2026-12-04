@@ -164,7 +164,7 @@ test("a group's refresh observe is answered from its last report, stamped when a
 });
 
 test("an activity's refresh reaches each light it names through the room; a group answers from its report, a device is asked (#262, #272)", () => {
-  const roomConfig = {area: "test", displayName: "Test", initialTransitionSeconds: 1, publishState: false, discovery: false,
+  const roomConfig = {topicRoot: "home", area: "test", displayName: "Test", initialTransitionSeconds: 1, publishState: false, discovery: false,
     targets: [{id: "ceiling"}, {id: "lamp"}]};
   const lamp = normaliseZ2mLightConfig({target: "lamp", baseTopic: "z2m", friendlyName: "test-lamp"});
   // The group has reported (retained at start); the lamp is a device.

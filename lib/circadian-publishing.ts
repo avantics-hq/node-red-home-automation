@@ -20,7 +20,7 @@ import {
   type OptInPublishingConfig,
   type RetainedText
 } from "./publishing-node";
-import {homeTopic} from "./topic-names";
+import {homeTopic, type TopicPlace} from "./topic-names";
 
 export interface CircadianPublishingConfig extends OptInPublishingConfig {
   // "house": the times are a house schedule's, which has its own entities.
@@ -30,9 +30,9 @@ export interface CircadianPublishingConfig extends OptInPublishingConfig {
 type Switch = "circadian" | "sleep";
 type Time = "wake-time" | "bed-time";
 
-export const circadianSwitchTopic = (area: string, which: Switch, end: "state" | "set") => homeTopic(area, which, end);
-export const circadianTimeTopic = (area: string, which: Time, end: "state" | "set") => homeTopic(area, which, end);
-export const circadianAvailabilityTopic = (area: string) => homeTopic(area, "circadian", "availability");
+export const circadianSwitchTopic = (place: TopicPlace, which: Switch, end: "state" | "set") => homeTopic(place, which, end);
+export const circadianTimeTopic = (place: TopicPlace, which: Time, end: "state" | "set") => homeTopic(place, which, end);
+export const circadianAvailabilityTopic = (place: TopicPlace) => homeTopic(place, "circadian", "availability");
 
 const DEVICE = {kind: "circadian", label: "Circadian Lighting", model: "Circadian lighting policy"};
 const TIMES: Array<[Time, string, string, string]> = [
@@ -41,12 +41,12 @@ const TIMES: Array<[Time, string, string, string]> = [
 ];
 
 export function circadianDiscovery(config: CircadianPublishingConfig): RetainedText[] {
-  const availability = circadianAvailabilityTopic(config.area);
+  const availability = circadianAvailabilityTopic(config);
   const toggle = (which: Switch, id: string, name: string, icon: string) => discoveryEntry(config, DEVICE, availability, {
     component: "switch", id, name, fields: {
       icon,
-      command_topic: circadianSwitchTopic(config.area, which, "set"),
-      state_topic: circadianSwitchTopic(config.area, which, "state"),
+      command_topic: circadianSwitchTopic(config, which, "set"),
+      state_topic: circadianSwitchTopic(config, which, "state"),
       payload_on: "ON",
       payload_off: "OFF",
       optimistic: false
@@ -58,8 +58,8 @@ export function circadianDiscovery(config: CircadianPublishingConfig): RetainedT
     ...(config.timesFrom === "house" ? [] : TIMES.map(([which, id, name, icon]) => discoveryEntry(config, DEVICE, availability, {
       component: "time", id, name, fields: {
         icon,
-        command_topic: circadianTimeTopic(config.area, which, "set"),
-        state_topic: circadianTimeTopic(config.area, which, "state"),
+        command_topic: circadianTimeTopic(config, which, "set"),
+        state_topic: circadianTimeTopic(config, which, "state"),
         entity_category: "config"
       }
     })))
@@ -83,12 +83,12 @@ export function roomCircadianDiscoveryTopics(config: {area: string; discoveryPre
 
 // The state topics the policy publishes, which a room controller with the
 // same area must never clear.
-export function circadianStateTopics(area: string): string[] {
+export function circadianStateTopics(place: TopicPlace): string[] {
   return [
-    circadianSwitchTopic(area, "circadian", "state"),
-    circadianSwitchTopic(area, "sleep", "state"),
-    circadianTimeTopic(area, "wake-time", "state"),
-    circadianTimeTopic(area, "bed-time", "state")
+    circadianSwitchTopic(place, "circadian", "state"),
+    circadianSwitchTopic(place, "sleep", "state"),
+    circadianTimeTopic(place, "wake-time", "state"),
+    circadianTimeTopic(place, "bed-time", "state")
   ];
 }
 
@@ -100,13 +100,13 @@ function timeState(time: string): string {
 export function circadianStateOutputs(config: CircadianPublishingConfig, state: Pick<CircadianState, "enabled" | "sleeping"> & {schedule: DaySchedule}): RetainedText[] {
   if (!publishesState(config)) return [];
   const outputs = [
-    retainedText(circadianSwitchTopic(config.area, "circadian", "state"), state.enabled ? "ON" : "OFF"),
-    retainedText(circadianSwitchTopic(config.area, "sleep", "state"), state.sleeping ? "ON" : "OFF")
+    retainedText(circadianSwitchTopic(config, "circadian", "state"), state.enabled ? "ON" : "OFF"),
+    retainedText(circadianSwitchTopic(config, "sleep", "state"), state.sleeping ? "ON" : "OFF")
   ];
   if (config.timesFrom !== "house") {
     outputs.push(
-      retainedText(circadianTimeTopic(config.area, "wake-time", "state"), timeState(state.schedule.wakeTime)),
-      retainedText(circadianTimeTopic(config.area, "bed-time", "state"), timeState(state.schedule.bedTime))
+      retainedText(circadianTimeTopic(config, "wake-time", "state"), timeState(state.schedule.wakeTime)),
+      retainedText(circadianTimeTopic(config, "bed-time", "state"), timeState(state.schedule.bedTime))
     );
   }
   return outputs;
@@ -115,7 +115,7 @@ export function circadianStateOutputs(config: CircadianPublishingConfig, state: 
 const circadian = publishingNode<CircadianState, CircadianPublishingConfig>({
   entries: circadianDiscovery,
   availabilityTopic: circadianAvailabilityTopic,
-  stateTopics: (config) => circadianStateTopics(config.area).filter((topic) =>
+  stateTopics: (config) => circadianStateTopics(config).filter((topic) =>
     config.timesFrom !== "house" || !/\/(wake|bed)-time\/state$/.test(topic)),
   stateOutputs: circadianStateOutputs
 });
@@ -156,15 +156,14 @@ export function circadianInbound(
   config: CircadianPublishingConfig
 ): {event: CircadianEvent; traces: TraceEntry[]} | null {
   if (!publishesState(config) || typeof msg.topic !== "string") return null;
-  const area = config.area;
   const sets: Array<[string, string, (text: string) => CircadianEvent | null, string]> = [
-    [circadianSwitchTopic(area, "circadian", "set"), "circadian-set", (text) => onOff("circadian", text), "not-on-or-off"],
-    [circadianSwitchTopic(area, "sleep", "set"), "sleep-set", (text) => onOff("sleep", text), "not-on-or-off"]
+    [circadianSwitchTopic(config, "circadian", "set"), "circadian-set", (text) => onOff("circadian", text), "not-on-or-off"],
+    [circadianSwitchTopic(config, "sleep", "set"), "sleep-set", (text) => onOff("sleep", text), "not-on-or-off"]
   ];
   if (config.timesFrom !== "house") {
     sets.push(
-      [circadianTimeTopic(area, "wake-time", "set"), "wake-time-set", (text) => time("wakeTime", text), "not-a-time"],
-      [circadianTimeTopic(area, "bed-time", "set"), "bed-time-set", (text) => time("bedTime", text), "not-a-time"]
+      [circadianTimeTopic(config, "wake-time", "set"), "wake-time-set", (text) => time("wakeTime", text), "not-a-time"],
+      [circadianTimeTopic(config, "bed-time", "set"), "bed-time-set", (text) => time("bedTime", text), "not-a-time"]
     );
   }
   const set = sets.find(([topic]) => topic === msg.topic);

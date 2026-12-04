@@ -35,11 +35,14 @@ export function plainText(fragment) {
 
 // The palette category a node's editor definition registers it in, from its
 // HTML: what the reference page's tag shows, so the two can't drift apart.
+// `type` is the node's set in package.json (its name before 7.0, which keeps
+// the page's address); its definition is the HTML's literal registerType (a
+// renamed node's new type; its old name is registered after, from it).
 export function nodeCategory(type) {
   const file = JSON.parse(read("package.json"))["node-red"].nodes[type];
   if (!file) throw new Error(`${type} is not one of the package's nodes`);
   const html = read(`nodes/${file.split("/").pop().replace(/\.js$/, ".html")}`);
-  const start = html.indexOf(`registerType("${type}"`);
+  const start = html.search(/registerType\("[^"]+", \{/);
   const match = start >= 0 && /category:\s*"([^"]+)"/.exec(html.slice(start));
   if (!match) throw new Error(`${type}'s editor definition names no category`);
   return match[1];

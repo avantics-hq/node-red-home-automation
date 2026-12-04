@@ -1,7 +1,7 @@
 "use strict";
 
-import {configureTopicRoot} from "./topic-root";
-import {NO_BROKER, NO_BROKER_NOTE, STATUS_NODE_STARTUP, STATUS_NODE_STARTUP_WARNING, inputNotice, noBrokerWarning} from "./input-notice";
+import {topicRoot} from "./topic-root";
+import {NOT_PUBLISHING, NOT_PUBLISHING_NOTE, NOT_PUBLISHING_WARNING, STATUS_NODE_REFUSED, inputNotice} from "./input-notice";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {
   transitionRoom,
@@ -21,7 +21,6 @@ import {
   UNKNOWN_LIGHT_FIELDS
 } from "../lib/room-controller";
 import {isLightReading} from "../lib/light-contract";
-import {publishingLifecycle} from "./publishing-lifecycle";
 import {publishRoom, roomAnnouncement, roomRetainedTopics, roomStartingOutputs, roomStoppingOutputs, withoutCircadianState, type RoomPublishingConfig} from "../lib/room-publishing";
 import {invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
 import {jsonSetting, numberSetting, optionalBooleanSetting, optionalChoiceSetting} from "../lib/settings";
@@ -29,6 +28,7 @@ import {homeAssistantSetting} from "../lib/home-assistant-setting";
 import {brokerLink, type BrokerNode} from "./mqtt-broker-link";
 import {homeAssistantDiscovery, type HomeAssistantDiscovery} from "./home-assistant-discovery";
 import {ID_SCHEMES, discoveryPrefixSetting} from "../lib/ha-discovery";
+import {registerRenamed} from "./renamed";
 import {publishingArea} from "../lib/topic-names";
 
 interface RoomControllerConfig extends NodeDef {
@@ -73,7 +73,6 @@ function parseTargets(value: unknown): RoomTarget[] {
 
 const registerRoomController: NodeInitializer = (RED) => {
   // Its topics' root, from settings.js.
-  configureTopicRoot(RED);
   function HomeRoomLightingController(this: RoomControllerNode, config: RoomControllerConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -107,17 +106,18 @@ const registerRoomController: NodeInitializer = (RED) => {
       // so it validates as before.
       const legacyArea = (config.homeAssistant === undefined || config.homeAssistant === null) &&
         ((optionalBooleanSetting(config.publishState, "publish state") ?? true) || (optionalBooleanSetting(config.discovery, "Home Assistant discovery") ?? true));
-      // With a broker, it publishes itself; without one, through output 1,
-      // as before 6.2.
+      // Both publish under topics and IDs named after the area; otherwise the
+      // area is only a label.
+      if (publishState || legacyArea) publishingArea(area, true);
+      // It publishes only through its Broker (7.0); set to publish without
+      // one, it runs without publishing and says so (E1, below).
       const brokerId = typeof config.broker === "string" ? config.broker.trim() : "";
       if (publishState && brokerId) {
         broker = RED.nodes.getNode(brokerId) as unknown as BrokerNode | null;
         if (!broker) throw new Error("its MQTT broker node isn't in the flows: choose one, or set Publish to Don't publish");
       }
-      // Both publish under topics and IDs named after the area; otherwise the
-      // area is only a label.
-      if (publishState || legacyArea) publishingArea(area, true);
       controllerConfig = {
+        topicRoot: topicRoot(RED),
         nodeId: node.id,
         // Not set: a node saved before node IDs, which keeps its area-named
         // entities. The editor gives new nodes "node".
@@ -148,7 +148,6 @@ const registerRoomController: NodeInitializer = (RED) => {
     // deleted. Without one: the same through output 1, from the flows start
     // and the startup message.
     let homeAssistant: HomeAssistantDiscovery | null = null;
-    let lifecycle: ReturnType<typeof publishingLifecycle> | null = null;
     if (broker) {
       homeAssistant = homeAssistantDiscovery(RED, node, brokerLink(broker, node.id, (error) => node.error(error)), {
         retainedTopics: () => roomRetainedTopics(controllerConfig),
@@ -159,14 +158,6 @@ const registerRoomController: NodeInitializer = (RED) => {
         // its announcement, and each light asked for a reading.
         onConnected: () => process({lighting: {kind: "startup"}}, node.send.bind(node))
       }, trace);
-    } else {
-      lifecycle = publishingLifecycle(RED, node, {
-        retainedTopics: () => roomRetainedTopics(controllerConfig),
-        starting: () => roomStartingOutputs(controllerConfig),
-        stopping: () => roomStoppingOutputs(controllerConfig),
-        output: 0,
-        outputs: 3
-      });
     }
 
     function updateStatus(status: RoomStatus) {
@@ -176,7 +167,8 @@ const registerRoomController: NodeInitializer = (RED) => {
         text: (status.styled ? "styled" : "unstyled") + " · " + status.onCount + " on · " + status.manualCount + " manual" +
           (status.overriddenCount ? " · " + status.overriddenCount + " overridden" : "") +
           (status.offlineCount ? " · " + status.offlineCount + " offline" : "") +
-          (warned.has(COLOUR_AND_TEMPERATURE) ? " · colour and temperature refused" : "")
+          (warned.has(COLOUR_AND_TEMPERATURE) ? " · colour and temperature refused" : "") +
+          (warned.has(UNKNOWN_LIGHT_FIELDS) ? " · unnamed light fields left out" : "")
       });
     }
 
@@ -189,8 +181,9 @@ const registerRoomController: NodeInitializer = (RED) => {
         "colour {hue 0-360, saturation 0-100} and transitionSeconds 0 or more"],
       [COLOUR_AND_TEMPERATURE, "lighting values with both colour and colorTempKelvin are left out: a light can't show both. " +
         "Send one or the other"],
-      [UNKNOWN_LIGHT_FIELDS, "lighting values the light contract doesn't name were passed to the light as they are: deprecated, " +
-        "and refused from 7.0. Use brightnessPct, colorTempKelvin, colour {hue, saturation} and transitionSeconds"],
+      [UNKNOWN_LIGHT_FIELDS, "lighting values the light contract doesn't name (such as effect, a color {x, y} or Zigbee2MQTT's " +
+        "transition) were removed in 7.0 and are left out: use brightnessPct, colorTempKelvin, colour {hue, saturation} and " +
+        "transitionSeconds. An effect has no named field yet"],
       [ON_OFF_ONLY, "lighting values sent to a light marked onOffOnly are left out: it only switches on and off"],
       [MOVED_TO_CIRCADIAN, "circadian, sleep and schedule messages go to the circadian lighting policy since 6.0: this room ignores them"]
     ];
@@ -202,14 +195,15 @@ const registerRoomController: NodeInitializer = (RED) => {
       // With a broker, the publications go to it, and output 1 is quiet.
       if (homeAssistant) homeAssistant.publish(result.outputs);
       // Output 1: MQTT publications (control states, availability,
-      // discovery). Output 2: light commands, for the lights' adapters.
-      // Output 3: each light's reading passed on with its control state, for
-      // activity lighting.
+      // discovery, before 7.0). Output 1: light commands, for the lights'
+      // adapters. Output 2: each light's reading passed on with its control
+      // state, for activity lighting.
       const reading = isLightReading(msg.light) && msg.light.kind === "observed" &&
         controllerConfig.targets.some(({id}) => id === (msg.light as {target: string}).target) ? msg.light : null;
       const control = reading ? result.status.control[reading.target] : undefined;
+      // Its outputs since 7.0 (renamed): light commands, then readings. The
+      // old type puts back its quiet output 1, so no saved wire moves.
       const outputs = [
-        !homeAssistant && result.outputs.length ? result.outputs.map((output) => ({...output, payload: output.payload})) : null,
         result.commands.length ? result.commands.map((light) => ({payload: undefined, light})) : null,
         reading ? {payload: undefined, light: {...reading, control, manual: control === "manual"}} : null
       ];
@@ -238,21 +232,17 @@ const registerRoomController: NodeInitializer = (RED) => {
     }
 
     const tell = inputNotice(node, trace);
-    // Publishing through output 1, which 7.0 removes (D12): said once.
     if (!broker && (controllerConfig.publishState || controllerConfig.discovery)) {
-      tell(NO_BROKER, noBrokerWarning("It publishes through its output"), NO_BROKER_NOTE, {}, false, true);
+      tell(NOT_PUBLISHING, NOT_PUBLISHING_WARNING, NOT_PUBLISHING_NOTE, {}, false, true);
     }
     onInput(node, (msg, send) => {
-      // With a broker it announces itself on every connect: a Status node
-      // still wired in, from before, isn't acted on, and that's said.
+      // A Status node's message is never its startup (7.0): its Broker's
+      // connect is. Said, not acted on.
       const status = objectField<{source?: unknown; text?: unknown}>(msg, "status");
-      if (homeAssistant && status && status.source && typeof status.source === "object") {
-        tell("status-node", "A Status node wired into this node isn't needed with a Broker set: the node announces itself " +
-          "whenever the broker connects. Remove it", "Status node not needed", {status: String(status.text ?? "")});
+      if (status && status.source && typeof status.source === "object") {
+        tell("status-node", STATUS_NODE_REFUSED, "Status node not used", {status: String(status.text ?? "")});
         return;
       }
-      // The startup's own announcement comes from publishRoom.
-      if (objectField<RoomMessage["lighting"]>(msg, "lighting")?.kind === "startup") lifecycle?.startup(send);
       process({
         lighting: objectField<RoomMessage["lighting"]>(msg, "lighting"),
         light: msg.light,
@@ -260,11 +250,12 @@ const registerRoomController: NodeInitializer = (RED) => {
         payload: msg.payload,
         retain: msg.retain === true
       }, send);
-    }, broker ? undefined : {message: {lighting: {kind: "startup"}}, trace,
-      viaStatusNode: () => tell(STATUS_NODE_STARTUP, STATUS_NODE_STARTUP_WARNING, NO_BROKER_NOTE, {}, false)});
+    });
   }
 
-  RED.nodes.registerType("home-room-lighting-controller", HomeRoomLightingController);
+  RED.nodes.registerType("home-lighting-room-controller", HomeRoomLightingController);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-room-lighting-controller", newType: "home-lighting-room-controller", droppedFirstOutput: true}, HomeRoomLightingController as never);
 };
 
 export = registerRoomController;

@@ -34,7 +34,7 @@
   },
   {
     "id": "example-home-theatre-equipment-avr-controller",
-    "type": "home-avr-controller",
+    "type": "home-theatre-avr-controller",
     "name": "",
     "area": "",
     "sources": "[\"shield\", \"playstation\"]",
@@ -112,7 +112,7 @@
   },
   {
     "id": "example-home-theatre-equipment-display-mode-controller",
-    "type": "home-display-mode-controller",
+    "type": "home-theatre-display-controller",
     "name": "",
     "area": "",
     "tvHost": "",
@@ -136,9 +136,6 @@
     "x": 420,
     "y": 200,
     "wires": [
-      [
-        "example-home-theatre-equipment-display-commands"
-      ],
       [
         "example-home-theatre-equipment-display-state"
       ],
@@ -168,7 +165,7 @@
   },
   {
     "id": "example-home-theatre-equipment-sony-bravia",
-    "type": "home-sony-bravia",
+    "type": "home-device-sony-bravia",
     "name": "",
     "host": "",
     "timeoutMs": 5000,
@@ -182,7 +179,7 @@
   },
   {
     "id": "example-home-theatre-equipment-screen-cover",
-    "type": "home-shelly-cover",
+    "type": "home-device-shelly-cover",
     "name": "",
     "broker": "example-mqtt-broker",
     "publishesThroughOutput": false,
@@ -191,7 +188,6 @@
     "x": 920,
     "y": 200,
     "wires": [
-      [],
       [
         "example-home-theatre-equipment-display-mode-controller"
       ]
@@ -199,7 +195,7 @@
   },
   {
     "id": "example-home-theatre-equipment-projector-power",
-    "type": "home-shelly-power",
+    "type": "home-device-shelly-power",
     "name": "",
     "broker": "example-mqtt-broker",
     "topicPrefix": "shellyplus1pm-a8032ab12347",
@@ -211,22 +207,6 @@
         "example-home-theatre-equipment-display-mode-controller"
       ]
     ]
-  },
-  {
-    "id": "example-home-theatre-equipment-display-commands",
-    "type": "debug",
-    "name": "display commands",
-    "active": true,
-    "tosidebar": true,
-    "console": false,
-    "tostatus": false,
-    "complete": "true",
-    "targetType": "full",
-    "statusVal": "",
-    "statusType": "auto",
-    "x": 660,
-    "y": 180,
-    "wires": []
   },
   {
     "id": "example-home-theatre-equipment-display-state",
@@ -270,7 +250,7 @@
   },
   {
     "id": "example-home-theatre-equipment-source-capability-controller",
-    "type": "home-source-capability-controller",
+    "type": "home-theatre-source-controller",
     "name": "",
     "area": "",
     "sources": "{\"streamer\":{\"activation\":\"command\",\"deactivation\":\"command\",\"confirmation\":\"active\"}}",
@@ -346,7 +326,7 @@
   },
   {
     "id": "example-home-theatre-equipment-backlighting-controller",
-    "type": "home-backlighting-controller",
+    "type": "home-theatre-backlighting-controller",
     "name": "",
     "area": "",
     "pollMs": 2000,
@@ -367,7 +347,7 @@
   },
   {
     "id": "example-home-theatre-equipment-wled",
-    "type": "home-wled",
+    "type": "home-device-wled",
     "name": "",
     "broker": "example-mqtt-broker",
     "deviceTopic": "wled/your-strip",

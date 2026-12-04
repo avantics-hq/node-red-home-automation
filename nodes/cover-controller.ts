@@ -1,6 +1,6 @@
 "use strict";
 
-import {configureTopicRoot} from "./topic-root";
+import {topicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {COVER_TYPES, openCloseCover, positionCover, type CoverModel} from "../lib/cover-models";
 import {
@@ -59,7 +59,6 @@ function coverTopicName(value: unknown): string {
 
 const registerCoverController: NodeInitializer = (RED) => {
   // Its topics' root, from settings.js.
-  configureTopicRoot(RED);
   function HomeCoverController(this: CoverControllerNode, config: CoverControllerConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -84,6 +83,7 @@ const registerCoverController: NodeInitializer = (RED) => {
       if (publish.needsArea) publishingArea(area, true);
       broker = brokerSetting(RED, config.broker, publish.publishState);
       publishing = {
+        topicRoot: topicRoot(RED),
         area,
         // No default: two covers in a room must not share topics.
         name: publish.needsArea ? coverTopicName(config.topicName) : "",
@@ -122,8 +122,6 @@ const registerCoverController: NodeInitializer = (RED) => {
       possible: {owner: publishing, topics: () => publishesState(publishing) ? coverRetainedTopics({...publishing, discovery: true}) : []},
       starting: () => coverStartingOutputs(publishing, model.view(saved())),
       stopping: () => coverStoppingOutputs(publishing),
-      output: 3,
-      outputs: 4,
       startupMessage: {cover: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
       // A reconnect: its startup would abandon a request in flight.
@@ -191,7 +189,7 @@ const registerCoverController: NodeInitializer = (RED) => {
       // With a broker, its set topics come from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
       lifecycle.input(msg, send, handle);
-    }, lifecycle.startupOption({cover: {kind: "startup"}}));
+    });
 
     function handleRequest(msg: InputMessage, send: Send) {
       requests += 1;
@@ -221,7 +219,7 @@ const registerCoverController: NodeInitializer = (RED) => {
             observedAt: new Date().toISOString(),
             details: {request: msg.payload},
             failure: {reason: invalid}
-          })}, null]);
+          })}]);
         }
         return;
       }

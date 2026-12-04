@@ -1,6 +1,6 @@
 "use strict";
 
-import {configureTopicRoot} from "./topic-root";
+import {topicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {scheduledLighting} from "../lib/circadian";
 import {createCircadianState, styleMessage, transitionCircadian, type CircadianConfig, type CircadianEvent, type CircadianState} from "../lib/circadian-policy";
@@ -25,6 +25,7 @@ import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
 import {publishingChoice} from "../lib/home-assistant-setting";
 import {refusedEnables} from "./refused-enable";
+import {registerRenamed} from "./renamed";
 import {referencedSchedule} from "./shared-schedule";
 
 interface CircadianPolicyConfig extends NodeDef {
@@ -53,7 +54,6 @@ interface CircadianPolicyConfig extends NodeDef {
 
 const registerCircadianPolicy: NodeInitializer = (RED) => {
   // Its topics' root, from settings.js.
-  configureTopicRoot(RED);
   function HomeCircadianLightingPolicy(this: Node, config: CircadianPolicyConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -91,6 +91,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       if (publish.needsArea) publishingArea(area, true);
       broker = brokerSetting(RED, config.broker, publish.publishState);
       publishing = {
+        topicRoot: topicRoot(RED),
         area,
         publishState: publish.publishState,
         discovery: publish.discovery,
@@ -117,7 +118,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       const ids: string[] = [];
       RED.nodes.eachNode((entry) => {
         const room = entry as {id: string; type: string; area?: unknown};
-        if (room.type === "home-room-lighting-controller" && typeof room.area === "string" && publishing.area !== "" &&
+        if ((room.type === "home-lighting-room-controller" || room.type === "home-room-lighting-controller") && typeof room.area === "string" && publishing.area !== "" &&
           areaId(room.area) === areaId(publishing.area)) ids.push(room.id);
       });
       return ids;
@@ -131,8 +132,6 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       possible: {owner: publishing, topics: () => publishesState(publishing) ? circadianRetainedTopics({...publishing, publishState: true, discovery: true}) : []},
       starting: () => circadianStartingOutputs(publishing, savedState(), roomsInArea()),
       stopping: () => circadianStoppingOutputs(publishing),
-      output: 1,
-      outputs: 2,
       startupMessage: {lighting: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
       // Following a house, the wake and bed times are the house's to set.
@@ -143,10 +142,10 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       // What a flow sends instead of a set topic.
       wiredForm: 'msg.lighting = {kind: "circadian" or "sleep", enabled} or {kind: "schedule", wakeTime, bedTime}',
       setTopics: publishesState(publishing) ? [
-        circadianSwitchTopic(publishing.area, "circadian", "set"),
-        circadianSwitchTopic(publishing.area, "sleep", "set"),
+        circadianSwitchTopic(publishing, "circadian", "set"),
+        circadianSwitchTopic(publishing, "sleep", "set"),
         ...(publishing.timesFrom !== "house"
-          ? [circadianTimeTopic(publishing.area, "wake-time", "set"), circadianTimeTopic(publishing.area, "bed-time", "set")]
+          ? [circadianTimeTopic(publishing, "wake-time", "set"), circadianTimeTopic(publishing, "bed-time", "set")]
           : [])
       ] : []
     }, trace, (msg, send) => handle(msg, send));
@@ -167,7 +166,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
           const decided = transitionCircadian(saved, event, policyConfig, now);
           return {...decided, traces: [...inboundTraces, ...decided.traces]};
         });
-      if (result.style) send([{payload: undefined, lighting: result.style}, null]);
+      if (result.style) send([{payload: undefined, lighting: result.style}]);
       // Published whenever it changes, and in answer to a set, so Home
       // Assistant shows what is in use.
       if (result.stateChanged || fromSetTopic) lifecycle.publish(send, circadianStateOutputs(publishing, result.state));
@@ -211,7 +210,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       // With a broker, its set topics come from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
       lifecycle.input(msg, send, handle);
-    }, lifecycle.startupOption({lighting: {kind: "startup"}}));
+    });
 
     tickTimer = setInterval(guarded(node, () => process({kind: "tick"}, node.send.bind(node))), policyConfig.intervalSeconds * 1000);
 
@@ -220,14 +219,16 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
     node.on("close", (removed: boolean, done: () => void) => {
       clearInterval(tickTimer);
       if (wasDeleted(RED, node, removed)) {
-        node.send([{payload: undefined, lighting: {...styleMessage(policyConfig, savedState(), new Date()), values: null}}, null]);
+        node.send([{payload: undefined, lighting: {...styleMessage(policyConfig, savedState(), new Date()), values: null}}]);
       }
       done();
     });
     updateStatus(transitionCircadian(context.get("state") as Partial<CircadianState> | undefined, {kind: "tick"}, policyConfig).status);
   }
 
-  RED.nodes.registerType("home-circadian-lighting-policy", HomeCircadianLightingPolicy);
+  RED.nodes.registerType("home-lighting-circadian-policy", HomeCircadianLightingPolicy);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-circadian-lighting-policy", newType: "home-lighting-circadian-policy"}, HomeCircadianLightingPolicy as never);
 };
 
 export = registerCircadianPolicy;

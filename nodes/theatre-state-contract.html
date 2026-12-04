@@ -12,10 +12,10 @@
       if (node.homeAssistant === "state" || node.homeAssistant === "discovery") return node.homeAssistant;
       return on(node.discovery) ? "discovery" : "state";
     }
-    // Whether it publishes through its output, as before 6.2: a node saved
+    // Whether it published through its output before 7.0: a node saved
     // before the Publish choice that published, or one opened and saved since
-    // without a broker (publishesThroughOutput). It needs no broker until one
-    // is chosen; from saved values only, not the open dialog.
+    // without a broker (publishesThroughOutput). Only its tip, saying what to
+    // delete, reads it; from saved values only.
     function throughOutput(node) {
       if (node.publishesThroughOutput === true) return true;
       return node.homeAssistant === null || node.homeAssistant === undefined;
@@ -45,20 +45,19 @@
         // this setting, which keeps publishing discovery. New nodes start with
         // it off (onadd).
         discovery: {value: null},
-        // true for a node that publishes through its output, as before 6.2, and
-        // was opened and saved without a broker: it stays valid until a broker is
-        // chosen. No form row.
+        // true for a node that published through its output before 7.0
+        // and was saved without a broker: kept so the editor keeps the key and
+        // its tip says what to delete. No form row.
         publishesThroughOutput: {value: false},
         // Publish: state or discovery. null means "not set": a contract saved
         // before this setting, read from discovery above, kept with no row.
         homeAssistant: {value: null},
         // Node-RED's MQTT broker node, through which it publishes and reads its
-        // requests itself. It always publishes, so it needs one. The editor offers
+        // requests itself. It always publishes: without one it runs without publishing (7.0, E1),
+        // with no red triangle; its tip and status say so. The editor offers
         // the first broker when the dialog is opened and saved, not when the
         // node is dropped.
-        broker: {value: "", type: "mqtt-broker", required: false, validate: function (v) {
-          return Boolean(v) && v !== "_ADD_" || throughOutput(this) ? true : "choose a broker";
-        }},
+        broker: {value: "", type: "mqtt-broker", required: false},
         // How Home Assistant IDs are named. null means "not set": a node saved
         // before this setting, which keeps its area-named entities. New nodes
         // name them after the node (onadd), so renaming the area keeps them.
@@ -82,17 +81,16 @@
         this.homeAssistant = "state";
       },
       oneditsave: function () {
-        // Through its output until a broker is chosen (read before the
+        // Published through its output until a broker is chosen (read before the
         // dialog's values are applied).
         var broker = $("#node-input-broker").val();
         this.publishesThroughOutput = throughOutput(this) && (!broker || broker === "_ADD_");
       },
       oneditprepare: function () {
         $("#node-input-homeAssistant").val(publishChoice(this));
-        var outputBefore = throughOutput(this);
         function publishRows() {
           var broker = $("#node-input-broker").val();
-          $(".publish-through-output").toggle($("#node-input-homeAssistant").val() !== "off" && outputBefore && (!broker || broker === "_ADD_")); $(".publish-discovery").toggle($("#node-input-homeAssistant").val() === "discovery"); }
+          $(".publish-through-output").toggle($("#node-input-homeAssistant").val() !== "off" && (!broker || broker === "_ADD_")); $(".publish-discovery").toggle($("#node-input-homeAssistant").val() === "discovery"); }
         $("#node-input-homeAssistant, #node-input-broker, #node-input-baseTopic").on("change keyup", function () {
           publishRows();
           $("#node-input-area").trigger("change");
@@ -100,8 +98,8 @@
         publishRows();
       },
       inputs: 1,
-      outputs: 2,
-      outputLabels: ["activity requests", "retained MQTT state and HA discovery"],
+      outputs: 1,
+      outputLabels: ["activity requests"],
       icon: "font-awesome/fa-exchange",
       label: function() { return this.name || "theatre state contract"; }
     });
@@ -121,10 +119,8 @@
     </select>
   </div>
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
-  <div class="form-tips">With a broker, it publishes and reads its requests itself: an MQTT out on its publication output, an
-    MQTT in on its request topic, and a Status node are no longer needed and can be deleted.</div>
-  <div class="form-tips publish-through-output">This node publishes through its output, as before 6.2, and keeps
-    working that way. Choose a Broker to let it publish itself.</div>
+  <div class="form-tips">It publishes, and reads its requests, only through its broker (7.0).</div>
+  <div class="form-tips publish-through-output">Without a Broker this node publishes nothing and reads no set topics (7.0), but keeps running the rest of its job: its status says so. Choose its Broker, or set Publish to Don't publish. Saved before 7.0, it may still have an MQTT in on its set topics or a Status node wired to it: delete them.</div>
   <div class="form-row publish-discovery"><label for="node-input-discoveryPrefix">Discovery prefix</label><input type="text" id="node-input-discoveryPrefix"></div>
   <div class="form-row"><label for="node-input-activities">Activities JSON</label><input type="text" id="node-input-activities"></div>
   <div class="form-row"><label for="node-input-sloWindowSize">SLO window</label><input type="number" id="node-input-sloWindowSize"></div>
@@ -152,19 +148,20 @@
   <p>The <b>Area</b> names the discovery entities and the default base topic <code>home/&lt;area&gt;/theatre</code>,
     so it is needed when discovery is on or the base topic is empty. With discovery off and a base topic set, it is
     optional.</p>
+  <h3>Outputs</h3>
+  <ol class="node-ports">
+    <li>Activity requests, for the theatre activity controller.</li>
+  </ol>
+  <p>Its second output, which sent its retained state and discovery to an MQTT out before 7.0, is gone: it publishes
+    through its <b>Broker</b>. Delete the MQTT out it fed.</p>
   <h3>Broker</h3>
   <p>Choose Node-RED's <b>MQTT broker</b> node, and it publishes and reads its request topic itself: it announces everything each time the
     broker connects, reconnects included, and each time Home Assistant comes back (<code>online</code> on
     <code>&lt;prefix&gt;/status</code>), so its entities come back by themselves.
-    Each connect also runs its startup message, as a Status node's "connected" did without a broker. Its publication output then sends
-    nothing, and an MQTT out on it, an MQTT in on its request topic and a Status node are no longer needed: still wired, they change nothing.
-    Opening and saving the node offers the first broker in your flows. A node saved before 6.2 that publishes keeps
-    publishing on its output, as below, and needs no broker until you choose one.</p>
-  <h3>When MQTT out connects</h3>
-  <p>Without a broker, wire a <b>Status node</b> whose scope is your MQTT out node into this node. Each time MQTT out shows
-    "connected", this node takes it as its startup message (<code>msg.theatreStateContract = {kind: "startup"}</code>) and announces itself again:
-    Node-RED's MQTT broker node drops what it is given before it connects, so what the node sends as the flows
-    start is lost on a first start, a full deploy or a restart. Any other status message is ignored.</p>
+    Each connect also runs its startup message.
+    It always publishes: without a Broker it keeps running but publishes nothing and reads no set topics, and warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status.
+    Opening and saving the node offers the first broker in your flows. A node saved before 7.0 that published through
+    its output needs its Broker chosen; then delete the MQTT out it fed, the MQTT in on its request topic and any Status node wired to it.</p>
   <h3>By wire</h3>
-  <p>Send it <code>msg.theatre = {kind: "request", requestId, activity}</code> (optionally <code>requestedAt</code>), the same as the request topic's JSON: a flow's input is the package's own messages, and its MQTT topics are its Broker's. A set topic sent by wire (as from an MQTT in node) still works in 6.x, but is deprecated: the node acts on it, then warns once per deploy and says so on its status, naming the message to send. From 7.0, a node that talks MQTT requires a Broker and reads its topics only through it; a node that doesn't talk MQTT never needs one. With a Broker, a Status node or a retained set message wired in isn't acted on, and the node says so.</p>
+  <p>Send it <code>msg.theatre = {kind: "request", requestId, activity}</code> (optionally <code>requestedAt</code>), the same as the request topic's JSON: a flow's input is the package's own messages, and its MQTT topics are its Broker's. Since 7.0, a request topic sent by wire (as from an MQTT in node) isn't acted on: the node warns once per deploy, naming the message to send, and shows <code>topic by wire not used</code> on its status. Its Broker reads the topic itself; remove the MQTT in node. A Status node's message isn't acted on either, as the node runs its startup as its Broker connects: it warns once per deploy and shows <code>Status node not used</code>. Remove the Status node.</p>
 </script>

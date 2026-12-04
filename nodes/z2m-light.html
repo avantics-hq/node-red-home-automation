@@ -1,5 +1,8 @@
+<!-- The editor side of the 7.0 renames, for every renamed node in this package: loaded once, before their definitions run. -->
+<script src="resources/@avantics/node-red-home-automation/renamed.js"></script>
+
 <script type="text/javascript">
-  RED.nodes.registerType("home-z2m-light", {
+  RED.nodes.registerType("home-device-z2m-light", {
     category: "home devices",
     color: "#e2d96e",
     defaults: {
@@ -10,7 +13,7 @@
       // topics and publishes on them itself. The editor offers the first broker
       // when the dialog is opened and saved, not when the node is dropped.
       broker: {value: "", type: "mqtt-broker", required: false, validate: function (v) {
-        return (Boolean(v) && v !== "_ADD_") || this.publishesThroughOutput !== false ? true : "choose a broker";
+        return (Boolean(v) && v !== "_ADD_") ? true : "choose a broker: 7.0 requires one";
       }},
       // Whether it reaches its device through MQTT in and out nodes, as before
       // 6.2, and so needs no broker until one is chosen. A node saved before
@@ -54,43 +57,37 @@
       else if (this.publishesThroughOutput !== false) this.publishesThroughOutput = true;
     },
     inputs: 1,
-    outputs: 2,
-    outputLabels: ["to the light (MQTT out, without a broker)", "to the room lighting controller"],
+    outputs: 1,
+    outputLabels: ["to the room lighting controller"],
     icon: "font-awesome/fa-lightbulb-o",
     label: function () { return this.name || this.friendlyName || "zigbee2mqtt light"; },
     paletteLabel: "zigbee2mqtt light"
   });
 </script>
 
-<script type="text/html" data-template-name="home-z2m-light">
+<script type="text/html" data-template-name="home-device-z2m-light">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
-  <div class="form-tips">With a broker, it subscribes to its device's topics and publishes on them itself: the MQTT in and
-    MQTT out nodes around it are no longer needed and can be deleted.</div>
-  <div class="form-tips device-through-output">This node reaches its device through MQTT in and out nodes, as before 6.2,
-    and keeps working that way. Choose a Broker to let it do so itself.</div>
+  <div class="form-tips">It subscribes to its device's topics and publishes on them only through its broker (7.0).</div>
+  <div class="form-tips device-through-output">This node reached its device through MQTT in and out nodes before 7.0, which it no longer does: choose its Broker, then delete the MQTT in and out nodes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node).</div>
   <div class="form-row"><label for="node-input-target">Target</label><input type="text" id="node-input-target" placeholder="the room's id for this light"></div>
   <div class="form-row"><label for="node-input-baseTopic">Base topic</label><input type="text" id="node-input-baseTopic"></div>
   <div class="form-row"><label for="node-input-friendlyName">Friendly name</label><input type="text" id="node-input-friendlyName" placeholder="the light's or group's name in Zigbee2MQTT"></div>
   <div class="form-row"><label for="node-input-group">Zigbee2MQTT group</label><input type="checkbox" id="node-input-group" style="display:inline-block; width:auto;"></div>
 </script>
 
-<script type="text/html" data-help-name="home-z2m-light">
+<script type="text/html" data-help-name="home-device-z2m-light">
   <p>Connects one Zigbee2MQTT light, or a Zigbee2MQTT group of lights, to a <b>room lighting controller</b>, over
     Zigbee2MQTT's MQTT messages: no function nodes, and never Home Assistant. Use one per light in the room's targets.</p>
   <p>The devices: <a href="https://www.zigbee2mqtt.io/supported-devices/" target="_blank">Zigbee2MQTT's supported devices</a>.</p>
   <h3>Wiring</h3>
-  <p>With a <b>Broker</b>, it subscribes to <code>&lt;base&gt;/&lt;friendly name&gt;</code>, its <code>/set</code> and its <code>/availability</code> (exactly these: a friendly name can contain <code>/</code>) and publishes on its device's topics itself: leave out the MQTT
-    in and MQTT out nodes below (still wired, they change nothing). Its first output then sends nothing. It reads its light on each connect (not a group, which Zigbee2MQTT can't be asked), as a Status node's startup did through the room. A node saved
-    before 6.2 keeps using them until you choose a broker.</p>
+  <p>It subscribes to <code>&lt;base&gt;/&lt;friendly name&gt;</code>, its <code>/set</code> and its <code>/availability</code> (exactly these: a friendly name can contain <code>/</code>) and publishes on its device's topics itself, through its <b>Broker</b>, which it needs since 7.0: without one it is an
+    invalid configuration. No MQTT in, MQTT out or Status node goes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node). It reads its light on each connect (not a group, which Zigbee2MQTT can't be asked). A node saved before 6.2
+    on MQTT in and out nodes needs its Broker chosen; then delete those nodes.</p>
   <ol>
-    <li>An <b>MQTT in</b> node subscribed to <code>&lt;base&gt;/&lt;friendly name&gt;/#</code> (output: auto-detect)
-      → this node. That covers the light's state, its <code>/set</code> topic (to see other people's commands) and its
-      availability.</li>
-    <li>The room controller's second output (its light commands) → this node. One wire can feed every light's node:
+    <li>The room controller's light commands output → this node. One wire can feed every light's node:
       each acts only on its own <b>Target</b>.</li>
-    <li>This node's first output → an <b>MQTT out</b> node on the same broker, with no topic set.</li>
-    <li>This node's second output (readings) → the room controller.</li>
+    <li>This node's readings output → the room controller.</li>
   </ol>
   <h3>What it does</h3>
   <p>It turns the room's commands into Zigbee2MQTT's <code>/set</code> payloads (brightness 1-254, colour temperature
@@ -114,12 +111,12 @@
   <p>Switch on the group's <b>retain</b> in Zigbee2MQTT: <code>retain: true</code> under the group in Zigbee2MQTT's
     <code>configuration.yaml</code> (it is off by default). Zigbee2MQTT doesn't retain a group's state by default, so after a restart the
     room has no reading for the group until it changes, and an activity that holds it waits on it. With retain, the broker
-    gives this node the group's last state as soon as it (or its MQTT in node) subscribes. A group that has had no state 30 seconds
+    gives this node the group's last state as soon as it subscribes. A group that has had no state 30 seconds
     after it started shows <i>group · no state yet: set retain: true for it in Zigbee2MQTT</i> on its status.</p>
   <h3>Settings</h3>
   <dl class="message-properties">
-    <dt>Broker</dt><dd>Node-RED's MQTT broker node: with one, it subscribes to its device's topics and publishes on
-      them itself. Without one (as before 6.2), an MQTT in node feeds it and its first output goes to MQTT out.</dd>
+    <dt>Broker</dt><dd>Node-RED's MQTT broker node, required: it subscribes to its device's topics and publishes on
+      them itself.</dd>
     <dt>Target</dt><dd>The light's id in the room controller's Targets JSON.</dd>
     <dt>Base topic</dt><dd>Zigbee2MQTT's base topic, <code>zigbee2mqtt</code> unless you changed it.</dd>
     <dt>Friendly name</dt><dd>The light's or group's name in Zigbee2MQTT.</dd>
@@ -128,5 +125,10 @@
   <p>For a light that isn't Zigbee2MQTT's, see the neutral light contract in the README: any flow that answers the
     room's <code>msg.light</code> commands with <code>msg.light</code> readings works in this node's place.</p>
   <h3>By wire</h3>
-  <p>A flow sends it this package's own messages (above). With a Broker, it reads its device's topics itself: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way.</p>
+  <p>A flow sends it this package's own messages (above). It reads its device's topics itself, through its Broker: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node's message is refused the same way, with <code>Status node not used</code> on its status: since 7.0 the node runs its startup as its Broker connects. Remove the Status node.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-z2m-light", "home-device-z2m-light", {dropped: {outputs: 2, outputLabels: ["unused since 7.0: MQTT goes through the Broker", "to the room lighting controller"]}});
 </script>

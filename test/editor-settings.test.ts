@@ -61,19 +61,9 @@ test("room: one Home Assistant choice, a Broker needed unless it's off, and the 
   assert.equal(definition.defaults.broker!.type, "mqtt-broker");
   const added = newNode(definition);
   assert.deepEqual([added.homeAssistant, added.publishState, added.discovery], ["off", false, false], "a new room starts off");
-  const broker = (node: Record<string, unknown>, value: string) => definition.defaults.broker!.validate!.call(node, value) as unknown;
-  assert.equal(broker({homeAssistant: "off"}, ""), true);
-  assert.equal(broker({homeAssistant: "state"}, ""), "choose a broker, or set Publish to Don't publish");
-  assert.equal(broker({homeAssistant: "discovery"}, "_ADD_"), "choose a broker, or set Publish to Don't publish");
-  assert.equal(broker({homeAssistant: "state"}, "b1"), true);
-  // A room saved before the choice: its old settings decide, and not set means on.
-  assert.equal(broker({homeAssistant: null, publishState: false, discovery: false}, ""), true);
-  // A room saved before the choice that published keeps publishing through output 1: valid with no broker (E1),
-  // as is one opened and saved since without one; a new one set to publish needs one.
-  assert.equal(broker({homeAssistant: null, publishState: true, discovery: true}, ""), true);
-  assert.equal(broker({homeAssistant: undefined}, ""), true, "6.1.0's unset settings: published, through output 1");
-  assert.equal(broker({homeAssistant: "discovery", publishState: true, discovery: true, publishesThroughOutput: true}, ""), true);
-  assert.equal(broker({homeAssistant: "state", publishesThroughOutput: false}, ""), "choose a broker, or set Publish to Don't publish");
+  // 7.0 (E1): never a red triangle for its Broker. Without one, a room set to publish keeps controlling its lights,
+  // publishing nothing; its tip and its status say so.
+  assert.equal(definition.defaults.broker!.validate, undefined);
   assert.equal(definition.defaults.publishesThroughOutput!.value, false);
   // Its area: needed whenever publishing, and for a saved room whenever either old setting was on.
   const area = (node: Record<string, unknown>, value: string) => definition.defaults.area!.validate!.call(node, value);
@@ -82,46 +72,34 @@ test("room: one Home Assistant choice, a Broker needed unless it's off, and the 
   assert.equal(area({homeAssistant: null, publishState: false, discovery: true}, ""), false, "as in 6.1.0");
 });
 
-test("E1: a node saved before the Publish choice that published stays valid with no broker; a new one set to publish needs one", () => {
-  const broker = (file: string, node: Record<string, unknown>) => editorDefinition(file).defaults.broker!.validate!.call(node, "") as unknown;
-  // As 6.1.0 saved them: the old settings, no choice, no broker.
-  const saved: Array<[string, Record<string, unknown>]> = [
-    ["scene.html", {publishState: true, discovery: true}],
-    ["cover-controller.html", {publishState: true, discovery: false}],
-    ["motion-policy.html", {publishState: true, discovery: true}],
-    ["occupancy-fusion.html", {publishState: true, discovery: false}],
-    ["circadian-policy.html", {publishState: true, discovery: true}],
-    ["avr-controller.html", {publishState: true, discovery: true}],
-    ["house-schedule-mqtt.html", {discovery: true}],
-    ["theatre-state-contract.html", {discovery: null}]
-  ];
-  for (const [file, settings] of saved) {
-    assert.equal(broker(file, {...settings}), true, `${file}: saved, publishing through its output`);
-    assert.equal(broker(file, {...settings, homeAssistant: "discovery", publishesThroughOutput: true}), true, `${file}: opened and saved since`);
-    const chosen = file === "house-schedule-mqtt.html" || file === "theatre-state-contract.html" ? "state" : "discovery";
-    assert.notEqual(broker(file, {homeAssistant: chosen, publishesThroughOutput: false}), true, `${file}: a new node set to publish`);
-    assert.equal(editorDefinition(file).defaults.publishesThroughOutput!.value, false, file);
+test("7.0 (E1): a publishing logic node's Broker is never a red triangle, however it was saved", () => {
+  for (const file of ["scene.html", "cover-controller.html", "motion-policy.html", "occupancy-fusion.html", "circadian-policy.html",
+    "avr-controller.html", "house-schedule-mqtt.html", "theatre-state-contract.html", "room-controller.html"]) {
+    const definition = editorDefinition(file);
+    assert.equal(definition.defaults.broker!.validate, undefined, file);
+    // Kept so the first editor deploy doesn't drop the saved key.
+    assert.equal(definition.defaults.publishesThroughOutput!.value, false, file);
   }
-  // New nodes from the palette that always publish start with their choice, so they need a broker.
+  // New nodes from the palette that always publish start with their choice.
   const house = editorDefinition("house-schedule-mqtt.html");
   assert.equal(newNode(house).homeAssistant, "discovery");
   const contract = editorDefinition("theatre-state-contract.html");
   assert.equal(newNode(contract).homeAssistant, "state");
 });
 
-test("device adapters: a Broker, needed for a new node; one saved before 6.2 keeps its MQTT in and out nodes and stays valid", () => {
+test("device adapters: a Broker, needed since 7.0 (E1) by every one, saved before 6.2 or not", () => {
   for (const file of ["z2m-light.html", "z2m-cover.html", "shelly-cover.html", "shelly-switch.html"]) {
     const definition = editorDefinition(file);
     assert.equal(definition.defaults.broker!.type, "mqtt-broker", file);
     // A node saved before 6.2 loads without the setting: the editor applies no defaults to the deployed flows
-    // (Node-RED 5.0.10 red.js importNodes, applyNodeDefaults false). It counts as using its MQTT in and out nodes.
+    // (Node-RED 5.0.10 red.js importNodes, applyNodeDefaults false). It needs a broker too.
     const broker = (node: Record<string, unknown>, value: string) => definition.defaults.broker!.validate!.call(node, value) as unknown;
-    assert.equal(broker({name: "", topicPrefix: "x", friendlyName: "y"}, ""), true, `${file}: loaded without the setting`);
-    assert.equal(broker({publishesThroughOutput: true}, ""), true, file);
+    assert.equal(broker({name: "", topicPrefix: "x", friendlyName: "y"}, undefined as unknown as string), "choose a broker: 7.0 requires one", `${file}: loaded without the setting`);
+    assert.equal(broker({publishesThroughOutput: true}, ""), "choose a broker: 7.0 requires one", file);
     assert.equal(definition.defaults.publishesThroughOutput!.value, false, `${file}: nothing relies on the default`);
     const added = newNode(definition);
     assert.deepEqual([added.name, added.publishesThroughOutput], ["", false], file);
-    assert.equal(broker(added, ""), "choose a broker", file);
+    assert.equal(broker(added, ""), "choose a broker: 7.0 requires one", file);
     assert.equal(broker(added, "b1"), true, file);
   }
 });
@@ -179,8 +157,8 @@ test("JSON fields with no sensible default are flagged until filled in, matching
     (JSON.parse(readFileSync(resolve(__dirname, "../../examples", file), "utf8")) as Array<Record<string, unknown>>)
       .map((node) => [String(node.type), node])));
   const fields = [
-    ["activity-lighting-controller.html", "profiles", "home-activity-lighting-controller"],
-    ["source-capability-controller.html", "sources", "home-source-capability-controller"],
+    ["activity-lighting-controller.html", "profiles", "home-theatre-lighting-controller"],
+    ["source-capability-controller.html", "sources", "home-theatre-source-controller"],
     ["theatre-activity-controller.html", "activityProfiles", "home-theatre-activity-controller"],
     ["theatre-state-contract.html", "activities", "home-theatre-state-contract"]
   ] as const;
@@ -299,7 +277,7 @@ test("editing a cover group's members moves each member's wire with its name", (
     {count: 4, wires: {0: "result", 1: "left cover", 3: "right cover"}}, "add in the middle moves right along");
 });
 
-test("a cover starts with publishing off, named after the node, and has a fourth output", () => {
+test("a cover starts with publishing off, named after the node, and has three outputs (its MQTT one removed in 7.0)", () => {
   const cover = editorDefinition("cover-controller.html");
   assert.deepEqual([cover.defaults.publishState?.value, cover.defaults.discovery?.value, cover.defaults.topicName?.value, cover.defaults.idScheme?.value],
     [false, false, "", null]);
@@ -308,26 +286,26 @@ test("a cover starts with publishing off, named after the node, and has a fourth
   assert.deepEqual([name("", {publishState: true}), name("", {discovery: true}), name("left", {publishState: true}), name("", {publishState: false})],
     [false, false, true, true]);
   assert.equal(newNode(cover).idScheme, "node");
-  assert.deepEqual(cover.outputLabels, ["device commands", "state and results", "moving", "MQTT publications"]);
+  assert.deepEqual([cover.outputs, cover.outputLabels], [3, ["device commands", "state and results", "moving"]]);
 });
 
-test("the shelly cover adapter has no default device and two labelled outputs", () => {
+test("the shelly cover adapter has no default device and one labelled output", () => {
   const definition = editorDefinition("shelly-cover.html");
   assert.deepEqual([definition.defaults.topicPrefix!.value, definition.defaults.channel!.value], ["", 0]);
   const valid = (key: string, value: unknown) => definition.defaults[key]!.validate!.call({}, value);
   assert.deepEqual([valid("topicPrefix", ""), valid("topicPrefix", "shellyplus2pm-a8032ab12345"), valid("topicPrefix", "a/#")], [false, true, false]);
   assert.deepEqual([valid("channel", 1), valid("channel", "-1"), valid("channel", "1.5")], [true, false, false]);
-  assert.deepEqual([definition.outputs, definition.outputLabels], [2, ["to the device (MQTT out, without a broker)", "to the cover controller"]]);
+  assert.deepEqual([definition.outputs, definition.outputLabels], [1, ["to the cover controller"]]);
 });
 
-test("the shelly switch adapter has no default device, a mode as the device is set up, no default Target, and three labelled outputs", () => {
+test("the shelly switch adapter has no default device, a mode as the device is set up, no default Target, and two labelled outputs", () => {
   const definition = editorDefinition("shelly-switch.html");
   assert.deepEqual([definition.defaults.topicPrefix!.value, definition.defaults.channel!.value, definition.defaults.mode!.value], ["", 0, "auto"]);
   const valid = (key: string, value: unknown) => definition.defaults[key]!.validate!.call({}, value);
   assert.deepEqual([valid("topicPrefix", ""), valid("topicPrefix", "shellyplus1-a8032ab12345"), valid("topicPrefix", "a/+")], [false, true, false]);
   assert.deepEqual([valid("channel", 2), valid("channel", "-1")], [true, false]);
   assert.deepEqual([definition.outputs, definition.outputLabels],
-    [3, ["to the device (MQTT out, without a broker)", "to the switch policy (detached), or the relay's state", "to the room lighting controller (with a Target)"]]);
+    [2, ["to the switch policy (detached), or the relay's state", "to the room lighting controller (with a Target)"]]);
   assert.equal(definition.defaults.target!.value, "", "not a room light unless set");
 });
 
@@ -369,36 +347,37 @@ test("the zigbee2mqtt power node needs a broker and its plug; a scene's End belo
   assert.deepEqual([valid("endBelowSeconds", undefined), valid("endBelowSeconds", 60), valid("endBelowSeconds", -1)], [true, true, false]);
 });
 
-test("the WLED adapter needs a broker and its device topic, which has no default, and has one labelled output", () => {
+test("the WLED adapter needs a broker, its device topic and (since 7.0) its Target, none with a default, and has one labelled output", () => {
   const definition = editorDefinition("wled.html");
   assert.deepEqual([definition.defaults.broker!.type, definition.defaults.broker!.required, definition.defaults.deviceTopic!.value],
     ["mqtt-broker", true, ""]);
   const valid = (value: unknown) => definition.defaults.deviceTopic!.validate!.call({}, value);
   assert.deepEqual([valid(""), valid("wled/strip"), valid("wled/#")], [false, true, false]);
-  assert.deepEqual([definition.outputs, definition.outputLabels], [1, ["to the backlighting controller"]]);
+  const target = (value: unknown) => definition.defaults.target!.validate!.call({}, value);
+  assert.deepEqual([definition.defaults.target!.value, target(""), target(" "), target("backlight")], ["", false, false, true]);
+  assert.deepEqual([definition.outputs, definition.outputLabels], [1, ["light readings (msg.light), to the backlighting controller"]]);
 });
 
-test("the zigbee2mqtt cover adapter defaults the base topic, has no default device, and two labelled outputs", () => {
+test("the zigbee2mqtt cover adapter defaults the base topic, has no default device, and one labelled output", () => {
   const definition = editorDefinition("z2m-cover.html");
   assert.deepEqual([definition.defaults.baseTopic!.value, definition.defaults.friendlyName!.value], ["zigbee2mqtt", ""]);
   const valid = (key: string, value: unknown) => definition.defaults[key]!.validate!.call({}, value);
   assert.deepEqual([valid("friendlyName", ""), valid("friendlyName", "garden/blind"), valid("friendlyName", "a+b")], [false, true, false]);
   assert.deepEqual([valid("baseTopic", ""), valid("baseTopic", "z2m"), valid("baseTopic", "z2m/#")], [false, true, false]);
-  assert.deepEqual([definition.outputs, definition.outputLabels], [2, ["to the device (MQTT out, without a broker)", "to the cover controller"]]);
+  assert.deepEqual([definition.outputs, definition.outputLabels], [1, ["to the cover controller"]]);
 });
 
-test("a display node's projector power meter host is optional: empty is valid unless the removed old name is still set", () => {
+test("7.0: a display node keeps its removed hosts' keys, so a saved one is carried and named, with no validator, no TV key, and output 1 unused (D2-D5)", () => {
   const definition = editorDefinition("display-mode-controller.html");
-  const {projectorPowerMeterHost: setting} = definition.defaults;
-  assert.equal(setting!.required, undefined);
-  assert.deepEqual([setting!.validate!.call({}, ""), setting!.validate!.call({}, "meter.example")], [true, true]);
-  assert.equal(definition.outputs, 3);
-  assert.deepEqual(definition.outputLabels, ["projector power toggles (deprecated)", "state and results", "device commands: the TV's, the screen's, the projector's set_power, and its power queries"]);
-  // A new node sends set_power; a node saved before (undefined) keeps the toggles.
+  for (const key of ["tvHost", "screenHost", "projectorPowerMeterHost", "projectorMeterHost", "transportTimeoutMs", "projectorShutdownConfirmMs"]) {
+    assert.ok(key in definition.defaults, key);
+  }
+  for (const key of ["tvHost", "screenHost", "projectorPowerMeterHost"]) assert.equal(definition.defaults[key]!.validate, undefined, key);
+  assert.equal((definition as Definition & {credentials?: unknown}).credentials, undefined, "the TV's key is its sony bravia node's");
+  assert.equal(definition.outputs, 2);
+  assert.deepEqual(definition.outputLabels, ["state and results", "device commands: the TV's, the screen's, the projector's set_power, and its power queries"]);
+  // A new node sends set_power; a node saved before (undefined) still says toggles, which send nothing until switched.
   assert.equal(definition.defaults.projectorPower!.value, "set-power");
-  // The TV and screen hosts are optional since their device nodes: empty is valid.
-  assert.equal(definition.defaults.tvHost!.required, undefined);
-  assert.equal(definition.defaults.screenHost!.required, undefined);
 });
 
 // A saved node as the editor holds it: only the properties its defaults
@@ -416,24 +395,23 @@ function dialog(values: Record<string, unknown> = {}) {
       return this;
     },
     prop() { return this; },
+    toggle() { return this; },
     on() { return this; },
     trigger() { return this; },
     length: 1
   }), {values});
 }
 
-test("a display node naming only projectorMeterHost (removed in 6.0) keeps it through the editor and shows invalid until the new host is set", () => {
+test("a display node naming only projectorMeterHost keeps it through the editor, and clearing the meter host clears it too", () => {
   const $ = dialog();
   const definition = editorDefinition("display-mode-controller.html", $);
-  // Kept in defaults, so a deploy from the editor carries it and the runtime stays invalid, not silently meterless.
+  // Kept in defaults, so a deploy from the editor carries it and the runtime still names it.
   const node = asLoaded(definition, {type: "home-display-mode-controller", projectorMeterHost: "meter.example"});
   assert.equal(node.projectorMeterHost, "meter.example");
-  const valid = (target: Record<string, unknown>) => definition.defaults.projectorPowerMeterHost!.validate!.call(target, target.projectorPowerMeterHost);
-  assert.equal(valid(node), false, "invalid in the editor");
-  assert.equal(valid({}), true, "no host at all is fine: the flow reports power");
-  assert.equal(valid({projectorPowerMeterHost: "meter.example", projectorMeterHost: "meter.example"}), true);
-  // Saving with the new host set clears the old name.
-  $.values["#node-input-projectorPowerMeterHost"] = "meter.example";
+  // The dialog shows it under the meter host, so it can be cleared.
+  definition.oneditprepare!.call(node);
+  assert.equal($.values["#node-input-projectorPowerMeterHost"], "meter.example");
+  $.values["#node-input-projectorPowerMeterHost"] = "";
   definition.oneditsave!.call(node);
   assert.equal(node.projectorMeterHost, "");
 });
@@ -553,28 +531,26 @@ test("saving a 5.x room's dialog keeps only its lights' ids in Targets JSON", ()
   assert.equal(unchanged.values["#node-input-targets"], "[{\"id\":\"ceiling\"}]");
 });
 
-test("\"Create Zigbee2MQTT light nodes\" adds a light per Zigbee2MQTT target, wired to the room and its MQTT out, in one undo step", () => {
-  const room = {id: "room1", type: "home-room-lighting-controller", z: "tab", x: 300, y: 100};
-  const out = {id: "out1", type: "mqtt out", broker: "broker1"};
-  const store = {nodes: [room, out] as Array<Record<string, unknown>>, links: [{source: room, sourcePort: 0, target: out}] as Array<{source: unknown; sourcePort: number; target: unknown}>};
-  const {definition, history} = roomEditorWith(store);
-  const plan = (definition.lightPlan as (targets: unknown[]) => unknown[])([
-    {id: "ceiling", stateTopic: "z2m/ceiling", commandTopic: "z2m/ceiling/set"},
-    {id: "lamp", stateTopic: "home/lamp/state", commandTopic: "home/lamp/command"}
-  ]);
-  assert.equal((definition.createLights as (id: string, plan: unknown[]) => number)("room1", plan), 1, "only the Zigbee2MQTT one");
-  const light = store.nodes.find((n) => n.type === "home-z2m-light")!;
-  assert.deepEqual([light.target, light.baseTopic, light.friendlyName, light.z], ["ceiling", "z2m", "ceiling", "tab"]);
-  const mqttIn = store.nodes.find((n) => n.type === "mqtt in")!;
-  assert.deepEqual([mqttIn.topic, mqttIn.broker, mqttIn.datatype], ["z2m/ceiling/#", "broker1", "auto-detect"]);
-  const linked = (source: unknown, port: number, target: unknown) => store.links.some((l) => l.source === source && l.sourcePort === port && l.target === target);
-  assert.ok(linked(room, 1, light), "room's light commands → the light");
-  assert.ok(linked(light, 1, room), "the light's readings → room");
-  assert.ok(linked(light, 0, out), "the light's publications → the room's MQTT out");
-  assert.ok(linked(mqttIn, 0, light), "its MQTT in → the light");
-  assert.equal(history.length, 1);
-  assert.deepEqual((history[0] as {nodes: string[]}).nodes.sort(), [light.id, mqttIn.id].sort());
-  assert.equal((history[0] as {links: unknown[]}).links.length, 4);
+test("\"Create Zigbee2MQTT light nodes\" adds a light per Zigbee2MQTT target on the room's broker, wired to the room, in one undo step", () => {
+  const plan = [{id: "ceiling", stateTopic: "z2m/ceiling", commandTopic: "z2m/ceiling/set"}, {id: "lamp", stateTopic: "home/lamp/state", commandTopic: "home/lamp/command"}];
+  // A room of its type before 7.0 that fed an MQTT out (whose broker the light takes), and one of its 7.0 type with a Broker.
+  for (const [room, commandsPort, broker] of [[{id: "room1", type: "home-room-lighting-controller", z: "tab", x: 300, y: 100}, 1, "broker1"],
+    [{id: "room2", type: "home-lighting-room-controller", z: "tab", x: 300, y: 100, broker: "broker2"}, 0, "broker2"]] as const) {
+    const out = {id: "out1", type: "mqtt out", broker: "broker1"};
+    const store = {nodes: [room, out] as Array<Record<string, unknown>>, links: [{source: room, sourcePort: 0, target: out}] as Array<{source: unknown; sourcePort: number; target: unknown}>};
+    const {definition, history} = roomEditorWith(store);
+    assert.equal((definition.createLights as (id: string, plan: unknown[]) => number)(room.id, (definition.lightPlan as (targets: unknown[]) => unknown[])(plan)), 1,
+      "only the Zigbee2MQTT one");
+    const light = store.nodes.find((n) => n.type === "home-device-z2m-light")!;
+    assert.deepEqual([light.target, light.baseTopic, light.friendlyName, light.z, light.broker], ["ceiling", "z2m", "ceiling", "tab", broker], room.type);
+    assert.equal(store.nodes.filter((n) => n.type === "mqtt in").length, 0, "no MQTT in: 7.0's lights read their device through their Broker");
+    const linked = (source: unknown, port: number, target: unknown) => store.links.some((l) => l.source === source && l.sourcePort === port && l.target === target);
+    assert.ok(linked(room, commandsPort, light), `${room.type}: the room's light commands → the light`);
+    assert.ok(linked(light, 0, room), "the light's readings → room");
+    assert.equal(history.length, 1);
+    assert.deepEqual((history[0] as {nodes: string[]}).nodes, [light.id]);
+    assert.equal((history[0] as {links: unknown[]}).links.length, 2);
+  }
 });
 
 test("a 5.x room's topic targets survive an editor deploy (Targets JSON is one setting), so the runtime still refuses it until migrated", () => {
@@ -598,6 +574,36 @@ test("a display node saved before Projector power shows the toggles it still sen
   const fresh = editorDefinition("display-mode-controller.html", $2);
   fresh.oneditprepare!.call({projectorPower: "set-power"});
   assert.equal($2.values["#node-input-projectorPower"], "set-power");
+});
+
+test("7.0: a publishing node's MQTT output is removed where it was the last; the room's and the device nodes' first output stays, unused", () => {
+  const unused = "unused since 7.0: MQTT goes through the Broker";
+  // Its outputs since 7.0: the publication output (its last) is gone, so no other wire moves.
+  const removed: Array<[string, number]> = [
+    ["circadian-policy.html", 1], ["motion-policy.html", 1], ["occupancy-fusion.html", 1], ["theatre-state-contract.html", 1],
+    ["scene.html", 2], ["avr-controller.html", 2], ["cover-controller.html", 3], ["house-schedule-mqtt.html", 0]
+  ];
+  for (const [file, outputs] of removed) {
+    const definition = editorDefinition(file);
+    assert.equal(definition.outputs, outputs, file);
+    const labels = Array.isArray(definition.outputLabels) ? definition.outputLabels : [];
+    assert.equal(labels.length, outputs, file);
+    assert.ok(!labels.some((label) => /MQTT|publication/i.test(label)), `${file}: ${labels.join(", ")}`);
+  }
+  // Where the port wasn't the last, the renamed type dropped it, and the name before 7.0 keeps it, unused, so a saved
+  // flow's wires stay where they are.
+  for (const [file, outputs, unusedLabel] of [["room-controller.html", 2, unused], ["z2m-light.html", 1, unused], ["z2m-cover.html", 1, unused],
+    ["shelly-cover.html", 1, unused], ["shelly-switch.html", 2, unused],
+    ["display-mode-controller.html", 2, "unused since 7.0: projector power goes on output 3 as set_power"]] as const) {
+    const definition = editorDefinition(file);
+    assert.equal(definition.outputs, outputs, file);
+    assert.ok(!(definition.outputLabels as string[]).some((label) => /unused/.test(label)), file);
+    const html = readFileSync(resolve(__dirname, "../../nodes", file), "utf8");
+    const old = /HomeRenamed\.register\("[^"]+", "[^"]+", \{dropped: \{outputs: (\d+), outputLabels: (\[[^\]]*\])\}\}\);/.exec(html);
+    assert.ok(old, `${file}: its name before 7.0 keeps its first output`);
+    const labels = JSON.parse(old[2]!) as string[];
+    assert.deepEqual([Number(old[1]), labels[0], labels.slice(1)], [outputs + 1, unusedLabel, definition.outputLabels], file);
+  }
 });
 
 // A stand-in jQuery that keeps change handlers and runs them on trigger, as

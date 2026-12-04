@@ -25,8 +25,8 @@ function setting(value: unknown, fallback: number, name: string, minimum: number
 }
 
 // The projector's power, as the display controller sends it: set_power on
-// or standby (on output 3), or a power_toggle press (output 1, deprecated),
-// as display_command or the device contract's msg.display command (which
+// or standby (on its device output), or a power_toggle press from a flow (the display
+// controller's own toggles were removed in 7.0), as display_command or the device contract's msg.display command (which
 // wins when both are there). This node owns the projector's buttons: on, or
 // a toggle, is one press; standby is a press, and a confirm press after
 // Confirm press after when the projector needs one.

@@ -44,22 +44,13 @@ export type OccupancyTrace = TraceEntry<{
 }>;
 
 // A device's own report as the payload ({occupancy: true}, a Zigbee2MQTT
-// state, say), rather than true or false: deprecated, refused from 7.0. The
-// sensor nodes (zigbee2mqtt sensor, Everything Presence One, Apollo R
-// PRO-1) send true or false.
+// state, say), rather than true or false: refused since 7.0 (the node says
+// so). The sensor nodes (zigbee2mqtt sensor, Everything Presence One,
+// Apollo R PRO-1) send true or false.
 export const DEVICE_OCCUPANCY_PAYLOAD = "device-occupancy-payload";
 
-export function booleanState(value: unknown, source: OccupancySource): boolean | null {
-  if (value && typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    const keys = source === "presence"
-      ? ["presence", "occupancy", "active"]
-      : ["motion", "occupancy", "active"];
-    for (const key of keys) {
-      if (Object.hasOwn(record, key)) return booleanState(record[key], source);
-    }
-    return null;
-  }
+export function booleanState(value: unknown): boolean | null {
+  if (value && typeof value === "object") return null;
   if (value === true || value === false) return value;
   const normalized = String(value ?? "").trim().toLowerCase();
   if (["on", "true", "occupied", "active", "detected"].includes(normalized)) return true;
@@ -88,7 +79,7 @@ export function transitionOccupancy(
   const source = input.source;
   const usesPresence = config.presenceMode === "hold";
   const active = source === "motion" || source === "presence"
-    ? booleanState(input.payload, source)
+    ? booleanState(input.payload)
     : null;
   const deviceShaped = (source === "motion" || source === "presence") && Boolean(input.payload) && typeof input.payload === "object";
 
@@ -102,7 +93,6 @@ export function transitionOccupancy(
   function trace(event: string, outcome: string, reason: string | null = null) {
     traces.push({event, outcome, reason, details: {active, occupied: state.occupied, sources: sources()}});
   }
-  if (deviceShaped) trace(source, "accepted", DEVICE_OCCUPANCY_PAYLOAD);
 
 
   function emit(occupied: boolean, reason: string, trigger: OccupancySource | null = null) {
@@ -123,6 +113,8 @@ export function transitionOccupancy(
     trace("input", "ignored", "unsupported-source");
   } else if (source === "presence" && !usesPresence) {
     trace("presence", "ignored", "presence-disabled");
+  } else if (deviceShaped) {
+    trace(source, "ignored", DEVICE_OCCUPANCY_PAYLOAD);
   } else if (active === null) {
     trace(source, "ignored", "unknown-state");
   } else if (source === "motion") {

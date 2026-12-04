@@ -15,20 +15,24 @@ import {
   type DisplayMessage,
   type DisplayState
 } from "../lib/display-mode-controller";
-import {DisplayTransport} from "../lib/transports/display-transport";
 import {screenCoverCommand, screenFromCover, type SentScreenCommand} from "../lib/display-screen-cover";
+import {registerRenamed} from "./renamed";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
-import {numberSetting} from "../lib/settings";
 
 interface DisplayControllerConfig extends NodeDef {
   area?: string;
+  // Its own connections to the devices, removed in 7.0: still saved on a
+  // node, each is ignored and its status names the device node to add.
   tvHost?: string;
   screenHost?: string;
   projectorPowerMeterHost?: string;
-  // The name before 5.0, removed in 6.0: present without the new one, an
-  // invalid configuration rather than a quiet switch to no meter.
+  // The meter host's name before 5.0.
   projectorMeterHost?: string;
-  transportTimeoutMs?: number | string;
+  // "set-power" (a new node's): set_power on its device output. Anything else, as a
+  // node saved before it existed or with "toggle" (removed in 7.0): the
+  // projector is sent nothing until it is switched (its IR node is still on
+  // output 1, and can't use set_power).
+  projectorPower?: string;
   screenOpenPosition?: number | string;
   screenTolerance?: number | string;
   pollMs?: number | string;
@@ -45,11 +49,7 @@ interface DisplayControllerConfig extends NodeDef {
   projectorPowerFallback?: boolean;
 }
 
-interface DisplayCredentials {
-  tvPsk: string;
-}
-
-interface DisplayControllerNode extends Node<DisplayCredentials> {}
+interface DisplayControllerNode extends Node {}
 
 type DisplayStatus = ReturnType<typeof transitionDisplay>["status"];
 
@@ -58,63 +58,38 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
     RED.nodes.createNode(this, config);
     const node = this;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let closed = false;
 
     // Defaults and limits come from the reducer's own normalisation.
     let controllerConfig: DisplayConfig;
 
-    let transport: DisplayTransport;
-    let projectorPowerMeterHost: string;
     try {
       controllerConfig = normaliseConfig(config);
-      // Optional: without a meter of its own, the node asks the flow for the
-      // projector's power on its third output, and reads what comes back.
-      projectorPowerMeterHost = String(config.projectorPowerMeterHost ?? "").trim();
-      if (!projectorPowerMeterHost && String(config.projectorMeterHost ?? "").trim()) {
-        throw new Error("projectorMeterHost was removed in 6.0: set Projector power meter host");
-      }
-      transport = new DisplayTransport({
-        // No defaults: these name the user's own devices.
-        // Optional: without it, the TV's commands go out on output 3, to a
-        // sony bravia node.
-        tvHost: String(config.tvHost ?? "").trim(),
-        tvPsk: String(node.credentials?.tvPsk ?? ""),
-        // Optional: without it, the screen's commands go out on output 3 as
-        // cover commands, to a cover device node such as shelly cover.
-        screenHost: String(config.screenHost ?? "").trim(),
-        projectorMeterHost: projectorPowerMeterHost,
-        timeoutMs: numberSetting(config.transportTimeoutMs, "transport timeout", 5000)
-      });
     } catch (error) {
       invalidConfig(node, error);
       return;
     }
 
-    // Its own device connections are deprecated (removed in 7.0): each told
-    // once per deploy, and on the status. They still work until then.
-    const builtInTv = transport.tvHost !== "";
-    const builtInScreen = transport.screenHost !== "";
-    const builtInMeter = transport.projectorMeterHost !== "";
-    const powerToggle = controllerConfig.projectorPower === "toggle";
-    const deprecated = [builtInTv ? "TV host" : "", builtInScreen ? "screen host" : "", builtInMeter ? "meter host" : "",
-      powerToggle ? "power toggle" : ""].filter(Boolean);
-    if (powerToggle) {
-      node.warn("Projector power by toggle (output 1) is deprecated and will be removed in 7.0: set Projector power to " +
-        "set_power, and wire a broadlink ir node, with its Confirm press after, from output 3 back into this node");
-    }
-    if (builtInTv) {
-      node.warn("TV host is deprecated and will be removed in 7.0: clear it, and wire a sony bravia node from output 3 " +
-        "back into this node");
-    }
-    if (builtInScreen) {
-      node.warn("Screen controller host is deprecated and will be removed in 7.0: clear it, and wire a cover node for the " +
-        "screen, such as shelly cover, from output 3 back into this node");
-    }
-    if (builtInMeter) {
-      node.warn("Projector power meter host is deprecated and will be removed in 7.0: clear it, and wire a power meter " +
-        "node, such as shelly power, from output 3 back into this node (for the same meter: Switch ID 1, with MQTT " +
-        "turned on on the Shelly)");
-    }
+    // What 7.0 removed, still saved on the node: each said once per deploy,
+    // and on its status, naming what to do. The rest of its job carries on.
+    const saved = (value: unknown) => String(value ?? "").trim() !== "";
+    const projectorSwitched = config.projectorPower === "set-power";
+    // Its device output is its last (output 3 on its 6.x type, 2 since).
+    const removed: Array<[boolean, string, string]> = [
+      [!projectorSwitched, "projector: wire broadlink ir to its device output, then set Projector power to set power",
+        "Projector power by toggle (on its first output, before 7.0) was removed in 7.0, so this node sends the projector nothing: move its broadlink " +
+        "ir node from its old first output to its device output (the last) and set its Confirm press after, then set Projector power to set power"],
+      [saved(config.tvHost), "TV host: add a sony bravia node on its device output",
+        "TV host was removed in 7.0 and is ignored: wire a sony bravia node (with the TV's pre-shared key) from its device output " +
+        "(the last) back into this node, then clear TV host"],
+      [saved(config.screenHost), "screen host: add a shelly cover node on its device output",
+        "Screen controller host was removed in 7.0 and is ignored: wire a cover node for the screen, such as shelly cover " +
+        "(calibrated, on a metered channel), from its device output (the last) back into this node, then clear the host"],
+      [saved(config.projectorPowerMeterHost) || saved(config.projectorMeterHost), "meter host: add a shelly power node on its device output",
+        "Projector power meter host was removed in 7.0 and is ignored: wire a power meter node, such as shelly power " +
+        "(Switch ID 1, with MQTT on on the Shelly), from its device output (the last) back into this node, then clear the host"]
+    ];
+    const notes = removed.filter(([on]) => on).map(([, note]) => note);
+    for (const [on, , warning] of removed) if (on) node.warn(warning);
     // The screen's last command sent as a cover command, which a cover
     // node's failure answers.
     let sentScreen: SentScreenCommand | null = null;
@@ -129,8 +104,7 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
         failed: {fill: "red", shape: "ring"}
       };
       const appearance = appearances[status.phase] ?? {fill: "grey", shape: "ring"};
-      node.status({...appearance, text: status.text +
-        (deprecated.length ? ` · ${deprecated.join(", ")} ${deprecated.length > 1 ? "are" : "is"} deprecated` : "")});
+      node.status({...appearance, text: [status.text, ...notes].join(" · ")});
     }
 
     function schedule(state: DisplayState) {
@@ -146,42 +120,34 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
       }), delay);
     }
 
-    async function dispatch(command: DisplayCommand): Promise<void> {
-      if (command.device === "projector" && command.operation === "power_toggle") {
-        node.send([{
-          payload: "power",
-          display_command: command
-        }, null, null]);
-        return;
-      }
-      if (command.device === "projector" && command.operation === "query_power" && !projectorPowerMeterHost) {
+    // Every device's commands go out on its last output, to its device node,
+    // which answers back into this node. Its 6.x type keeps a first output
+    // that sends nothing since 7.0 (renamed.ts puts it back, so no saved wire
+    // moves).
+    function dispatch(command: DisplayCommand) {
+      if (command.device === "projector" && command.operation === "query_power") {
         // power: {kind: "read"} too, so a power meter node (such as a
         // zigbee2mqtt power node) can be wired straight to it.
-        node.send([null, null, {payload: "query", display_command: command, power: {kind: "read"}}]);
+        node.send([null, {payload: "query", display_command: command, power: {kind: "read"}}]);
         return;
       }
-      if (command.device === "projector" && command.operation === "set_power") {
-        // To the projector's device node (broadlink ir), which presses.
-        node.send([null, null, {payload: "set", display_command: command}]);
+      if (command.device === "projector") {
+        // To the projector's device node (broadlink ir), which presses; none
+        // until Projector power is switched (above).
+        if (projectorSwitched) node.send([null, {payload: "set", display_command: command}]);
         return;
       }
-      if (command.device === "screen" && !builtInScreen) {
+      if (command.device === "screen") {
         // To the screen's cover node, which answers with msg.cover.
-        // The controller sends the screen nothing else.
         const coverCommand = screenCoverCommand(command);
         if (!coverCommand) throw new Error(`no cover command for the screen's ${command.operation}`);
         sentScreen = {operation: command.operation};
-        node.send([null, null, {payload: coverCommand.operation, cover_command: coverCommand}]);
+        node.send([null, {payload: coverCommand.operation, cover_command: coverCommand}]);
         return;
       }
-      if (command.device === "tv" && !builtInTv) {
-        // To the TV's device node, such as sony bravia, which answers with
-        // msg.display.
-        node.send([null, null, {payload: command.operation === "query_power" ? "query" : "set", display_command: command}]);
-        return;
-      }
-      const result = await transport.execute(command);
-      if (!closed && result) process(result, node.send.bind(node));
+      // To the TV's device node, such as sony bravia, which answers with
+      // msg.display.
+      node.send([null, {payload: command.operation === "query_power" ? "query" : "set", display_command: command}]);
     }
 
     function process(msg: DisplayMessage, send: Send) {
@@ -189,13 +155,11 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
         (saved: Partial<DisplayState> | undefined, now) => transitionDisplay(saved, msg, controllerConfig, now));
       const outputs = [...result.events, ...result.targetStates, ...result.observations];
       if (outputs.length) {
-        send([null, outputs.map((event) => ({payload: undefined, ...event})), null]);
+        send([outputs.map((event) => ({payload: undefined, ...event})), null]);
       }
       updateStatus(result.status);
       schedule(result.state);
-      for (const command of result.commands) {
-        dispatch(command).catch((error) => node.error(error));
-      }
+      for (const command of result.commands) dispatch(command);
       return result;
     }
 
@@ -220,15 +184,14 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
     });
 
     node.on("close", (_removed: boolean, done: () => void) => {
-      closed = true;
       clearTimeout(timer);
       done();
     });
   }
 
-  RED.nodes.registerType("home-display-mode-controller", HomeDisplayModeController, {
-    credentials: {tvPsk: {type: "password"}}
-  });
+  RED.nodes.registerType("home-theatre-display-controller", HomeDisplayModeController);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-display-mode-controller", newType: "home-theatre-display-controller", droppedFirstOutput: true}, HomeDisplayModeController as never);
 };
 
 export = registerDisplayModeController;

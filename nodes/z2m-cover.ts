@@ -4,6 +4,7 @@ import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {normaliseZ2mCoverConfig, transitionZ2mCover, z2mCoverTopics, type Z2mCoverConfig, type Z2mCoverState} from "../lib/z2m-cover";
 import {invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
+import {registerRenamed} from "./renamed";
 import type {BrokerNode} from "./mqtt-broker-link";
 
 interface Z2mCoverNodeConfig extends NodeDef {
@@ -42,10 +43,11 @@ const registerZ2mCover: NodeInitializer = (RED) => {
     function handle(msg: InputMessage, send: Send) {
       const result = runReducer(node, trace, (saved: Partial<Z2mCoverState> | undefined, now) =>
         transitionZ2mCover(saved, msg, device, now));
-      // MQTT publications for the device: to the broker, or on output 1 for
-      // an MQTT out node; readings for the cover controller on output 2.
+      // Readings for the cover controller, on its readings output.
+      // Its commands to the device, through its Broker. Its outputs since 7.0
+      // (renamed): readings first; the old type puts back its quiet output 1.
+      side.publish(result.publications);
       const outputs = [
-        side.publish(result.publications),
         result.readings.length ? result.readings.map((reading) => ({payload: undefined, ...reading})) : null
       ];
       if (outputs.some((output) => output !== null)) send(outputs);
@@ -64,7 +66,9 @@ const registerZ2mCover: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-z2m-cover", HomeZ2mCover);
+  RED.nodes.registerType("home-device-z2m-cover", HomeZ2mCover);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-z2m-cover", newType: "home-device-z2m-cover", droppedFirstOutput: true}, HomeZ2mCover as never);
 };
 
 export = registerZ2mCover;

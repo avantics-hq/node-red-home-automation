@@ -6,10 +6,10 @@ export const name = "occupancy-fusion";
 export function run() {
   const configuration = {presenceMode: "hold"};
   const inputs = [
-    {source: "presence", payload: {presence: true}},
-    {source: "motion", payload: {motion: true}},
-    {source: "motion", payload: {motion: false}},
-    {source: "presence", payload: {presence: false}}
+    {source: "presence", payload: true},
+    {source: "motion", payload: true},
+    {source: "motion", payload: false},
+    {source: "presence", payload: false}
   ];
   let state;
   const outputs = [];

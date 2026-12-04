@@ -1,5 +1,5 @@
 <script type="text/javascript">
-  RED.nodes.registerType("home-shelly-switch", {
+  RED.nodes.registerType("home-device-shelly-switch", {
     category: "home devices",
     color: "#e2d96e",
     defaults: {
@@ -10,7 +10,7 @@
       // topics and publishes on them itself. The editor offers the first broker
       // when the dialog is opened and saved, not when the node is dropped.
       broker: {value: "", type: "mqtt-broker", required: false, validate: function (v) {
-        return (Boolean(v) && v !== "_ADD_") || this.publishesThroughOutput !== false ? true : "choose a broker";
+        return (Boolean(v) && v !== "_ADD_") ? true : "choose a broker: 7.0 requires one";
       }},
       // Whether it reaches its device through MQTT in and out nodes, as before
       // 6.2, and so needs no broker until one is chosen. A node saved before
@@ -55,21 +55,19 @@
       else if (this.publishesThroughOutput !== false) this.publishesThroughOutput = true;
     },
     inputs: 1,
-    outputs: 3,
-    outputLabels: ["to the device (MQTT out, without a broker)", "to the switch policy (detached), or the relay's state", "to the room lighting controller (with a Target)"],
+    outputs: 2,
+    outputLabels: ["to the switch policy (detached), or the relay's state", "to the room lighting controller (with a Target)"],
     icon: "font-awesome/fa-toggle-on",
     label: function () { return this.name || "shelly switch"; },
     paletteLabel: "shelly switch"
   });
 </script>
 
-<script type="text/html" data-template-name="home-shelly-switch">
+<script type="text/html" data-template-name="home-device-shelly-switch">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
-  <div class="form-tips">With a broker, it subscribes to its device's topics and publishes on them itself: the MQTT in and
-    MQTT out nodes around it are no longer needed and can be deleted.</div>
-  <div class="form-tips device-through-output">This node reaches its device through MQTT in and out nodes, as before 6.2,
-    and keeps working that way. Choose a Broker to let it do so itself.</div>
+  <div class="form-tips">It subscribes to its device's topics and publishes on them only through its broker (7.0).</div>
+  <div class="form-tips device-through-output">This node reached its device through MQTT in and out nodes before 7.0, which it no longer does: choose its Broker, then delete the MQTT in and out nodes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node).</div>
   <div class="form-row"><label for="node-input-topicPrefix">MQTT topic prefix</label><input type="text" id="node-input-topicPrefix" placeholder="the device's ID, e.g. shellyplus1-a8032ab12345"></div>
   <div class="form-row"><label for="node-input-channel">Switch ID</label><input type="number" min="0" step="1" id="node-input-channel"></div>
   <div class="form-row">
@@ -83,21 +81,18 @@
   <div class="form-row"><label for="node-input-target">Target</label><input type="text" id="node-input-target" placeholder="the room's id for the light the relay is (optional)"></div>
 </script>
 
-<script type="text/html" data-help-name="home-shelly-switch">
+<script type="text/html" data-help-name="home-device-shelly-switch">
   <p>Connects one switch channel of a Shelly Gen2 or later relay, over the device's own MQTT API, used the way the
     device is set up: no function nodes, no Home Assistant and no HTTP.</p>
   <p>The devices: <a href="https://shelly-api-docs.shelly.cloud/gen2/" target="_blank">Shelly's Gen2+ device documentation</a>.</p>
   <h3>Wiring</h3>
-  <p>With a <b>Broker</b>, it subscribes to <code>&lt;prefix&gt;/#</code> and publishes on its device's topics itself: leave out the MQTT
-    in and MQTT out nodes below (still wired, they change nothing). Its first output then sends nothing. A node saved
-    before 6.2 keeps using them until you choose a broker.</p>
+  <p>It subscribes to <code>&lt;prefix&gt;/#</code> and publishes on its device's topics itself, through its <b>Broker</b>, which it needs since 7.0: without one it is an
+    invalid configuration. No MQTT in, MQTT out or Status node goes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node). A node saved before 6.2
+    on MQTT in and out nodes needs its Broker chosen; then delete those nodes.</p>
   <ol>
-    <li>An <b>MQTT in</b> node subscribed to <code>&lt;prefix&gt;/#</code> (output: auto-detect) → this node.</li>
-    <li>This node's first output → an <b>MQTT out</b> node on the same broker, with no topic set.</li>
-    <li>Detached: this node's second output → a <b>home switch lighting policy</b>, whose intents go to the room
+    <li>Detached: this node's switch messages output → a <b>home switch lighting policy</b>, whose intents go to the room
       controller.</li>
-    <li>When the relay is a room light (a <b>Target</b> set): the room controller's second output (its light
-      commands) → this node, and this node's third output → the room controller.</li>
+    <li>When the relay is a room light (a <b>Target</b> set): the room controller's light commands output → this node, and this node's readings output → the room controller.</li>
   </ol>
   <p>On the device, MQTT must be on with <b>Enable MQTT Control</b> and <b>RPC status notifications</b> (both the
     default).</p>
@@ -122,7 +117,7 @@
       <code>off</code> on <code>&lt;prefix&gt;/command/switch:&lt;n&gt;</code>. A relay has no brightness or colour,
       so those are left out; mark the target on/off only. Commands for other lights are ignored, so one wire from the
       room can feed every light's node. An <code>observe</code> asks the relay for its status.</li>
-    <li>Its readings go to the room on output 3: <code>observed</code> with the relay's output; <code>external</code>
+    <li>Its readings go to the room on its readings output: <code>observed</code> with the relay's output; <code>external</code>
       when the relay changes with no command of this node's pending (a person at a switch the relay follows, the
       Shelly app), or when someone else's <code>on</code>, <code>off</code> or <code>toggle</code> appears on its
       command topic (its own commands' echoes are recognised as its own); <code>sent</code> when it switches the
@@ -133,7 +128,7 @@
   <h3>What it does</h3>
   <ul>
     <li>At startup, and whenever the device comes online, it asks the device for its configuration
-      (<code>Shelly.GetConfig</code>, with the reply addressed under the device's prefix, so the same MQTT in node
+      (<code>Shelly.GetConfig</code>, with the reply addressed under the device's prefix, so its own subscription
       receives it) and for its whole status. The node status shows what it found, such as <i>detached, switch
       input</i>. If nothing answers within 10 seconds, the status says <i>configuration unreadable: set Mode</i>, and
       nothing is passed on until <b>Mode</b> says how.</li>
@@ -151,12 +146,13 @@
       <code>msg.switchState</code> and <code>msg.switchCommand</code> remain for your own flows.</li>
     <li>Readings are timed when they arrive.</li>
   </ul>
-  <h3>When MQTT out connects (without a Broker)</h3>
-  <p>With a <b>Broker</b>, it reads the device's configuration each time the broker connects, and a Status node's
-    message isn't acted on. Without one, wire a <b>Status node</b> whose scope is your MQTT out node into this node. Each time MQTT out shows
-    "connected", this node takes it as its startup message (<code>msg.shellySwitch = {kind: "startup"}</code>) and reads the device's configuration again:
-    Node-RED's MQTT broker node drops what it is given before it connects, so what the node sends as the flows
-    start is lost on a first start, a full deploy or a restart. Any other status message is ignored.</p>
+  <h3>When its Broker connects</h3>
+  <p>It reads the device's configuration each time its Broker connects, reconnects included.</p>
   <h3>By wire</h3>
-  <p>A flow sends it this package's own messages (above). With a Broker, it reads its device's topics itself: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way.</p>
+  <p>A flow sends it this package's own messages (above). It reads its device's topics itself, through its Broker: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node's message is refused the same way, with <code>Status node not used</code> on its status: since 7.0 the node runs its startup as its Broker connects. Remove the Status node.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-shelly-switch", "home-device-shelly-switch", {dropped: {outputs: 3, outputLabels: ["unused since 7.0: MQTT goes through the Broker", "to the switch policy (detached), or the relay's state", "to the room lighting controller (with a Target)"]}});
 </script>

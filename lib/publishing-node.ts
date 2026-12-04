@@ -14,6 +14,8 @@
 import {DISCOVERY_ORIGIN, OFFLINE, ONLINE, discoveryDevice, discoveryEntity, type IdScheme} from "./ha-discovery";
 
 export interface OptInPublishingConfig {
+  // Its topics' root (settings.js homeAutomation.topicRoot), and its area.
+  topicRoot: string;
   area: string;
   // Both off unless switched on.
   publishState?: boolean;
@@ -80,8 +82,9 @@ export function discoveryEntry(
 // made.
 export interface PublishingParts<State, Config extends OptInPublishingConfig> {
   entries(config: Config): RetainedText[];
-  // From the area, or the whole config for a node that names more in it.
-  availabilityTopic(area: string, config: Config): string;
+  // From its config: its topic root, its area, and for a node that names
+  // more in it, the rest.
+  availabilityTopic(config: Config): string;
   stateTopics(config: Config): string[];
   stateOutputs(config: Config, state: State): RetainedText[];
 }
@@ -93,17 +96,17 @@ export function publishingNode<State, Config extends OptInPublishingConfig = Opt
     // published.
     starting(config: Config, state: State): RetainedText[] {
       const outputs = publishesDiscovery(config) ? parts.entries(config) : [];
-      if (publishesState(config)) outputs.push(retainedText(parts.availabilityTopic(config.area, config), ONLINE));
+      if (publishesState(config)) outputs.push(retainedText(parts.availabilityTopic(config), ONLINE));
       return [...outputs, ...parts.stateOutputs(config, state)];
     },
     stopping(config: Config): RetainedText[] {
-      return publishesState(config) ? [retainedText(parts.availabilityTopic(config.area, config), OFFLINE)] : [];
+      return publishesState(config) ? [retainedText(parts.availabilityTopic(config), OFFLINE)] : [];
     },
     // Every retained topic it publishes, for clearing those it no longer
     // does after a change, or all of them when deleted.
     retainedTopics(config: Config): string[] {
       const topics = publishesDiscovery(config) ? parts.entries(config).map(({topic}) => topic) : [];
-      if (publishesState(config)) topics.push(parts.availabilityTopic(config.area, config), ...parts.stateTopics(config));
+      if (publishesState(config)) topics.push(parts.availabilityTopic(config), ...parts.stateTopics(config));
       return topics;
     }
   };

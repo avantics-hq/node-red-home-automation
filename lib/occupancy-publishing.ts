@@ -5,7 +5,7 @@
 // All of it is opt-in (see publishing-node.ts); the fusion itself only
 // decides occupancy.
 
-import {homeTopic} from "./topic-names";
+import {homeTopic, type TopicPlace} from "./topic-names";
 import {
   discoveryEntry,
   publishesState,
@@ -18,37 +18,37 @@ import {
 export type OccupancyPublishingConfig = OptInPublishingConfig;
 export type OccupancyPublication = RetainedText;
 
-function occupancyTopic(area: string, name: string): string {
-  return homeTopic(area, "occupancy", name);
+function occupancyTopic(place: TopicPlace, name: string): string {
+  return homeTopic(place, "occupancy", name);
 }
 
-export function occupancyStateTopic(area: string): string {
-  return occupancyTopic(area, "state");
+export function occupancyStateTopic(place: TopicPlace): string {
+  return occupancyTopic(place, "state");
 }
 
-export function occupancyAvailabilityTopic(area: string): string {
-  return occupancyTopic(area, "availability");
+export function occupancyAvailabilityTopic(place: TopicPlace): string {
+  return occupancyTopic(place, "availability");
 }
 
 // The occupancy binary sensor's discovery entry.
 export function occupancyDiscovery(config: OccupancyPublishingConfig): OccupancyPublication {
-  return discoveryEntry(config, {kind: "occupancy", label: "Occupancy", model: "Occupancy fusion"}, occupancyAvailabilityTopic(config.area), {
+  return discoveryEntry(config, {kind: "occupancy", label: "Occupancy", model: "Occupancy fusion"}, occupancyAvailabilityTopic(config), {
     component: "binary_sensor",
     id: "occupancy",
     name: "Occupancy",
-    fields: {device_class: "occupancy", state_topic: occupancyStateTopic(config.area), payload_on: "ON", payload_off: "OFF"}
+    fields: {device_class: "occupancy", state_topic: occupancyStateTopic(config), payload_on: "ON", payload_off: "OFF"}
   });
 }
 
 // The occupancy state, published whenever it changes.
 export function occupancyStateOutputs(config: OccupancyPublishingConfig, occupied: boolean): OccupancyPublication[] {
-  return publishesState(config) ? [retainedText(occupancyStateTopic(config.area), occupied ? "ON" : "OFF")] : [];
+  return publishesState(config) ? [retainedText(occupancyStateTopic(config), occupied ? "ON" : "OFF")] : [];
 }
 
 const occupancy = publishingNode<boolean>({
   entries: (config) => [occupancyDiscovery(config)],
   availabilityTopic: occupancyAvailabilityTopic,
-  stateTopics: (config) => [occupancyStateTopic(config.area)],
+  stateTopics: (config) => [occupancyStateTopic(config)],
   stateOutputs: occupancyStateOutputs
 });
 

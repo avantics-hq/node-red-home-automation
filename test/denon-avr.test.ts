@@ -72,13 +72,14 @@ test("denon avr connection: lines split on carriage returns across chunks; nothi
   assert.equal(sockets[1]!.destroyed, true);
 });
 
-test("the AVR controller, neutral: commands carry no Denon text, sources by name, and neutral readings drive it", () => {
-  const neutral: AvrConfig = {area: "", receiverCommands: "neutral", sources: {shield: "shield", playstation: "playstation"},
+test("the AVR controller: commands carry no Denon text, sources by name, and neutral readings drive it", () => {
+  const neutral: AvrConfig = {area: "", sources: {shield: "shield", playstation: "playstation"},
     retryMs: 1000, maxAttempts: 3, minVolumeDb: -80, maxVolumeDb: -20};
   const reading = (fields: Record<string, unknown>) => ({avr: {kind: "observed" as const, observedAt: at(0).toISOString(), ...fields}});
   let result = transitionAvr(undefined, reading({power: "standby", mainZone: "off", source: "shield", volumeDb: -50}), neutral, at(0));
   result = transitionAvr(result.state, {avr: {kind: "intent", requestId: "r-1", generation: 1, power: "on", source: "playstation"}}, neutral, at(1));
-  assert.deepEqual([result.commands[0]!.payload, result.commands[0]!.avrCommand.operation, result.commands[0]!.avrCommand.power], ["", "power", "on"]);
+  assert.deepEqual([result.commands[0]!.avrCommand.operation, result.commands[0]!.avrCommand.power], ["power", "on"]);
+  assert.equal("payload" in result.commands[0]!, false, "no Denon text");
   result = transitionAvr(result.state, reading({power: "on"}), neutral, at(2));
   assert.deepEqual(result.commands.map(({avrCommand}) => [avrCommand.operation, avrCommand.mainZone]), [["main_zone", "on"]]);
   result = transitionAvr(result.state, reading({mainZone: "on"}), neutral, at(3));

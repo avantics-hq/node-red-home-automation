@@ -18,31 +18,32 @@ import {
   type OptInPublishingConfig,
   type RetainedText
 } from "./publishing-node";
-import {homeTopic} from "./topic-names";
+import {homeTopic, type TopicPlace} from "./topic-names";
 
 type ScheduleTime = "wake-time" | "bed-time";
 
 // The one place a house schedule topic is named.
-function houseTopic(name: string, path: string): string {
-  return homeTopic(name, "schedule", path);
+// The house's place: its topic root, and its name as its area.
+function houseTopic(place: TopicPlace, path: string): string {
+  return homeTopic(place, "schedule", path);
 }
 
-export const houseStateTopic = (name: string, which: ScheduleTime) => houseTopic(name, which + "/state");
-export const houseCommandTopic = (name: string, which: ScheduleTime) => houseTopic(name, which + "/set");
+export const houseStateTopic = (place: TopicPlace, which: ScheduleTime) => houseTopic(place, which + "/state");
+export const houseCommandTopic = (place: TopicPlace, which: ScheduleTime) => houseTopic(place, which + "/set");
 
 // `area` is the house's name in topics, such as "house".
 export type HouseSchedulePublishingConfig = OptInPublishingConfig;
 
 const DEVICE = {kind: "schedule", label: "Schedule", model: "House schedule"};
 
-export const houseAvailabilityTopic = (name: string) => houseTopic(name, "availability");
+export const houseAvailabilityTopic = (place: TopicPlace) => houseTopic(place, "availability");
 
 export function houseDiscovery(config: HouseSchedulePublishingConfig): RetainedText[] {
   const time = (which: ScheduleTime, id: string, name: string, icon: string) =>
-    discoveryEntry(config, DEVICE, houseAvailabilityTopic(config.area), {component: "time", id, name, fields: {
+    discoveryEntry(config, DEVICE, houseAvailabilityTopic(config), {component: "time", id, name, fields: {
       icon,
-      command_topic: houseCommandTopic(config.area, which),
-      state_topic: houseStateTopic(config.area, which),
+      command_topic: houseCommandTopic(config, which),
+      state_topic: houseStateTopic(config, which),
       entity_category: "config"
     }});
   return [
@@ -55,8 +56,8 @@ export function houseStateOutputs(config: HouseSchedulePublishingConfig, schedul
   // "HH:MM:SS", as Home Assistant's time entity reads it.
   return publishesState(config)
     ? [
-      retainedText(houseStateTopic(config.area, "wake-time"), schedule.wakeTime + ":00"),
-      retainedText(houseStateTopic(config.area, "bed-time"), schedule.bedTime + ":00")
+      retainedText(houseStateTopic(config, "wake-time"), schedule.wakeTime + ":00"),
+      retainedText(houseStateTopic(config, "bed-time"), schedule.bedTime + ":00")
     ]
     : [];
 }
@@ -64,7 +65,7 @@ export function houseStateOutputs(config: HouseSchedulePublishingConfig, schedul
 const house = publishingNode<DaySchedule>({
   entries: houseDiscovery,
   availabilityTopic: houseAvailabilityTopic,
-  stateTopics: (config) => [houseStateTopic(config.area, "wake-time"), houseStateTopic(config.area, "bed-time")],
+  stateTopics: (config) => [houseStateTopic(config, "wake-time"), houseStateTopic(config, "bed-time")],
   stateOutputs: houseStateOutputs
 });
 
@@ -80,8 +81,8 @@ export function houseInbound(
   config: HouseSchedulePublishingConfig
 ): {event: HouseScheduleEvent | null; traces: TraceEntry[]} | null {
   if (!publishesState(config)) return null;
-  const which: ScheduleTime | null = msg.topic === houseCommandTopic(config.area, "wake-time") ? "wake-time"
-    : msg.topic === houseCommandTopic(config.area, "bed-time") ? "bed-time"
+  const which: ScheduleTime | null = msg.topic === houseCommandTopic(config, "wake-time") ? "wake-time"
+    : msg.topic === houseCommandTopic(config, "bed-time") ? "bed-time"
     : null;
   if (!which) return null;
   const name = which + "-set";

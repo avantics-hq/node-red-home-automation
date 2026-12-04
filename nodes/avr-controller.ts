@@ -1,6 +1,6 @@
 "use strict";
 
-import {configureTopicRoot} from "./topic-root";
+import {topicRoot} from "./topic-root";
 import type {
   Node,
   NodeDef,
@@ -18,6 +18,7 @@ import {
   type AvrState
 } from "../lib/avr-controller";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type Send, type InputMessage} from "./adapter";
+import {inputNotice} from "./input-notice";
 import {jsonSetting, optionalBooleanSetting, optionalChoiceSetting} from "../lib/settings";
 import {
   avrRetainedTopics,
@@ -34,6 +35,7 @@ import {publishingArea} from "../lib/topic-names";
 import {publishesState} from "../lib/publishing-node";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
+import {registerRenamed} from "./renamed";
 import {publishingChoice} from "../lib/home-assistant-setting";
 
 interface AvrControllerConfig extends NodeDef {
@@ -75,7 +77,6 @@ function parseSources(value: unknown): unknown {
 
 const registerAvrController: NodeInitializer = (RED) => {
   // Its topics' root, from settings.js.
-  configureTopicRoot(RED);
   function HomeAvrController(this: AvrControllerNode, config: AvrControllerConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -96,6 +97,7 @@ const registerAvrController: NodeInitializer = (RED) => {
       if (publish.needsArea) publishingArea(controllerConfig.area, true);
       broker = brokerSetting(RED, config.broker, publish.publishState);
       publishing = {
+        topicRoot: topicRoot(RED),
         area: controllerConfig.area,
         publishState: publish.publishState,
         discovery: publish.discovery,
@@ -110,13 +112,18 @@ const registerAvrController: NodeInitializer = (RED) => {
       return;
     }
 
-    // Writing Denon's text itself is deprecated (removed in 7.0): told once
-    // per deploy, and on the status.
-    const denonText = controllerConfig.receiverCommands === "denon";
-    if (denonText) {
-      node.warn("Receiver commands as Denon text (output 1, to a TCP node) are deprecated and will be removed in 7.0: " +
-        "set Receiver commands to neutral, and wire a denon avr node from output 1 back into this node");
+    // Writing Denon's text itself was removed in 7.0. A node saved with
+    // Receiver commands "denon", or none (which meant it), still has a TCP
+    // node on output 1 that can't use the neutral commands: it sends the
+    // receiver nothing until the setting is switched, says so once per
+    // deploy and on its status, and runs the rest of its job (H-1).
+    const switched = config.receiverCommands === "neutral";
+    if (!switched) {
+      node.warn("Receiver commands as Denon text were removed in 7.0, so this node sends the receiver nothing: add a " +
+        "denon avr node (its host, and the Denon codes from this node's Sources), wire output 1 to it and it back into this " +
+        "node, remove the TCP nodes, then set Receiver commands to neutral");
     }
+    const tell = inputNotice(node, {area: controllerConfig.area, component: "avr-controller"});
 
     function updateStatus(status: AvrStatus) {
       const appearances: Record<string, {fill: NodeStatusFill; shape: NodeStatusShape}> = {
@@ -128,7 +135,7 @@ const registerAvrController: NodeInitializer = (RED) => {
         failed: {fill: "red", shape: "ring"}
       };
       const appearance = appearances[status.phase] ?? {fill: "grey", shape: "ring"};
-      node.status({...appearance, text: status.text + (denonText ? " · Denon text is deprecated" : "")});
+      node.status({...appearance, text: status.text + (switched ? "" : " · receiver: add a denon avr node, then set Receiver commands to neutral")});
     }
 
     function scheduleRetry(state: AvrState) {
@@ -157,15 +164,13 @@ const registerAvrController: NodeInitializer = (RED) => {
       possible: {owner: publishing, topics: () => publishesState(publishing) ? avrRetainedTopics({...publishing, publishState: true, discovery: true}) : []},
       starting: () => avrStartingOutputs(publishing, observed()),
       stopping: () => avrStoppingOutputs(publishing),
-      output: 2,
-      outputs: 3,
       startupMessage: {avr: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
       // A reconnect: its startup would abandon a request in flight.
       reconnect: "announce",
       // What a flow sends instead of a set topic.
       wiredForm: 'msg.avr = {kind: "volume", requestId, mode: "absolute", valueDb}',
-      setTopics: publishesState(publishing) ? [receiverTopic(publishing.area, "volume/set")] : []
+      setTopics: publishesState(publishing) ? [receiverTopic(publishing, "volume/set")] : []
     }, trace, (msg, send) => handle(msg, send));
 
     let warnedRemovedVolume = false;
@@ -173,11 +178,9 @@ const registerAvrController: NodeInitializer = (RED) => {
       const before = observed();
       const result = runReducer(node, {area: controllerConfig.area, component: "avr-controller"},
         (saved: Partial<AvrState> | undefined, now) => transitionAvr(saved, msg, controllerConfig, now));
-      // Neutral: the command alone, for the receiver's device node. Denon
-      // text (deprecated): the text, for a TCP node, beside it.
-      const commands = result.commands.map((command) => denonText
-        ? {payload: Buffer.from(command.payload, "utf8"), avr_command: command.avrCommand}
-        : {payload: undefined, avr_command: command.avrCommand});
+      // The command alone, for the receiver's device node; none until the
+      // setting is switched (above).
+      const commands = switched ? result.commands.map((command) => ({payload: undefined, avr_command: command.avrCommand})) : [];
       // Once per deploy, so a flow still sending the receiver's own units is
       // told without filling the log.
       if (!warnedRemovedVolume && result.events.some(({avr}) => avr.kind === "volume_rejected" && avr.reason === REMOVED_VOLUME_VALUE)) {
@@ -191,8 +194,7 @@ const registerAvrController: NodeInitializer = (RED) => {
           commands.length ? commands : null,
           outputs.length
             ? outputs.map((event) => ({payload: undefined, ...event}))
-            : null,
-          null
+            : null
         ]);
       }
       // Whatever it now observes differently from before.
@@ -239,6 +241,13 @@ const registerAvrController: NodeInitializer = (RED) => {
         }), VOLUME_SET_SETTLE_MS);
         return;
       }
+      // A Denon line read from a TCP node (removed in 7.0): said, and not
+      // read (the reducer ignores it).
+      const avr = objectField<{kind?: unknown; line?: unknown}>(msg, "avr");
+      if (avr?.kind === "observed" && (avr.line !== undefined || typeof msg.payload === "string")) {
+        tell("denon-text", "Denon text readings were removed in 7.0 and aren't read: wire a denon avr node's output back " +
+          "into this node instead of the TCP node", "Denon text not read", {}, false);
+      }
       if (objectField<AvrMessage["avr"]>(msg, "avr")?.kind === "startup") {
         lifecycle.startup(send, avrStartingOutputs(publishing, observed()));
       }
@@ -251,7 +260,7 @@ const registerAvrController: NodeInitializer = (RED) => {
       // With a broker, its set topic comes from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
       lifecycle.input(msg, send, handle);
-    }, lifecycle.startupOption({avr: {kind: "startup"}}));
+    });
 
     node.on("close", (_removed: boolean, done: () => void) => {
       clearTimeout(retryTimer);
@@ -260,7 +269,9 @@ const registerAvrController: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-avr-controller", HomeAvrController);
+  RED.nodes.registerType("home-theatre-avr-controller", HomeAvrController);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-avr-controller", newType: "home-theatre-avr-controller"}, HomeAvrController as never);
 };
 
 export = registerAvrController;

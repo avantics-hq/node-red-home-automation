@@ -7,26 +7,15 @@ import {numberSetting} from "./settings";
 import type {ParsedAvrLine as AvrLineReading} from "./denon-protocol";
 import {asTargetStatus, targetStateEvent, type TargetStateEvent} from "./target-state";
 import {
-  formatVolumeCommand,
   legacyVolumeDb,
-  parseAvrLine,
-  parseSourceCodes,
-  POWER_ON,
-  POWER_STANDBY,
-  QUERY_COMMAND,
   roundVolume,
-  selectSource,
   type AvrPower,
   type MainZone,
   VOLUME_MAX_DB,
-  VOLUME_MIN_DB,
-  ZONE_ON
+  VOLUME_MIN_DB
 } from "./denon-protocol";
 
 export {
-  QUERY_COMMAND,
-  formatVolumeCommand,
-  parseAvrLine,
   type AvrPower,
   type MainZone,
   type ParsedAvrLine
@@ -35,12 +24,10 @@ export type AvrField = "power" | "mainZone" | "source" | "volume";
 
 export interface AvrConfig {
   area: string;
-  // "neutral": the receiver contract's msg.avr_command and msg.avr readings,
-  // for a receiver's device node (denon avr), which owns its protocol and
-  // source codes; its sources are names. "denon", deprecated (removed in
-  // 7.0): this node writes and reads Denon's text, with Denon source codes.
-  receiverCommands: "neutral" | "denon";
-  // Source names to Denon codes ("denon"), or each name to itself ("neutral").
+  // Its sources, by name: each name to itself. Its commands and readings
+  // are the receiver contract's msg.avr_command and msg.avr, for a
+  // receiver's device node (denon avr), which owns its protocol and source
+  // codes. Writing and reading Denon's text itself was removed in 7.0.
   sources: Record<string, string>;
   retryMs: number;
   maxAttempts: number;
@@ -90,7 +77,6 @@ export interface AvrVolumeMetrics {
 
 export interface AvrPending {
   operation: string;
-  payload: string;
   attempt: number;
   deadlineAt: number;
 }
@@ -132,9 +118,10 @@ export type AvrInputEvent =
   | {kind: "startup"}
   // From the theatre activity controller, with the activity's wanted values.
   | {kind: "refresh"; requestId?: string | null; generation?: number; power?: string; source?: string | null}
-  // A Denon line (deprecated), or the neutral reading of a receiver's device
-  // node: any of power, mainZone, source (a name, or null when the device
-  // doesn't know it) and volumeDb.
+  // The neutral reading of a receiver's device node: any of power,
+  // mainZone, source (a name, or null when the device doesn't know it) and
+  // volumeDb. A Denon line (line, or text in payload) was removed in 7.0:
+  // ignored, with a trace.
   | {kind: "observed"; line?: unknown; power?: unknown; mainZone?: unknown; source?: unknown; volumeDb?: unknown}
   | {
     kind: "intent";
@@ -170,7 +157,7 @@ function sourceNames(value: unknown): Record<string, string> {
 
 // A device node's neutral reading as the fields a Denon line gives: power,
 // main zone, source (by name, matched by name) and volume in dB. Null when
-// the event carries none of them (a Denon line, then).
+// the event carries none of them.
 function neutralReading(event: {power?: unknown; mainZone?: unknown; source?: unknown; volumeDb?: unknown}): AvrLineReading[] | null {
   const parsed: AvrLineReading[] = [];
   if (event.power === "on" || event.power === "standby") parsed.push({field: "power", value: event.power, line: ""});
@@ -186,15 +173,13 @@ function neutralReading(event: {power?: unknown; mainZone?: unknown; source?: un
 }
 
 export interface AvrCommand {
-  // The Denon text ("denon" only).
-  payload: string;
   avrCommand: {
     area: string;
     operation: string;
     requestId: string | null;
     generation: number;
     attempt: number;
-    // Neutral ("neutral" only): what the operation asks of the receiver.
+    // What the operation asks of the receiver.
     power?: "on" | "standby";
     mainZone?: "on";
     source?: string;
@@ -334,9 +319,9 @@ export function normaliseAvrConfig(rawConfig: {[K in keyof AvrConfig]?: unknown}
   return {
     // Optional: an empty area means none.
     area: typeof rawConfig.area === "string" ? rawConfig.area.trim() : "",
-    // Not set (saved before it existed): Denon's text, as before.
-    receiverCommands: rawConfig.receiverCommands === "neutral" ? "neutral" : "denon",
-    sources: rawConfig.receiverCommands === "neutral" ? sourceNames(rawConfig.sources) : parseSourceCodes(rawConfig.sources),
+    // A node saved with Denon codes (Receiver commands "denon", removed in
+    // 7.0) has a map: its keys are the names.
+    sources: sourceNames(rawConfig.sources),
     retryMs: Math.max(250, numberSetting(rawConfig.retryMs, "retry interval", 2000)),
     maxAttempts: Math.max(1, Math.floor(numberSetting(rawConfig.maxAttempts, "max attempts", 3))),
     minVolumeDb: minVolume,
@@ -444,15 +429,13 @@ export function transitionAvr(
     return operation === "volume" || operation === "volume-query";
   }
 
-  function emitCommand(operation: string, payload: string, attempt: number) {
+  function emitCommand(operation: string, attempt: number) {
     const volumeOperation = isVolumeOperation(operation);
-    const neutralCommand = config.receiverCommands === "neutral";
     commands.push({
-      payload: neutralCommand ? "" : payload,
       avrCommand: {
         area: config.area,
-        operation,
-        ...(neutralCommand ? neutral(operation) : {}),
+        // The contract's operation, from this node's own (power-on: power).
+        ...neutral(operation),
         requestId: volumeOperation
           ? state.volumeRequest?.requestId || null
           : state.desired?.requestId || null,
@@ -462,7 +445,6 @@ export function transitionAvr(
     });
     state.pending = {
       operation,
-      payload,
       attempt,
       deadlineAt: nowMs + config.retryMs
     };
@@ -585,7 +567,7 @@ export function transitionAvr(
     if (!state.volumeRequest) return false;
     if (state.pending) return true;
     if (!state.seen.power || !state.seen.mainZone || !state.seen.volume) {
-      if (allowQuery) emitCommand("volume-query", QUERY_COMMAND, 1);
+      if (allowQuery) emitCommand("volume-query", 1);
       return true;
     }
     if (state.observed.power !== "on" || state.observed.mainZone !== "on") {
@@ -611,7 +593,7 @@ export function transitionAvr(
       return false;
     }
     if (state.volumeRequest.target === null) return true;
-    emitCommand("volume", formatVolumeCommand(state.volumeRequest.target), 1);
+    emitCommand("volume", 1);
     return true;
   }
 
@@ -649,17 +631,17 @@ export function transitionAvr(
       }
       if (!hasFreshTargetState()) {
         state.phase = "discovering";
-        if (allowQuery) emitCommand("query", QUERY_COMMAND, 1);
+        if (allowQuery) emitCommand("query", 1);
         return;
       }
       if (state.desired.power === "standby") {
-        emitCommand("standby", POWER_STANDBY, 1);
+        emitCommand("standby", 1);
       } else if (state.observed.power !== "on") {
-        emitCommand("power-on", POWER_ON, 1);
+        emitCommand("power-on", 1);
       } else if (state.observed.mainZone !== "on") {
-        emitCommand("main-zone-on", ZONE_ON, 1);
+        emitCommand("main-zone-on", 1);
       } else if (state.desired.source && state.observed.sourceCode !== desiredSourceCode()) {
-        emitCommand("source", selectSource(desiredSourceCode()!), 1);
+        emitCommand("source", 1);
       }
       return;
     }
@@ -733,7 +715,6 @@ export function transitionAvr(
     // Re-read the receiver without touching work in flight: desired state,
     // pending commands, the volume request and the phase all carry on.
     commands.push({
-      payload: QUERY_COMMAND,
       avrCommand: {
         area: config.area,
         operation: "query",
@@ -756,7 +737,6 @@ export function transitionAvr(
     state.phase = requestBlocked ? "failed" : "discovering";
     state.querySentAt = nowMs;
     commands.push({
-      payload: QUERY_COMMAND,
       avrCommand: {
         area: config.area,
         operation: "query",
@@ -769,7 +749,6 @@ export function transitionAvr(
     if (state.desired && !requestBlocked && state.classification !== "manual_override") {
       state.pending = {
         operation: "query",
-        payload: QUERY_COMMAND,
         attempt: 1,
         deadlineAt: nowMs + config.retryMs
       };
@@ -779,12 +758,11 @@ export function transitionAvr(
     });
     forceStateEvent = true;
   } else if (event.kind === "observed") {
-    // A device node's neutral reading, or Denon lines (deprecated).
+    // A device node's neutral reading. Denon lines were removed in 7.0.
     const reading = neutralReading(event);
-    const value = event.line ?? msg.payload;
-    const lines = reading ? [] : String(value ?? "").split(/[\r\n]+/).filter(Boolean);
+    if (!reading && (event.line !== undefined || typeof msg.payload === "string")) trace("observed", "ignored", "denon-text-removed");
     let recognised = 0;
-    const readings: Array<AvrLineReading | null> = reading ?? lines.map((line) => parseAvrLine(line, config.sources));
+    const readings: Array<AvrLineReading | null> = reading ?? [];
     for (const parsed of readings) {
       if (!parsed) continue;
       recognised += 1;
@@ -1051,7 +1029,7 @@ export function transitionAvr(
           });
         }
       } else {
-        emitCommand(state.pending.operation, state.pending.payload, state.pending.attempt + 1);
+        emitCommand(state.pending.operation, state.pending.attempt + 1);
       }
     }
     forceStateEvent = true;
@@ -1075,7 +1053,7 @@ export function transitionAvr(
   const newRequest = state.desired !== null && state.desired.generation !== previousGeneration;
   if (newRequest && state.phase === "ready" && !state.pending &&
       requiredFields().some((field) => state.fieldObservedAt[field] === null)) {
-    emitCommand("query", QUERY_COMMAND, 1);
+    emitCommand("query", 1);
     trace("intent", "query", "field-never-read");
   }
 

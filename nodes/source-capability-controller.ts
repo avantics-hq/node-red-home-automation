@@ -15,6 +15,7 @@ import {
   type SourceState
 } from "../lib/source-capability-controller";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
+import {registerRenamed} from "./renamed";
 import {jsonSetting} from "../lib/settings";
 
 interface SourceControllerConfig extends NodeDef {
@@ -110,7 +111,9 @@ const registerSourceCapabilityController: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-source-capability-controller", HomeSourceCapabilityController);
+  RED.nodes.registerType("home-theatre-source-controller", HomeSourceCapabilityController);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-source-capability-controller", newType: "home-theatre-source-controller"}, HomeSourceCapabilityController as never);
 };
 
 export = registerSourceCapabilityController;

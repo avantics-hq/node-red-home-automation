@@ -11,6 +11,7 @@ import {
 } from "../lib/switch-policy";
 import {guarded, invalidConfig, onInput, optionalArea, runReducer, type Send} from "./adapter";
 import {inputNotice} from "./input-notice";
+import {registerRenamed} from "./renamed";
 import {jsonSetting, numberSetting} from "../lib/settings";
 
 interface SwitchLightingPolicyConfig extends NodeDef {
@@ -64,8 +65,8 @@ const registerSwitchPolicy: NodeInitializer = (RED) => {
       return;
     }
 
-    // A device's own report as the action is deprecated: said once per
-    // deploy, and on the status.
+    // What it refuses, such as a device's own report as the action (removed
+    // in 7.0): said once per deploy, and on the status.
     const tell = inputNotice(node, {area: policyConfig.area, component: "switch-policy"});
 
     function updateStatus(status: WallInputStatus) {
@@ -116,8 +117,8 @@ const registerSwitchPolicy: NodeInitializer = (RED) => {
       }
       if (result.traces.some((entry) => entry.reason === DEVICE_ACTION_PAYLOAD)) {
         tell(DEVICE_ACTION_PAYLOAD, "a device's own report as a switch-action payload (an object beside its action, such as " +
-          "a Zigbee2MQTT state) is deprecated and will be refused from 7.0: wire a zigbee2mqtt button node, which sends " +
-          "{action} alone", "device report is deprecated", {}, false);
+          "a Zigbee2MQTT state) was removed in 7.0 and isn't acted on: wire a zigbee2mqtt button node, which sends {action} " +
+          "alone, or a change node keeping only the action", "device report not used: send {action}", {}, false);
       }
       return result;
     }
@@ -148,7 +149,9 @@ const registerSwitchPolicy: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-switch-lighting-policy", HomeSwitchLightingPolicy);
+  RED.nodes.registerType("home-lighting-switch-policy", HomeSwitchLightingPolicy);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-switch-lighting-policy", newType: "home-lighting-switch-policy"}, HomeSwitchLightingPolicy as never);
 };
 
 export = registerSwitchPolicy;

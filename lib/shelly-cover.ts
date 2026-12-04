@@ -213,7 +213,8 @@ export function transitionShellyCover(
 
   const status = state.status;
   const text = !status ? "waiting for the device"
-    : status.pos_control === false || (state.complete && !Object.hasOwn(status, "current_pos")) ? "not calibrated"
+    // A Shelly calibrates only on a channel that meters power (C1).
+    : status.pos_control === false || (state.complete && !Object.hasOwn(status, "current_pos")) ? "not calibrated: calibrate it in the Shelly app; that needs power metering"
       : `${typeof status.state === "string" ? status.state : "unknown"} · ${status.current_pos ?? "?"}%`;
   return {state, publications, readings, traces, status: {text, calibrated: Boolean(status) && status!.pos_control !== false && (!state.complete || Object.hasOwn(status!, "current_pos"))}};
 }

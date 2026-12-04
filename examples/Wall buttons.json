@@ -78,7 +78,7 @@
   },
   {
     "id": "example-wall-buttons-policy",
-    "type": "home-switch-lighting-policy",
+    "type": "home-lighting-switch-policy",
     "name": "",
     "area": "",
     "targets": "[\"main\"]",
@@ -94,7 +94,7 @@
   },
   {
     "id": "example-wall-buttons-room",
-    "type": "home-room-lighting-controller",
+    "type": "home-lighting-room-controller",
     "name": "",
     "area": "",
     "displayName": "",
@@ -106,7 +106,6 @@
     "x": 720,
     "y": 200,
     "wires": [
-      [],
       [
         "example-wall-buttons-lights"
       ],

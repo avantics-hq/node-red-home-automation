@@ -13,7 +13,7 @@ import {
 } from "../lib/cover-publishing";
 
 const config: CoverPublishingConfig = {
-  area: "Bedroom", name: "Left", positions: true, publishState: true, discovery: true,
+  topicRoot: "home", area: "Bedroom", name: "Left", positions: true, publishState: true, discovery: true,
   discoveryPrefix: "homeassistant", nodeId: "cover1", idScheme: "node"
 };
 

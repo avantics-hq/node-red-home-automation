@@ -4,6 +4,7 @@ import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {normaliseZ2mLightConfig, transitionZ2mLight, z2mLightTopics, type Z2mLightConfig, type Z2mLightState} from "../lib/z2m-light-adapter";
 import {guarded, invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
+import {registerRenamed} from "./renamed";
 import type {BrokerNode} from "./mqtt-broker-link";
 
 interface Z2mLightNodeConfig extends NodeDef {
@@ -67,10 +68,11 @@ const registerZ2mLight: NodeInitializer = (RED) => {
         return decided.ignored ? {...decided, state: saved ?? decided.state, traces: []} : decided;
       }) as ReturnType<typeof transitionZ2mLight>;
       if (result.ignored) return;
-      // MQTT publications for the device: to the broker, or on output 1 for
-      // an MQTT out node; readings for the room controller on output 2.
+      // Readings for the room controller, on its readings output.
+      // Its commands to the device, through its Broker. Its outputs since 7.0
+      // (renamed): readings first; the old type puts back its quiet output 1.
+      side.publish(result.publications);
       const outputs = [
-        side.publish(result.publications),
         result.readings.length ? result.readings.map((reading) => ({payload: undefined, light: reading})) : null
       ];
       if (outputs.some((output) => output !== null)) send(outputs);
@@ -93,7 +95,9 @@ const registerZ2mLight: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-z2m-light", HomeZ2mLight);
+  RED.nodes.registerType("home-device-z2m-light", HomeZ2mLight);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-z2m-light", newType: "home-device-z2m-light", droppedFirstOutput: true}, HomeZ2mLight as never);
 };
 
 export = registerZ2mLight;

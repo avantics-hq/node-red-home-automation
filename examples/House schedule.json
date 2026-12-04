@@ -41,15 +41,13 @@
     "idScheme": "node",
     "x": 340,
     "y": 120,
-    "wires": [
-      []
-    ],
+    "wires": [],
     "broker": "example-mqtt-broker",
     "homeAssistant": "discovery"
   },
   {
     "id": "example-house-schedule-living-circadian",
-    "type": "home-circadian-lighting-policy",
+    "type": "home-lighting-circadian-policy",
     "name": "living room",
     "area": "",
     "houseSchedule": "example-house-schedule-house",
@@ -69,15 +67,14 @@
     "wires": [
       [
         "example-house-schedule-living"
-      ],
-      []
+      ]
     ],
     "broker": "example-mqtt-broker",
     "homeAssistant": "off"
   },
   {
     "id": "example-house-schedule-bedroom-circadian",
-    "type": "home-circadian-lighting-policy",
+    "type": "home-lighting-circadian-policy",
     "name": "bedroom",
     "area": "",
     "houseSchedule": "example-house-schedule-house",
@@ -97,15 +94,14 @@
     "wires": [
       [
         "example-house-schedule-bedroom"
-      ],
-      []
+      ]
     ],
     "broker": "example-mqtt-broker",
     "homeAssistant": "off"
   },
   {
     "id": "example-house-schedule-living",
-    "type": "home-room-lighting-controller",
+    "type": "home-lighting-room-controller",
     "name": "living room",
     "area": "",
     "displayName": "",
@@ -114,7 +110,6 @@
     "x": 600,
     "y": 100,
     "wires": [
-      [],
       [
         "example-house-schedule-living-light-main"
       ],
@@ -126,7 +121,7 @@
   },
   {
     "id": "example-house-schedule-living-light-main",
-    "type": "home-z2m-light",
+    "type": "home-device-z2m-light",
     "name": "",
     "target": "main",
     "baseTopic": "zigbee2mqtt",
@@ -135,7 +130,6 @@
     "x": 470,
     "y": 100,
     "wires": [
-      [],
       [
         "example-house-schedule-living"
       ]
@@ -145,7 +139,7 @@
   },
   {
     "id": "example-house-schedule-bedroom",
-    "type": "home-room-lighting-controller",
+    "type": "home-lighting-room-controller",
     "name": "bedroom",
     "area": "",
     "displayName": "",
@@ -154,7 +148,6 @@
     "x": 600,
     "y": 160,
     "wires": [
-      [],
       [
         "example-house-schedule-bedroom-light-main"
       ],
@@ -166,7 +159,7 @@
   },
   {
     "id": "example-house-schedule-bedroom-light-main",
-    "type": "home-z2m-light",
+    "type": "home-device-z2m-light",
     "name": "",
     "target": "main",
     "baseTopic": "zigbee2mqtt",
@@ -175,7 +168,6 @@
     "x": 470,
     "y": 160,
     "wires": [
-      [],
       [
         "example-house-schedule-bedroom"
       ]

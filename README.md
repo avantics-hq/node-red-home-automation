@@ -27,7 +27,7 @@ Most home automations translate an event directly into a command. This package a
 - **Scenes that hand everything back:** turn on "Exercise mode" or "Bath" from Home Assistant, and when it ends, by request, a safety timer or a condition in your flow, each light goes back to what it was and motion lighting resumes.
 - **Recoverable automation:** adopt one fresh, uniquely matching physical activity after lost state; otherwise report the activity as unknown and leave the devices alone until the next request.
 
-![Architecture diagram. Motion and presence sensors, through the z2m-sensor adapter for Zigbee2MQTT ones, and illuminance feed occupancy-fusion and motion-lighting-policy; a scene holds lights through the room, pauses motion lighting, and can end when a power meter (z2m-power or shelly-power) shows its device switched off; wall switch presses come from the shelly-switch adapter to switch-lighting-policy. Both policies send intents to room-lighting-controller, and circadian-lighting-policy, which follows a house-schedule configuration node without wires, sends it a style. The room sends neutral light commands to each light's adapter (z2m-light) and takes back its readings. A cover-controller, which a cover-group can drive, does the same through the z2m-cover and shelly-cover adapters, and pauses motion lighting while a cover moves. Theatre activities: theatre-state-contract passes activity intents to theatre-activity-controller; your flow routes each theatreCommand by target to the equipment controllers (AVR, display mode, source capability, backlighting), or to activity-lighting-controller, which holds room lights; both report target state back. The display controller reaches the TV through sony-bravia, the screen through shelly-cover and the projector's power through a power meter node on its output 3, and the projector's power button through broadlink-ir, also on output 3; the receiver goes through denon-avr, the source to your own transport, and backlighting to wled. The adapters, and the room, cover and theatre nodes that publish, use the MQTT broker, which carries device topics to and from the Zigbee2MQTT, Shelly and WLED devices. Home Assistant is only the panel: it shows state and sends set messages over MQTT.](https://avantics-hq.github.io/node-red-home-automation/images/architecture.svg)
+![Architecture diagram. Motion and presence sensors, through the z2m-sensor adapter for Zigbee2MQTT ones, and illuminance feed occupancy-fusion and motion-lighting-policy; a scene holds lights through the room, pauses motion lighting, and can end when a power meter (z2m-power or shelly-power) shows its device switched off; wall switch presses come from the shelly-switch adapter to switch-lighting-policy. Both policies send intents to room-lighting-controller, and circadian-lighting-policy, which follows a house-schedule configuration node without wires, sends it a style. The room sends neutral light commands to each light's adapter (z2m-light) and takes back its readings. A cover-controller, which a cover-group can drive, does the same through the z2m-cover and shelly-cover adapters, and pauses motion lighting while a cover moves. Theatre activities: theatre-state-contract passes activity intents to theatre-activity-controller; your flow routes each theatreCommand by target to the equipment controllers (AVR, display mode, source capability, backlighting), or to activity-lighting-controller, which holds room lights; both report target state back. The display controller reaches the TV through sony-bravia, the screen through shelly-cover and the projector's power through a power meter node on its device output, and the projector's power button through broadlink-ir, on the same output; the receiver goes through denon-avr, the source to your own transport, and backlighting to wled. The adapters, and the room, cover and theatre nodes that publish, use the MQTT broker, which carries device topics to and from the Zigbee2MQTT, Shelly and WLED devices. Home Assistant is only the panel: it shows state and sends set messages over MQTT.](https://avantics-hq.github.io/node-red-home-automation/images/architecture.svg)
 
 Each controller keeps the desired and the observed state, sends semantic
 commands, and reports done only when fresh observations confirm them.
@@ -38,10 +38,10 @@ In the editor's palette the nodes sit in five categories, by kind:
 
 | Palette category | Nodes (palette label: type) |
 |---|---|
-| home devices | zigbee2mqtt light: `home-z2m-light`; zigbee2mqtt cover: `home-z2m-cover`; zigbee2mqtt sensor: `home-z2m-sensor`; zigbee2mqtt power: `home-z2m-power`; shelly switch: `home-shelly-switch`; shelly cover: `home-shelly-cover`; shelly power: `home-shelly-power`; wled: `home-wled`; everything presence one: `home-everything-presence-one`; apollo r pro-1: `home-apollo-r-pro-1`; sony bravia: `home-sony-bravia`; broadlink ir: `home-device-broadlink-ir`; denon avr: `home-device-denon-avr`; zigbee2mqtt button: `home-device-z2m-button` |
-| home lighting | room lighting: `home-room-lighting-controller`; occupancy: `home-occupancy-fusion`; motion policy: `home-motion-lighting-policy`; switch policy: `home-switch-lighting-policy`; circadian policy: `home-circadian-lighting-policy`; scene: `home-scene` |
+| home devices | zigbee2mqtt light: `home-device-z2m-light`; zigbee2mqtt cover: `home-device-z2m-cover`; zigbee2mqtt sensor: `home-device-z2m-sensor`; zigbee2mqtt power: `home-device-z2m-power`; shelly switch: `home-device-shelly-switch`; shelly cover: `home-device-shelly-cover`; shelly power: `home-device-shelly-power`; wled: `home-device-wled`; everything presence one: `home-device-everything-presence-one`; apollo r pro-1: `home-device-apollo-r-pro-1`; sony bravia: `home-device-sony-bravia`; broadlink ir: `home-device-broadlink-ir`; denon avr: `home-device-denon-avr`; zigbee2mqtt button: `home-device-z2m-button` |
+| home lighting | room lighting: `home-lighting-room-controller`; occupancy: `home-lighting-occupancy`; motion policy: `home-lighting-motion-policy`; switch policy: `home-lighting-switch-policy`; circadian policy: `home-lighting-circadian-policy`; scene: `home-lighting-scene` |
 | home covers | cover: `home-cover-controller`; cover group: `home-cover-group` |
-| home theatre | theatre activity: `home-theatre-activity-controller`; theatre contract: `home-theatre-state-contract`; display: `home-display-mode-controller`; receiver: `home-avr-controller`; source: `home-source-capability-controller`; backlighting: `home-backlighting-controller`; activity lighting: `home-activity-lighting-controller` |
+| home theatre | theatre activity: `home-theatre-activity-controller`; theatre contract: `home-theatre-state-contract`; display: `home-theatre-display-controller`; receiver: `home-theatre-avr-controller`; source: `home-theatre-source-controller`; backlighting: `home-theatre-backlighting-controller`; activity lighting: `home-theatre-lighting-controller` |
 | home house | house schedule mqtt: `home-house-schedule-mqtt`, which uses a house schedule (`home-house-schedule`), a configuration node, not in the palette |
 
 Below, they come in five groups by what they do together. Each group has an
@@ -77,13 +77,13 @@ The sensor and button nodes: [`Presence and motion.json`](https://github.com/ava
 and [`Wall buttons.json`](https://github.com/avantics-hq/node-red-home-automation/blob/main/examples/Wall%20buttons.json).
 
 The room controller reaches each light through an adapter: a **zigbee2mqtt
-light** node per Zigbee2MQTT light or group. Wire the room's second output into
-every light's node and each node's second output back into the room, and give
+light** node per Zigbee2MQTT light or group. Wire the room's light commands output (its first) into
+every light's node and each node's output back into the room, and give
 each light's node a **Broker** (Node-RED's MQTT broker node): it subscribes to
 the light's topics and publishes its commands itself, and reads the light each
-time the broker connects. (Without a Broker, as before 6.2, its first output
-goes to MQTT out unchanged and an MQTT in node on the light's
-`<base>/<friendly name>/#` feeds it.) The light's node tells the room's
+time the broker connects. Since 7.0 the Broker is required, and the light's
+node has no MQTT in or MQTT out around it. A light node saved before 7.0 keeps an
+unused first output until you open it and choose **Replace this node**. The light's node tells the room's
 own commands from other people's on the light's `/set` topic, so a function
 that rewrites them on the way makes them look like someone else's. To stop that
 becoming a loop, a bare ON or OFF that arrives within 5 seconds of one of its
@@ -96,22 +96,21 @@ restyle the light already shows.
 
 | Node | Purpose |
 |---|---|
-| `home-occupancy-fusion` | Combines PIR motion with optional presence sensing. |
-| `home-z2m-sensor` | Connects one Zigbee2MQTT motion, presence or light sensor: its occupancy and presence to occupancy fusion, its light level to the motion policy. |
+| `home-lighting-occupancy` | Combines PIR motion with optional presence sensing. |
+| `home-device-z2m-sensor` | Connects one Zigbee2MQTT motion, presence or light sensor: its occupancy and presence to occupancy fusion, its light level to the motion policy. |
 | `home-device-z2m-button` | Connects one button of a Zigbee2MQTT button or remote to the switch policy: its presses, from a fixed list per supported model (SONOFF SNZB-01 and SNZB-01P, IKEA RODRET and BILRESA, Philips Hue tap dial switch), as single, double and long gestures. |
-| `home-everything-presence-one`, `home-apollo-r-pro-1` | Connect those ESPHome presence sensors the same way, one node per device, finding their entities from the device's own MQTT discovery (or the node's preset without it); while the device is online, its retained state at a restart is the room's starting point. |
-| `home-motion-lighting-policy` | Converts occupancy and illuminance into lighting intent. A `delay` message (in seconds) or `illuminance-cut-off` message overrides its settings until they are changed and redeployed. The house-wide `global-enabled` is deprecated and removed in 7.0: send `area-enabled` to each policy instead. |
-| `home-switch-lighting-policy` | Converts raw edges or pre-classified button actions into lighting intent while exposing input freshness and availability. |
-| `home-circadian-lighting-policy` | Styles rooms over the day: brightness and colour temperature from wake and bed times, sleep mode, and circadian and sleep switches for Home Assistant. |
-| `home-room-lighting-controller` | Owns the room's light commands, manual and held lights, and lighting state, and applies the style it is sent. |
-| `home-z2m-light` | Connects one Zigbee2MQTT light or group to a room controller: the room's neutral commands become Zigbee2MQTT's `/set` messages, and the light's reports become readings. |
-| `home-shelly-switch` | Connects one switch channel of a Shelly Gen2+ relay as the device is set up: a detached wall switch's presses to the switch policy, or the relay as the light; with a Target, the relay is a room light on the neutral light contract. |
+| `home-device-everything-presence-one`, `home-device-apollo-r-pro-1` | Connect those ESPHome presence sensors the same way, one node per device, finding their entities from the device's own MQTT discovery (or the node's preset without it); while the device is online, its retained state at a restart is the room's starting point. |
+| `home-lighting-motion-policy` | Converts occupancy and illuminance into lighting intent. A `delay` message (in seconds) or `illuminance-cut-off` message overrides its settings until they are changed and redeployed. The house-wide `global-enabled` was removed in 7.0 and isn't acted on: send `area-enabled` to each policy instead. |
+| `home-lighting-switch-policy` | Converts raw edges or pre-classified button actions into lighting intent while exposing input freshness and availability. |
+| `home-lighting-circadian-policy` | Styles rooms over the day: brightness and colour temperature from wake and bed times, sleep mode, and circadian and sleep switches for Home Assistant. |
+| `home-lighting-room-controller` | Owns the room's light commands, manual and held lights, and lighting state, and applies the style it is sent. |
+| `home-device-z2m-light` | Connects one Zigbee2MQTT light or group to a room controller: the room's neutral commands become Zigbee2MQTT's `/set` messages, and the light's reports become readings. |
+| `home-device-shelly-switch` | Connects one switch channel of a Shelly Gen2+ relay as the device is set up: a detached wall switch's presses to the switch policy, or the relay as the light; with a Target, the relay is a room light on the neutral light contract. |
 
 A Shelly Gen2 or later relay behind a wall switch wires straight in through the
 Shelly switch adapter, with no function nodes: give it a **Broker** and it
-subscribes to the device's `<prefix>/#` and publishes to it itself (without
-one, an MQTT in node on `<prefix>/#` feeds it and its first output goes to an
-MQTT out node). It reads the device's own configuration for its channel (with
+subscribes to the device's `<prefix>/#` and publishes to it itself (since 7.0
+it requires one). It reads the device's own configuration for its channel (with
 `Shelly.GetConfig`, the reply addressed under the device's prefix so its own
 subscription receives it) each time the broker connects and whenever the device comes online, and shows what it found. In
 detached mode, the switch's
@@ -127,8 +126,8 @@ decides when the configuration can't be read.
 When the relay is a room light (ordinary bulbs), give the node a **Target**:
 the light's id in the room's Targets JSON, marked `"onOffOnly": true`. The node
 is then that light's adapter on the neutral light contract, in detached or any
-other mode: wire the room's second output into it and its third output back
-into the room. The room's ON and OFF switch the relay, an `observe` asks for its
+other mode: wire the room's light commands output (its first) into it and its
+readings output (its second) back into the room. The room's ON and OFF switch the relay, an `observe` asks for its
 status, and its reports come back as readings, with a change nobody here asked
 for (a person at a switch the relay follows, the Shelly app, someone else's
 command on its topic) as `external`. Detached, the presses still go to the
@@ -185,43 +184,47 @@ on its status). Example: [`Scene.json`](https://github.com/avantics-hq/node-red-
 
 | Node | Purpose |
 |---|---|
-| `home-scene` | One scene: holds room lights on or off and pauses motion while on, and hands everything back when it ends; a Home Assistant switch starts and stops it. |
+| `home-lighting-scene` | One scene: holds room lights on or off and pauses motion while on, and hands everything back when it ends; a Home Assistant switch starts and stops it. |
 
 ### Home theatre equipment
 
 Each controller owns one kind of device. It accepts a generation-scoped intent,
-sends commands for your device transport on output 1 (the display controller:
-its devices on output 3, the projector's set_power included), and reports
-target state on output 2. Example: [`Home theatre equipment.json`](https://github.com/avantics-hq/node-red-home-automation/blob/main/examples/Home%20theatre%20equipment.json).
+sends commands for its device node on output 1, and reports target state on
+output 2 (the display controller the other way round: target state on output 1,
+its devices on output 2, the projector's set_power included). Example: [`Home theatre equipment.json`](https://github.com/avantics-hq/node-red-home-automation/blob/main/examples/Home%20theatre%20equipment.json).
 
 | Node | Purpose |
 |---|---|
-| `home-avr-controller` | Owns AVR power, zones, source selection and bounded absolute or relative volume from observed state. With Receiver commands neutral (a new node's default), it sends the receiver contract's `msg.avr_command` to a `home-device-denon-avr` node; its own Denon text (to a TCP node) is deprecated and removed in 7.0. |
+| `home-theatre-avr-controller` | Owns AVR power, zones, source selection and bounded absolute or relative volume from observed state. With Receiver commands neutral (a new node's default), it sends the receiver contract's `msg.avr_command` to a `home-device-denon-avr` node. Its own Denon text was removed in 7.0: a node saved with Receiver commands on Denon text sends the receiver nothing until it is set to neutral. |
 | `home-device-denon-avr` | Speaks a Denon or Marantz receiver's telnet protocol for the AVR controller, connecting to the receiver itself: the neutral commands become Denon text, with its own source codes and volume scale, and the receiver's lines neutral readings. Its protocol is the one used with a Denon AVR-X2500H; other Denon receivers speaking the same IP protocol are likely to work, but aren't tested. |
-| `home-display-mode-controller` | Coordinates TV, projector, and screen transitions. |
-| `home-source-capability-controller` | Gates source readiness on fresh availability, active-device, application or playback evidence. |
-| `home-backlighting-controller` | Owns TV-backlight power with observation-gated confirmation, driving its backlight as a light through the neutral light contract (any light node with its Target); a controller saved before 6.8 drives `msg.backlighting` device messages, deprecated. |
-| `home-z2m-power` | Reads a Zigbee2MQTT plug or meter's power as `msg.power`: the display controller's projector power, or a scene's End below. |
-| `home-sony-bravia` | Reads and sets a Sony Bravia TV's power over its own local REST API, for the display controller: wire the controller's third output into it and its output back. The controller's own TV host is deprecated and removed in 7.0, as is its screen host: its screen is a cover node, such as `home-shelly-cover`, on the same output. |
-| `home-shelly-power` | Reads the power a Shelly Gen2+ switch channel meters (`apower`) as `msg.power`, over the device's own MQTT: the display controller's projector power, or a scene's End below. The controller's own power meter host is deprecated and removed in 7.0. |
-| `home-device-broadlink-ir` | Sends a projector's IR power code from a Broadlink RM4 mini (the only model supported for now) over its own local protocol, for the display controller's projector power: no Home Assistant. Learns a code on request. With the display controller's Projector power set to set_power, it takes its projector's `set_power` on output 3 and owns the presses, a confirm press included (Confirm press after); a controller saved before 6.7 sends power toggles on output 1 (deprecated). The RM4 mini's framing is still to be confirmed on a real blaster. |
-| `home-wled` | Connects a WLED strip to a backlighting controller over WLED's own MQTT: on and off, read back from the brightness WLED reports. With a Target it is also a light on the neutral light contract. |
+| `home-theatre-display-controller` | Coordinates TV, projector, and screen transitions, through device nodes on its device output: it connects to no device itself. |
+| `home-theatre-source-controller` | Gates source readiness on fresh availability, active-device, application or playback evidence. |
+| `home-theatre-backlighting-controller` | Owns TV-backlight power with observation-gated confirmation, driving its backlight as a light through the neutral light contract (any light node with its Target). Its own backlighting device messages were removed in 7.0: a node saved on them (Drives backlighting messages, or saved before 6.8) sends the backlight nothing until Drives is set to a light. |
+| `home-device-z2m-power` | Reads a Zigbee2MQTT plug or meter's power as `msg.power`: the display controller's projector power, or a scene's End below. |
+| `home-device-sony-bravia` | Reads and sets a Sony Bravia TV's power over its own local REST API, for the display controller: wire the controller's device output into it and its output back. The controller's own TV host was removed in 7.0, as was its screen host: its screen is a cover node, such as `home-device-shelly-cover`, on the same output. |
+| `home-device-shelly-power` | Reads the power a Shelly Gen2+ switch channel meters (`apower`) as `msg.power`, over the device's own MQTT: the display controller's projector power, or a scene's End below. The controller's own power meter host was removed in 7.0. |
+| `home-device-broadlink-ir` | Sends a projector's IR power code from a Broadlink RM4 mini (the only model supported for now) over its own local protocol, for the display controller's projector power: no Home Assistant. Learns a code on request. With the display controller's Projector power set to set_power, it takes its projector's `set_power` from the controller's device output and owns the presses, a confirm press included (Confirm press after). Since 7.0 the controller sends no power toggles: one saved with Projector power on toggles sends the projector nothing until it is set to set_power. The RM4 mini's framing is still to be confirmed on a real blaster. |
+| `home-device-wled` | A WLED strip as a light on the neutral light contract, for a backlighting controller, over WLED's own MQTT: on and off, read back from the brightness WLED reports. Its Target is required since 7.0; its own backlighting device messages were removed. |
 
 The display controller reads the projector's power from any meter or adapter:
 send `msg.display = {kind: "observed", device: "projector", power: "on"}`
-(`"on"`, `"standby"` or `"transitioning"`), or `watts` from a meter. Its
-built-in Shelly meter host is deprecated (removed in 7.0): use a shelly power or
-zigbee2mqtt power node on output 3. Output 3 carries the TV's
-and the screen's commands and the projector's reading requests: wire it to the
-device nodes (sony bravia, the screen's cover node, and a power meter node:
-zigbee2mqtt power or shelly power), each wired back into the controller, and
-leave it unwired only when all three deprecated hosts are set. A device that
-doesn't report fails the request with reason `no-reading`. The node's help has the details.
+(`"on"`, `"standby"` or `"transitioning"`), or `watts` from a meter, such as a
+shelly power or zigbee2mqtt power node on its device output. That output carries the TV's
+and the screen's commands, the projector's reading requests and its set_power:
+wire it to the device nodes (sony bravia, the screen's cover node and a power
+meter node: zigbee2mqtt power or shelly power), each wired back into the
+controller, and to a broadlink ir node for the projector's power. Its own TV, screen and meter hosts were removed in 7.0: a saved
+host is ignored, with a warning naming the node to add. A display controller
+saved before 7.0 keeps its first output, unused, until you open it and choose
+**Replace this node**. A device that doesn't report fails the
+request with reason `no-reading`. The node's help has the details.
 
 For projector mode it opens the screen to its **Screen viewing position**, or,
 left empty (the default for a new node), by the screen's own open command,
 confirmed when the screen reports itself fully open. A node saved with a
-position keeps it.
+position keeps it. The screen must be calibrated: a Shelly cover calibrates
+only on a channel that meters power, and a screen that isn't calibrated fails
+every request with reason `not-calibrated`.
 
 ### Theatre activities
 
@@ -232,9 +235,10 @@ Your flow routes each command by its `target` (`avr`, `display`, `source`,
 `lighting`, `backlighting`) to the matching controller's input
 (`msg.avr`, `msg.display`, `msg.sourceCapability`, `msg.activityLighting`,
 `msg.backlighting`); the example does this with one switch node and a change
-node per target. Every controller reports its progress on output 2 as
+node per target. Every controller reports its progress on its state output (output 2; the
+display controller's output 1) as
 `msg.theatre = {kind: "target_state", target, requestId, generation, status,
-observedAt}`, alongside its own events: wire each controller's output 2 straight
+observedAt}`, alongside its own events: wire each controller's state output straight
 back to the activity controller. The activity controller refreshes settled
 targets, and each controller answers a refresh from fresh readings. Activity
 lighting feeds the room lighting controller. Send the activity controller
@@ -247,7 +251,7 @@ Example: [`Home theatre activity.json`](https://github.com/avantics-hq/node-red-
 |---|---|
 | `home-theatre-state-contract` | Bridges non-retained activity requests to retained MQTT truth and, optionally, HA discovery. |
 | `home-theatre-activity-controller` | Owns latest-request-wins activity state and aggregates target evidence. |
-| `home-activity-lighting-controller` | Applies activity styles to room lights and holds them while the activity is active. |
+| `home-theatre-lighting-controller` | Applies activity styles to room lights and holds them while the activity is active. |
 
 Importable example flows for the Node-RED editor live in [`examples/`](https://github.com/avantics-hq/node-red-home-automation/tree/main/examples) (**Import → Examples**). Executable, deployment-neutral contract examples live in [`contract-examples/`](https://github.com/avantics-hq/node-red-home-automation/tree/main/contract-examples) and exercise the same reducers as the runtime adapters.
 
@@ -306,9 +310,8 @@ A Shelly Gen2 or later device in cover mode wires straight to a cover
 controller through the Shelly cover adapter, with no function nodes: give it a
 **Broker** and it subscribes to the device's `<prefix>/#` and publishes to it
 itself, and reads the cover each time the broker connects; the controller's
-device commands go to it, and its second output goes back to the controller.
-(Without a Broker, an MQTT in node on `<prefix>/#` feeds it and its first
-output goes to an MQTT out node.) It speaks the device's own MQTT API, never
+device commands go to it, and its output goes back to the controller.
+(Since 7.0 it requires a Broker.) It speaks the device's own MQTT API, never
 Home Assistant: it sends `pos,<0-100>`, `open`, `close`, `stop`, and `status_update` (for a fresh
 reading) on `<prefix>/command/cover:<id>` (the device's MQTT Control, on by
 default), and turns the device's status and
@@ -320,8 +323,7 @@ Example: [`Shelly cover.json`](https://github.com/avantics-hq/node-red-home-auto
 A Zigbee2MQTT cover wires the same way through the Zigbee2MQTT cover adapter:
 set its base topic (`zigbee2mqtt` by default), the device's friendly name and
 its **Broker**, and it subscribes to `<base>/<friendly name>` and its
-`/availability` itself (without a Broker, MQTT in nodes on those feed it and
-its first output goes to an MQTT out node). It sends
+`/availability` itself (since 7.0 it requires a Broker). It sends
 `{"position": n}` and `{"state": "OPEN" | "CLOSE" | "STOP"}` on the device's
 `/set`, and asks for a fresh reading on its `/get`. Each state report becomes a
 position reading, with motion from `motor_state` or `moving` where the device
@@ -334,8 +336,8 @@ Example: [`Cover control.json`](https://github.com/avantics-hq/node-red-home-aut
 |---|---|
 | `home-cover-controller` | Owns one cover's moves (a position cover, or open, close and stop only), confirmed from what it reports, with presets, manual ownership and a moving signal. |
 | `home-cover-group` | Moves several covers as one, with an honest result when only some confirm. |
-| `home-shelly-cover` | Connects a Shelly Gen2+ cover to a cover controller over the device's own MQTT API. |
-| `home-z2m-cover` | Connects a Zigbee2MQTT cover to a cover controller over Zigbee2MQTT's MQTT messages. |
+| `home-device-shelly-cover` | Connects a Shelly Gen2+ cover to a cover controller over the device's own MQTT API. |
+| `home-device-z2m-cover` | Connects a Zigbee2MQTT cover to a cover controller over Zigbee2MQTT's MQTT messages. |
 
 ## Requirements
 
@@ -366,7 +368,7 @@ the checksum file to check those. Install a downloaded tarball through
 **Manage palette → Install → Upload module**, or with:
 
 ```sh
-npm install /path/to/avantics-node-red-home-automation-6.8.1.tgz
+npm install /path/to/avantics-node-red-home-automation-7.0.0.tgz
 ```
 
 Add the installed nodes from the five **home …** sections of the Node-RED palette (home devices, home lighting, home covers, home theatre and home house), then configure the room, device hosts, MQTT topics, source mappings, and timing limits for your deployment.
@@ -375,13 +377,48 @@ Add the installed nodes from the five **home …** sections of the Node-RED pale
 config node, the one MQTT in and out nodes use): the device adapters subscribe
 to their devices' topics and publish to them, and the publishing nodes publish
 their state and Home Assistant discovery and read their set topics, each by
-itself. No MQTT in, MQTT out or Status nodes are needed around them, and each
-announces itself again every time the broker connects. A node's edit dialog
-offers the first broker in your flows. Nodes saved before 6.2 keep working
-through their MQTT in and out nodes until you choose one, but say once per
-deploy, in a warning and a note on their status, to choose a Broker before
-upgrading to 7.0, which requires one;
-the example flows use one broker node, "your MQTT broker", whose host you set.
+itself. No MQTT in, MQTT out or Status nodes go around them, and each runs its
+startup and announces itself again every time the broker connects (the circadian
+lighting policy and the scene start as the flows start, and only announce on a
+connect). Since 7.0 a
+device node is an invalid configuration without a Broker. A publishing node set
+to publish without one keeps running its job but publishes nothing and reads no
+set topics: it warns once per deploy and shows "not publishing: choose a Broker"
+on its status. Set to *Don't publish*, it talks no MQTT and needs none. A node's edit dialog offers the first broker in your flows. A flow
+sends a node this package's own messages: an MQTT set topic or a Status node's
+message wired into a node isn't acted on, and the node says so in a warning once
+per deploy and a note on its status. The example flows use one broker node,
+"your MQTT broker", whose host you set.
+
+### 7.0.0
+
+7.0 removes what 6.x deprecated. Step by step, with what each node
+shows on its status and what to do on 6.8 first:
+[Upgrade to 7.0](https://avantics-hq.github.io/node-red-home-automation/upgrade-7.html).
+The changes, with the release notes on the
+[Releases page](https://avantics-hq.github.io/node-red-home-automation/releases.html#v7):
+
+- **MQTT only through a Broker.** Every node that talks MQTT subscribes and
+  publishes through Node-RED's own MQTT broker config node. MQTT in and out
+  nodes around them, publication outputs, and a Status node's "connected" are
+  gone; a set topic sent by wire isn't acted on. A device node without a Broker
+  is an invalid configuration; a publishing node without one keeps working and
+  publishes nothing.
+- **22 node types renamed** (`home-device-…`, `home-lighting-…`,
+  `home-theatre-…`). A node saved under its old name works through 7.x and says
+  so; open it and choose **Replace this node** or **Replace all**, which keeps
+  its settings, wires and Broker. 8.0 removes the old names.
+- **First output dropped** from the room lighting controller, zigbee2mqtt light
+  and cover, shelly cover and switch, and display controller, as Replace moves
+  their wires.
+- **Devices through device nodes.** The display and AVR controllers no longer
+  reach their devices; the backlighting controller drives its backlight only as
+  a light.
+- **Removed inputs refused visibly:** `global-enabled`, a device's own report
+  as a policy's input, and light fields the light contract doesn't name. Each
+  is said once per deploy in a warning and a note on the node's status.
+- **The topic root** comes from each node's config, so two runtimes in one
+  process keep their own.
 
 ### 6.8.1
 
@@ -529,13 +566,13 @@ to talk to its devices itself. Leave a device's host empty, wire the
 controller's output 3 into its device node, and that node's output back into
 the controller:
 
-- **sony bravia** (`home-sony-bravia`) reads and sets a Bravia TV's power over
+- **sony bravia** (`home-device-sony-bravia`) reads and sets a Bravia TV's power over
   the TV's own local REST API, with its pre-shared key kept as a credential.
 - **The screen** goes through the cover contract: a shelly cover node (or any
   cover node) drives it. The shelly cover node now also acts on open and close,
   so an open-close cover controller drives a calibrated Shelly cover too, and a
   cover it knows is uncalibrated refuses them without moving.
-- **shelly power** (`home-shelly-power`) reads a Shelly switch channel's
+- **shelly power** (`home-device-shelly-power`) reads a Shelly switch channel's
   metered watts over MQTT as the projector's power, like zigbee2mqtt power.
 
 **Deprecated: the display controller's TV host, screen host and projector meter
@@ -592,7 +629,7 @@ the theatre now recovers its activity after a restart.
 the motion lighting policy (light level in lux, output 2), sends only changes,
 and shows offline on its status:
 
-- **zigbee2mqtt sensor** (`home-z2m-sensor`), one per Zigbee2MQTT motion or
+- **zigbee2mqtt sensor** (`home-device-z2m-sensor`), one per Zigbee2MQTT motion or
   presence sensor, with an "Occupancy is" setting for presence-only devices. A
   retained occupancy is never acted on.
 - **Everything Presence One** and **Apollo R PRO-1** (ESPHome), one node per
@@ -604,12 +641,12 @@ and shows offline on its status:
   empty at start waits out its vacancy time, and an occupied one switches
   nothing on.
 
-**Power.** A **zigbee2mqtt power** node (`home-z2m-power`) reports a plug's
+**Power.** A **zigbee2mqtt power** node (`home-device-z2m-power`) reports a plug's
 watts. The display controller takes it as the projector's power, and a scene's
 new **End below** setting ends the scene once the device has been used and
 then stays below the threshold for the set time.
 
-**WLED.** A **wled** node (`home-wled`) drives a WLED strip for the
+**WLED.** A **wled** node (`home-device-wled`) drives a WLED strip for the
 backlighting controller: on and off, and its brightness as the reading. WLED
 can't be asked for its state over MQTT, so after a restart its reading comes
 at its next change.
@@ -669,7 +706,7 @@ exactly as before.
 
 Also new in 6.2.0:
 
-- **A scene node** (`home-scene`): one per scene, such as Bath or Exercise mode.
+- **A scene node** (`home-lighting-scene`): one per scene, such as Bath or Exercise mode.
   While on, it holds some rooms' lights on or off and pauses motion lighting.
   When it ends, by request, by its safety timer (4 hours by default) or by a
   message your flow sends, each room gives its lights back what they were.
@@ -1091,7 +1128,8 @@ Version 3.0 changed some behaviour, and later versions added to it. Check these 
   ignored, so a Status node watching every node on the flow works too. Since 6.1.0; before
   that, the examples sent the startup message from an inject node 3 seconds after a deploy, which is lost if the
   broker takes longer. A node still takes its own startup message (each node's section gives it). From 6.2, choose a
-  **Broker** on the node instead: it runs its startup on every connect itself, with no Status node.
+  **Broker** on the node instead: it runs its startup on every connect itself, with no Status node. Since 7.0 the
+  Broker is required and a Status node's message isn't used.
 - **Removing entities:** deleting a node clears its Home Assistant entities and retained state, but only when you
   deploy with "Modified nodes" or "Modified flows". On a full deploy (the deploy button's default), Node-RED stops the
   MQTT out node at the same moment, so the clearing never reaches the broker. Disabling a node or its flow keeps its
@@ -1270,9 +1308,9 @@ An intent's `values` use the package's own units: `brightnessPct` (0-100),
 `colorTempKelvin`, `colour` (`{hue: 0-360, saturation: 0-100}`) and
 `transitionSeconds`. Each light's adapter converts them for the light (a
 zigbee2mqtt light, to its 1-254 brightness, mireds and `color`). Any other
-field, such as Zigbee2MQTT's `effect`, is still passed on as it is, but the
-room warns once per deploy: a device's own vocabulary on the neutral contract
-is deprecated, and refused from 7.0. `colour` together with `colorTempKelvin` is
+field, such as an `effect` or Zigbee2MQTT's `transition`, was removed in 7.0:
+it is left out and never reaches the light, the rest of the intent is acted
+on, and the room warns once per deploy. An effect has no named field yet. `colour` together with `colorTempKelvin` is
 refused, both left out, with a warning: a light can't show both. A colour on a
 light the room runs is replaced by the next circadian style; to keep it, send
 it from a scene, which holds its lights, or as a person's change
@@ -1284,7 +1322,7 @@ and `color_temp`, which 5.x still took, were removed in 6.0: they are left out
 and never reach the light, and the room controller logs a warning once per
 deploy.
 
-`home-activity-lighting-controller` does this itself: while a profile is active
+`home-theatre-lighting-controller` does this itself: while a profile is active
 it overrides that profile's lights under its configured owner (default
 `activity`), and when a new profile drops a light, including an off profile
 with no targets, it releases it. Give each activity-lighting node that feeds the
@@ -1355,21 +1393,19 @@ itself: each time the broker connects, reconnects included, and each time Home
 Assistant comes back (`online` on `<prefix>/status`, its birth message), it
 clears what it no longer publishes and announces its entities, availability and
 every light's control state, so they come back by themselves (each connect runs
-its startup, as a Status node's "connected" did, so each light is also asked
-for a reading); `offline` as it
-stops, and everything cleared when it is deleted. The MQTT out on its first
-output and the Status node are then no longer needed: the first output sends
-nothing, and a Status node still wired in is ignored. The editor shows a room
-that publishes and has no Broker as needing one; opening and saving the
-room offers the first broker in your flows. Without a Broker, the room sends
-these on its first output, for an MQTT out node, as before; flows that filter
-that output by topic must pass the `/control` topics through.
+its startup, so each light is also asked for a reading); `offline` as it
+stops, and everything cleared when it is deleted. Since 7.0 a room publishes
+only through its Broker: set to publish without one, it keeps controlling its
+lights, publishes nothing, warns once per deploy and shows "not publishing:
+choose a Broker" on its status. Opening and saving the room offers the first
+broker in your flows. A room saved before 7.0 keeps its first output, unused,
+until you open it and choose **Replace this node**: delete the MQTT out it fed,
+and any Status node wired into the room.
 
 The circadian lighting policy publishes the circadian state on
 `home/<area>/circadian/state`, and acts on ON or OFF sent to
 `home/<area>/circadian/set`, which is where the Home Assistant circadian switch
-sends them: with a **Broker** the policy reads it itself (without one, wire an
-MQTT in node subscribed to that topic into the policy). In
+sends them: the policy reads it itself, through its **Broker**. In
 the same way it publishes and acts on sleep (`home/<area>/sleep/state` and
 `/set`, ON or OFF) and its wake and bed times (`home/<area>/wake-time/state`
 and `/set`, likewise `bed-time`, as `HH:MM:SS`); subscribing to
@@ -1389,7 +1425,7 @@ Every message names its `target`: the light's id in the room's Targets JSON.
 Values are the package's own: brightness in percent, colour temperature in
 kelvin.
 
-From the room (its second output), to every light's adapter, each acting only on
+From the room (its light commands output, its first), to every light's adapter, each acting only on
 its own target:
 
 ```js
@@ -1400,7 +1436,7 @@ msg.light = {
   colorTempKelvin?: number,    // above 0
   transitionSeconds?: number,  // the fade
   colour?: {hue: 210, saturation: 80},  // hue 0-360, saturation 0-100
-  extra?: {effect: "blink"},   // fields the contract doesn't name: deprecated, refused from 7.0
+  extra?: {effect: "blink"},   // fields the contract doesn't name: the room never sends them since 7.0
   restyle?: true,              // a restyle of a light already on (see "skipped")
   source: "motion",            // who asked
   id: "42"                     // the room's id for this command
@@ -1519,7 +1555,7 @@ Each example uses synthetic identifiers and configuration, asserts its central i
 
 The repository contains no home-network addresses, deployment coordinates, or live credentials. Device hosts are required configuration where applicable.
 
-The sony bravia node (and the display controller's deprecated TV host) stores the TV's pre-shared key as a Node-RED credential. Keep credentials in Node-RED's encrypted credential store rather than flow fields or repository files.
+The sony bravia node stores the TV's pre-shared key as a Node-RED credential. Keep credentials in Node-RED's encrypted credential store rather than flow fields or repository files.
 
 The broadlink ir node controls the blaster over the local network, which the Broadlink app allows only while the device isn't locked: in the app, leave it unlocked.
 

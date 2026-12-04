@@ -4,6 +4,7 @@ import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {normaliseShellyCoverConfig, transitionShellyCover, type ShellyCoverConfig, type ShellyCoverState} from "../lib/shelly-cover";
 import {invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
+import {registerRenamed} from "./renamed";
 import type {BrokerNode} from "./mqtt-broker-link";
 
 interface ShellyCoverNodeConfig extends NodeDef {
@@ -40,10 +41,11 @@ const registerShellyCover: NodeInitializer = (RED) => {
     function handle(msg: InputMessage, send: Send) {
       const result = runReducer(node, trace, (saved: Partial<ShellyCoverState> | undefined, now) =>
         transitionShellyCover(saved, msg, device, now));
-      // MQTT publications for the device: to the broker, or on output 1 for
-      // an MQTT out node; readings for the cover controller on output 2.
+      // Readings for the cover controller, on its readings output.
+      // Its commands to the device, through its Broker. Its outputs since 7.0
+      // (renamed): readings first; the old type puts back its quiet output 1.
+      side.publish(result.publications);
       const outputs = [
-        side.publish(result.publications),
         result.readings.length ? result.readings.map((reading) => ({payload: undefined, ...reading})) : null
       ];
       if (outputs.some((output) => output !== null)) send(outputs);
@@ -56,7 +58,9 @@ const registerShellyCover: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-shelly-cover", HomeShellyCover);
+  RED.nodes.registerType("home-device-shelly-cover", HomeShellyCover);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-shelly-cover", newType: "home-device-shelly-cover", droppedFirstOutput: true}, HomeShellyCover as never);
 };
 
 export = registerShellyCover;

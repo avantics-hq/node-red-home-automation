@@ -66,9 +66,8 @@ export const REMOVED_LIGHT_UNITS = "removed-light-units";
 // a number, or a kelvin of 0 or less): it is left out of the command, and
 // the node warns.
 export const INVALID_LIGHT_VALUES = "invalid-light-values";
-// Intent values the light contract doesn't name, passed to the light as
-// they are: a device's own vocabulary on the neutral contract. Deprecated;
-// refused from 7.0.
+// Intent values the light contract doesn't name (a device's own vocabulary,
+// an effect): left out since 7.0, and the node says so.
 export const UNKNOWN_LIGHT_FIELDS = "unknown-light-fields";
 // An intent with both the contract's colour and a colour temperature: a
 // light can't show both, and devices don't say which wins, so both are
@@ -236,13 +235,13 @@ function numberValue(value: unknown): number | null {
 }
 
 // An intent's values for a light: brightnessPct and colorTempKelvin as
-// numbers, colour as {hue, saturation}, transitionSeconds, and anything
-// else (unknown to the contract, listed) passed on as it is, in its order.
-// brightness and color_temp, Zigbee2MQTT's own units removed in 6.0, are
-// `removed`; an unusable brightnessPct or colorTempKelvin is `invalid`.
-// Neither reaches the light.
+// numbers, colour as {hue, saturation} and transitionSeconds. brightness
+// and color_temp, Zigbee2MQTT's own units removed in 6.0, are `removed`;
+// an unusable brightnessPct or colorTempKelvin is `invalid`; anything else
+// the contract doesn't name (an effect, say) is `unknown`, which 7.0
+// stopped passing on. None of them reaches the light.
 export function intentValues(values: Record<string, unknown>) {
-  const extra: Record<string, unknown> = {};
+  const unknown: string[] = [];
   const removed: string[] = [];
   const invalid: string[] = [];
   let brightnessPct: number | undefined;
@@ -268,7 +267,7 @@ export function intentValues(values: Record<string, unknown>) {
     } else if ((REMOVED_LIGHT_FIELDS as readonly string[]).includes(key)) {
       removed.push(key);
     } else {
-      extra[key] = value;
+      unknown.push(key);
     }
   }
   const conflict = colour !== undefined && colorTempKelvin !== undefined;
@@ -276,7 +275,7 @@ export function intentValues(values: Record<string, unknown>) {
     colour = undefined;
     colorTempKelvin = undefined;
   }
-  return {brightnessPct, colorTempKelvin, colour, transitionSeconds, extra, unknown: Object.keys(extra), removed, invalid, conflict};
+  return {brightnessPct, colorTempKelvin, colour, transitionSeconds, unknown, removed, invalid, conflict};
 }
 
 // A style as received or saved, or null if it isn't one. State saved before
@@ -531,16 +530,14 @@ export function transitionRoom(
         const values = intentValues(manualValues);
         if (values.removed.length) trace("intent", "accepted", REMOVED_LIGHT_UNITS, {target: targetId, dropped: values.removed, values: manualValues});
         if (values.invalid.length) trace("intent", "accepted", INVALID_LIGHT_VALUES, {target: targetId, dropped: values.invalid, values: manualValues});
-        if (values.unknown.length) trace("intent", "accepted", UNKNOWN_LIGHT_FIELDS, {target: targetId, passed: values.unknown});
+        if (values.unknown.length) trace("intent", "accepted", UNKNOWN_LIGHT_FIELDS, {target: targetId, dropped: values.unknown});
         if (values.conflict) trace("intent", "accepted", COLOUR_AND_TEMPERATURE, {target: targetId, dropped: ["colour", "colorTempKelvin"]});
         spec = {
           state: "ON",
-          ...(Object.keys(values.extra).length ? {extra: values.extra} : {}),
           ...(values.brightnessPct !== undefined ? {brightnessPct: values.brightnessPct} : {}),
           ...(values.colorTempKelvin !== undefined ? {colorTempKelvin: values.colorTempKelvin} : {}),
           ...(values.colour !== undefined ? {colour: values.colour} : {}),
-          // An intent's own transition stands: transitionSeconds, or (in an
-          // unknown field, deprecated) the device's own.
+          // An intent's own transitionSeconds stands.
           transitionSeconds: values.transitionSeconds ?? config.initialTransitionSeconds
         };
       } else {
@@ -664,7 +661,7 @@ export function transitionRoom(
     for (const target of config.targets) commands.push({kind: "observe", target: target.id});
   } else if (event.kind === "observe") {
     // An activity's refresh of the lights it holds: each named light of this
-    // room is asked for a fresh reading, which comes back on output 3.
+    // room is asked for a fresh reading, which comes back on its light readings output.
     for (const id of Array.isArray(event.targets) ? event.targets : []) {
       if (config.targets.some((target) => target.id === id)) {
         commands.push({kind: "observe", target: id, refresh: true});

@@ -1,6 +1,6 @@
 "use strict";
 
-import {configureTopicRoot} from "./topic-root";
+import {topicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {ID_SCHEMES, discoveryPrefixSetting} from "../lib/ha-discovery";
 import {publishesState} from "../lib/publishing-node";
@@ -19,6 +19,7 @@ import {areaId, publishingArea} from "../lib/topic-names";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, wasDeleted, whenFlowsStarted, type InputMessage, type Send} from "./adapter";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
+import {registerRenamed} from "./renamed";
 import {publishingChoice} from "../lib/home-assistant-setting";
 
 interface SceneNodeConfig extends NodeDef {
@@ -41,7 +42,6 @@ interface SceneNodeConfig extends NodeDef {
 
 const registerScene: NodeInitializer = (RED) => {
   // Its topics' root, from settings.js.
-  configureTopicRoot(RED);
   function HomeScene(this: Node, config: SceneNodeConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -64,6 +64,7 @@ const registerScene: NodeInitializer = (RED) => {
       if (publish.needsArea) publishingArea(area, true);
       broker = brokerSetting(RED, config.broker, publish.publishState);
       publishing = {
+        topicRoot: topicRoot(RED),
         area,
         name,
         publishState: publish.publishState,
@@ -89,8 +90,6 @@ const registerScene: NodeInitializer = (RED) => {
       possible: {owner: publishing, topics: () => publishesState(publishing) ? sceneRetainedTopics({...publishing, discovery: true}) : []},
       starting: () => sceneStartingOutputs(publishing, active()),
       stopping: () => sceneStoppingOutputs(publishing),
-      output: 2,
-      outputs: 3,
       startupMessage: {scene: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
       // A scene still on renews its pause and timer as the flows start,
@@ -108,7 +107,7 @@ const registerScene: NodeInitializer = (RED) => {
       // Owner intents and releases for room controllers on output 1, owner
       // pauses for motion policies on output 2.
       if (result.lighting.length || result.motion.length) {
-        send([result.lighting.length ? result.lighting : null, result.motion.length ? result.motion : null, null] as Parameters<Send>[0]);
+        send([result.lighting.length ? result.lighting : null, result.motion.length ? result.motion : null] as Parameters<Send>[0]);
       }
       if (result.state.active !== wasActive) lifecycle.publish(send, sceneStateOutputs(publishing, result.state.active));
       node.status(result.status as Parameters<Node["status"]>[0]);
@@ -148,7 +147,7 @@ const registerScene: NodeInitializer = (RED) => {
       // With a broker, its set topic comes from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
       lifecycle.input(msg, send, handle);
-    }, lifecycle.startupOption({scene: {kind: "startup"}}));
+    });
 
     node.on("close", (removed: boolean, done: () => void) => {
       clearTimeout(timer);
@@ -159,7 +158,9 @@ const registerScene: NodeInitializer = (RED) => {
     });
   }
 
-  RED.nodes.registerType("home-scene", HomeScene);
+  RED.nodes.registerType("home-lighting-scene", HomeScene);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-scene", newType: "home-lighting-scene"}, HomeScene as never);
 };
 
 export = registerScene;

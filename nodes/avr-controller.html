@@ -15,10 +15,10 @@
     if (node.homeAssistant === "off" || node.homeAssistant === "state" || node.homeAssistant === "discovery") return node.homeAssistant;
     return !on(node.publishState) ? "off" : on(node.discovery) ? "discovery" : "state";
   }
-  // Whether it publishes through its output, as before 6.2: a node saved
+  // Whether it published through its output before 7.0: a node saved
   // before the Publish choice that published, or one opened and saved since
-  // without a broker (publishesThroughOutput). It needs no broker until one
-  // is chosen; from saved values only, not the open dialog.
+  // without a broker (publishesThroughOutput). Only its tip, saying what to
+  // delete, reads it; from saved values only.
   function throughOutput(node) {
     if (node.publishesThroughOutput === true) return true;
     return (node.homeAssistant === null || node.homeAssistant === undefined) && (node.publishState === true || node.publishState === "true");
@@ -30,7 +30,7 @@
     var saved = !$("#node-input-homeAssistant").length && (node.homeAssistant === null || node.homeAssistant === undefined);
     return publishChoice(node) !== "off" || (saved && (on(node.publishState) || on(node.discovery)));
   }
-  RED.nodes.registerType("home-avr-controller", {
+  RED.nodes.registerType("home-theatre-avr-controller", {
     category: "home theatre",
     paletteLabel: "receiver",
     color: "#c7d9f1",
@@ -67,17 +67,16 @@
       // before this setting, read from the two below, kept with no rows.
       homeAssistant: {value: null},
       // Node-RED's MQTT broker node, through which it publishes and reads its set
-      // topics itself. Needed unless Publish is "Don't publish". The editor offers
-      // the first broker when the dialog is opened and saved, not when the node
-      // is dropped.
-      broker: {value: "", type: "mqtt-broker", required: false, validate: function (v) {
-        return publishChoice(this) === "off" || (Boolean(v) && v !== "_ADD_") || throughOutput(this) ? true : "choose a broker, or set Publish to Don't publish";
-      }},
+      // topics itself. Without one, with Publish on, it runs without
+      // publishing (7.0, E1), with no red triangle: its tip and status say so.
+      // The editor offers the first broker when the dialog is opened and
+      // saved, not when the node is dropped.
+      broker: {value: "", type: "mqtt-broker", required: false},
       publishState: {value: false},
       discovery: {value: false},
-      // true for a node that publishes through its output, as before 6.2, and
-      // was opened and saved without a broker: it stays valid until a broker is
-      // chosen. No form row.
+      // true for a node that published through its output before 7.0
+      // and was saved without a broker: kept so the editor keeps the key and
+      // its tip says what to delete. No form row.
       publishesThroughOutput: {value: false},
       discoveryPrefix: {value: "homeassistant", required: true, validate: function (v) { var prefix = String(v || "").trim().replace(/^\/+|\/+$/g, ""); return Boolean(prefix) && !/[+#]/.test(prefix); }},
       // How Home Assistant IDs are named; the receiver has no older entities,
@@ -91,16 +90,22 @@
     },
     oneditprepare: function () {
       $("#node-input-homeAssistant").val(publishChoice(this));
-      // A node saved before the setting existed has none: it still writes
-      // Denon's text, so the dialog shows that.
+      // A node saved before the setting existed has none, which meant
+      // Denon's text: the dialog shows that, and since 7.0 says the node
+      // sends the receiver nothing until it is switched. The dialog never
+      // switches it by itself (its TCP node can't use neutral commands).
       if (this.receiverCommands === undefined || this.receiverCommands === null || this.receiverCommands === "") {
         $("#node-input-receiverCommands").val("denon");
       }
+      function receiverRows() {
+        $(".receiver-denon-removed").toggle($("#node-input-receiverCommands").val() === "denon");
+      }
+      $("#node-input-receiverCommands").on("change", receiverRows);
+      receiverRows();
       // The broker only while it publishes, the prefix only with discovery.
-      var outputBefore = throughOutput(this);
       function publishRows(event) {
         var broker = $("#node-input-broker").val();
-        $(".publish-through-output").toggle($("#node-input-homeAssistant").val() !== "off" && outputBefore && (!broker || broker === "_ADD_"));
+        $(".publish-through-output").toggle($("#node-input-homeAssistant").val() !== "off" && (!broker || broker === "_ADD_"));
         var choice = $("#node-input-homeAssistant").val();
         $(".publish-broker").toggle(choice !== "off");
         $(".publish-discovery").toggle(choice === "discovery");
@@ -114,7 +119,7 @@
     },
     // Once the dB bounds are set, the removed 0-98 ones go.
     oneditsave: function () {
-        // Through its output until a broker is chosen (read before the
+        // Published through its output until a broker is chosen (read before the
         // dialog's values are applied).
         var broker = $("#node-input-broker").val();
         this.publishesThroughOutput = throughOutput(this) && (!broker || broker === "_ADD_");
@@ -122,21 +127,24 @@
       if (given($("#node-input-maxVolumeDb").val())) this.maxVolume = "";
     },
     inputs: 1,
-    outputs: 3,
-    outputLabels: ["receiver commands (msg.avr_command), to its device node", "state and results", "MQTT publications"],
+    outputs: 2,
+    outputLabels: ["receiver commands (msg.avr_command), to its device node", "state and results"],
     icon: "font-awesome/fa-volume-up",
     label: function () { return this.name || (this.area ? this.area + " " : "") + "AVR controller"; }
   });
   })();
 </script>
 
-<script type="text/html" data-template-name="home-avr-controller">
+<script type="text/html" data-template-name="home-theatre-avr-controller">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
   <div class="form-row"><label for="node-input-receiverCommands">Receiver commands</label><select id="node-input-receiverCommands">
     <option value="neutral">Neutral, for its device node (denon avr)</option>
-    <option value="denon">Denon text, for a TCP node (deprecated)</option>
+    <option value="denon">Denon text, for a TCP node (removed in 7.0: sends nothing)</option>
   </select></div>
+  <div class="form-tips receiver-denon-removed">Denon text was removed in 7.0, so this node sends the receiver nothing:
+    add a denon avr node (its host, and the Denon codes from Sources below as its Sources), wire output 1 to it and it back
+    into this node, remove the TCP nodes, then choose Neutral here. Sources then lists names.</div>
   <div class="form-row"><label for="node-input-sources">Sources</label><input type="text" id="node-input-sources" placeholder='neutral: ["shield", "playstation"]'></div>
   <div class="form-row"><label for="node-input-retryMs">Retry milliseconds</label><input type="number" id="node-input-retryMs"></div>
   <div class="form-row"><label for="node-input-maxAttempts">Maximum attempts</label><input type="number" id="node-input-maxAttempts"></div>
@@ -151,26 +159,27 @@
     </select>
   </div>
   <div class="form-row publish-broker"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
-  <div class="form-tips publish-broker">With a broker, it publishes and reads its set topics itself: an MQTT out on its
-    publication output, an MQTT in on its set topics, and a Status node are no longer needed and can be deleted.</div>
-  <div class="form-tips publish-through-output">This node publishes through its output, as before 6.2, and keeps
-    working that way. Choose a Broker to let it publish itself.</div>
+  <div class="form-tips publish-broker">It publishes, and reads its set topics, only through its broker (7.0).</div>
+  <div class="form-tips publish-through-output">Without a Broker this node publishes nothing and reads no set topics (7.0), but keeps running the rest of its job: its status says so. Choose its Broker, or set Publish to Don't publish. Saved before 7.0, it may still have an MQTT in on its set topics or a Status node wired to it: delete them.</div>
   <div class="form-row publish-discovery"><label for="node-input-discoveryPrefix">Discovery prefix</label><input type="text" id="node-input-discoveryPrefix"></div>
 </script>
 
-<script type="text/html" data-help-name="home-avr-controller">
+<script type="text/html" data-help-name="home-theatre-avr-controller">
   <p>Owns explicit power, main-zone, source and bounded volume commands for a receiver.</p>
   <p>With <b>Receiver commands</b> set to neutral (a new node's default), output 1 carries the receiver contract's
     <code>msg.avr_command = {operation: "query" | "power" | "main_zone" | "source" | "volume", power, mainZone, source,
     volumeDb, requestId, generation, attempt}</code>, for the receiver's device node, a <b>denon avr</b> node, which
     speaks its protocol and has its source codes; its readings come back as <code>msg.avr = {kind: "observed", power,
-    mainZone, source, volumeDb}</code>: wire its output back into this node. <b>Sources</b> is then a list of names. A
-    node saved before 6.7 writes Denon's text itself (deprecated, removed in 7.0, with a warning once per deploy and a
-    note on the status): its output 1 goes to a TCP node, and it reads the receiver's lines as
-    <code>msg.avr = {kind: "observed", line: msg.payload}</code>.</p>
+    mainZone, source, volumeDb}</code>: wire its output back into this node. <b>Sources</b> is a list of names.
+    Writing and reading Denon's text itself was removed in 7.0. A node saved with Receiver commands set to Denon text, or
+    saved before 6.7 without the setting, still has a TCP node on output 1 that can't use these commands, so it sends the
+    receiver nothing until the setting is switched: it warns once per deploy, and its status says
+    <code>receiver: add a denon avr node, then set Receiver commands to neutral</code>. Everything else it does carries
+    on. A Denon line wired into it (<code>msg.avr = {kind: "observed", line}</code>) isn't read: it warns once and shows
+    <code>Denon text not read</code>.</p>
   <p>Send activity requests as <code>msg.avr = {kind: "intent", requestId, generation, power: "on", source: "shield"}</code>. Omit <code>source</code> to preserve the current input, or use <code>power: "standby"</code> to stop the AVR.</p>
-  <p>Send volume requests as <code>msg.avr = {kind: "volume", requestId, mode: "absolute", valueDb: -50}</code> or use <code>mode: "relative"</code> with a positive or negative change. Volume is in dB, as are the bounds, results and published state; the receiver's 80 is 0 dB. A <code>value</code> in the receiver's own 0-98 was removed in 6.0: such a request is answered <code>volume_rejected</code> with reason <code>removed-volume-value</code>, with a warning in the log. A node saved before 5.0 with only its 0-98 bounds is an invalid configuration until <b>Minimum volume (dB)</b> and <b>Maximum volume (dB)</b> are set. The controller applies configured bounds, accumulates rapid relative requests, confirms fresh <code>MV</code> evidence and releases ownership so external adjustments are preserved.</p>
-  <p>Send <code>kind: "startup"</code> after deployment to discard stale observations and query the receiver; a volume request still pending then is reported as failed with reason <code>restart</code>. Send <code>kind: "refresh"</code> to re-read the receiver without disturbing work in flight. Output 1 connects to a denon avr node (or, with Denon text, a TCP output node); output 2 emits state plus ready, failed, rejected, superseded and volume results.</p>
+  <p>Send volume requests as <code>msg.avr = {kind: "volume", requestId, mode: "absolute", valueDb: -50}</code> or use <code>mode: "relative"</code> with a positive or negative change. Volume is in dB, as are the bounds, results and published state; the receiver's 80 is 0 dB. A <code>value</code> in the receiver's own 0-98 was removed in 6.0: such a request is answered <code>volume_rejected</code> with reason <code>removed-volume-value</code>, with a warning in the log. A node saved before 5.0 with only its 0-98 bounds is an invalid configuration until <b>Minimum volume (dB)</b> and <b>Maximum volume (dB)</b> are set. The controller applies configured bounds, accumulates rapid relative requests, confirms a fresh volume reading and releases ownership so external adjustments are preserved.</p>
+  <p>Send <code>kind: "startup"</code> after deployment to discard stale observations and query the receiver; a volume request still pending then is reported as failed with reason <code>restart</code>. Send <code>kind: "refresh"</code> to re-read the receiver without disturbing work in flight. Output 1 connects to a denon avr node (a node still set to Denon text sends nothing there); output 2 emits state plus ready, failed, rejected, superseded and volume results.</p>
   <p>While it has a request, output 2 also carries <code>msg.theatre = {kind: "target_state", target: "avr", requestId, generation, status, observedAt, details}</code>, so it can be wired straight back to a theatre activity controller. A ready state is stamped with the oldest receiver reading the request relies on, and a <code>refresh</code> is answered once the receiver reports again. A new request the receiver already satisfies is answered ready at once, from those readings; if one of them has never been taken, the receiver is read first.</p>
   <h3>Volume results</h3>
   <dl class="message-properties">
@@ -189,31 +198,31 @@
       <code>offline</code> on <code>…/availability</code>.</dd>
     <dt>Publish: MQTT state and Home Assistant discovery</dt><dd>power and source sensors, and a volume number in dB between <b>Minimum volume</b>
       and <b>Maximum volume</b>. It includes the MQTT state, which they read. A volume set there arrives on
-      <code>…/volume/set</code>, which it reads itself with a <b>Broker</b> (without one, wire an MQTT in node on that
-      topic into this node). Sets arriving within 0.3 seconds
+      <code>…/volume/set</code>, which it reads itself through its <b>Broker</b>. Sets arriving within 0.3 seconds
       of each other (a slider, repeated taps) are settled to the last one, which becomes an ordinary absolute
       volume request, bounded and confirmed like any other: it waits for a power or source change in progress (such
       as a theatre activity's), and is rejected with <code>receiver-not-ready</code> while the receiver is off.</dd>
   </dl>
-  <p>With a <b>Broker</b>, it publishes these itself. Without one, they go on the third output: wire it to an MQTT
-    out node. The node announces itself once the flows have
-    started, and again at <code>kind: "startup"</code>.</p>
+  <p>It publishes these through its <b>Broker</b>, which publishing needs. The node announces itself each time its
+    Broker connects, and again at <code>kind: "startup"</code>. Its third output, which sent these to an MQTT out
+    before 7.0, is gone: delete the MQTT out it fed.</p>
   <h3>Broker</h3>
   <p>Choose Node-RED's <b>MQTT broker</b> node, and it publishes and reads its set topic itself: it announces everything each time the
     broker connects, reconnects included, and each time Home Assistant comes back (<code>online</code> on
     <code>&lt;prefix&gt;/status</code>), so its entities come back by themselves.
-    Each connect also runs its startup message, as a Status node's "connected" did without a broker. Its publication output then sends
-    nothing, and an MQTT out on it, an MQTT in on its set topic and a Status node are no longer needed: still wired, they change nothing.
-    Opening and saving the node offers the first broker in your flows. A node saved before 6.2 that publishes keeps
-    publishing on its output, as below, and needs no broker until you choose one.</p>
-  <h3>When MQTT out connects</h3>
-  <p>Without a broker, wire a <b>Status node</b> whose scope is your MQTT out node into this node. Each time MQTT out shows
-    "connected", this node takes it as its startup message (<code>msg.avr = {kind: "startup"}</code>) and announces itself again:
-    Node-RED's MQTT broker node drops what it is given before it connects, so what the node sends as the flows
-    start is lost on a first start, a full deploy or a restart. Any other status message is ignored.</p>
+    Each connect also runs its startup message.
+    Since 7.0 a node set to publish without a Broker keeps running its job but publishes nothing and reads no set topics: it warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status. With Publish set to
+    <i>Don't publish</i> it talks no MQTT and needs none.
+    Opening and saving the node offers the first broker in your flows. A node saved before 7.0 that published through
+    its output needs its Broker chosen; then delete the MQTT out it fed, the MQTT in on its set topic and any Status node wired to it.</p>
   <h3>By wire</h3>
-  <p>Send it <code>msg.avr = {kind: "volume", requestId, mode: "absolute", valueDb}</code>: a flow's input is the package's own messages, and its MQTT topics are its Broker's. A set topic sent by wire (as from an MQTT in node) still works in 6.x, but is deprecated: the node acts on it, then warns once per deploy and says so on its status, naming the message to send. From 7.0, a node that talks MQTT requires a Broker and reads its topics only through it; a node that doesn't talk MQTT never needs one. With a Broker, a Status node or a retained set message wired in isn't acted on, and the node says so.</p>
+  <p>Send it <code>msg.avr = {kind: "volume", requestId, mode: "absolute", valueDb}</code>: a flow's input is the package's own messages, and its MQTT topics are its Broker's. Since 7.0, a set topic sent by wire (as from an MQTT in node) isn't acted on: the node warns once per deploy, naming the message to send, and shows <code>topic by wire not used</code> on its status. Its Broker reads the topic itself; remove the MQTT in node. A Status node's message isn't acted on either, as the node runs its startup as its Broker connects: it warns once per deploy and shows <code>Status node not used</code>. Remove the Status node.</p>
   <p>When a theatre activity controller recovers after a restart, it probes this node with a refresh that has no
     request (the probe): with no request of its own, the node reads its device and answers on output 2 with
     <code>msg.theatre = {kind: "target_observation", target, observedAt, values}</code>, what the device shows.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-avr-controller", "home-theatre-avr-controller");
 </script>

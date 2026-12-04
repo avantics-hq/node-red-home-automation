@@ -1,5 +1,5 @@
 <script type="text/javascript">
-  RED.nodes.registerType("home-z2m-cover", {
+  RED.nodes.registerType("home-device-z2m-cover", {
     category: "home devices",
     color: "#e2d96e",
     defaults: {
@@ -10,7 +10,7 @@
       // topics and publishes on them itself. The editor offers the first broker
       // when the dialog is opened and saved, not when the node is dropped.
       broker: {value: "", type: "mqtt-broker", required: false, validate: function (v) {
-        return (Boolean(v) && v !== "_ADD_") || this.publishesThroughOutput !== false ? true : "choose a broker";
+        return (Boolean(v) && v !== "_ADD_") ? true : "choose a broker: 7.0 requires one";
       }},
       // Whether it reaches its device through MQTT in and out nodes, as before
       // 6.2, and so needs no broker until one is chosen. A node saved before
@@ -51,45 +51,40 @@
       else if (this.publishesThroughOutput !== false) this.publishesThroughOutput = true;
     },
     inputs: 1,
-    outputs: 2,
-    outputLabels: ["to the device (MQTT out, without a broker)", "to the cover controller"],
+    outputs: 1,
+    outputLabels: ["to the cover controller"],
     icon: "font-awesome/fa-exchange",
     label: function () { return this.name || this.friendlyName || "zigbee2mqtt cover"; },
     paletteLabel: "zigbee2mqtt cover"
   });
 </script>
 
-<script type="text/html" data-template-name="home-z2m-cover">
+<script type="text/html" data-template-name="home-device-z2m-cover">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
-  <div class="form-tips">With a broker, it subscribes to its device's topics and publishes on them itself: the MQTT in and
-    MQTT out nodes around it are no longer needed and can be deleted.</div>
-  <div class="form-tips device-through-output">This node reaches its device through MQTT in and out nodes, as before 6.2,
-    and keeps working that way. Choose a Broker to let it do so itself.</div>
+  <div class="form-tips">It subscribes to its device's topics and publishes on them only through its broker (7.0).</div>
+  <div class="form-tips device-through-output">This node reached its device through MQTT in and out nodes before 7.0, which it no longer does: choose its Broker, then delete the MQTT in and out nodes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node).</div>
   <div class="form-row"><label for="node-input-baseTopic">Base topic</label><input type="text" id="node-input-baseTopic"></div>
   <div class="form-row"><label for="node-input-friendlyName">Friendly name</label><input type="text" id="node-input-friendlyName" placeholder="the device's name in Zigbee2MQTT"></div>
 </script>
 
-<script type="text/html" data-help-name="home-z2m-cover">
+<script type="text/html" data-help-name="home-device-z2m-cover">
   <p>Connects a Zigbee2MQTT cover (a blind, shutter or curtain motor) to a <b>home cover controller</b>, over
     Zigbee2MQTT's MQTT messages: no function nodes, and never Home Assistant.</p>
   <p>The devices: <a href="https://www.zigbee2mqtt.io/supported-devices/" target="_blank">Zigbee2MQTT's supported devices</a>.</p>
   <h3>Wiring</h3>
-  <p>With a <b>Broker</b>, it subscribes to <code>&lt;base&gt;/&lt;friendly name&gt;</code> and its <code>/availability</code> (exactly these: a friendly name can contain <code>/</code>) and publishes on its device's topics itself: leave out the MQTT
-    in and MQTT out nodes below (still wired, they change nothing). Its first output then sends nothing. It reads its cover on each connect, as a Status node's startup did through the cover controller. A node saved
-    before 6.2 keeps using them until you choose a broker.</p>
+  <p>It subscribes to <code>&lt;base&gt;/&lt;friendly name&gt;</code> and its <code>/availability</code> (exactly these: a friendly name can contain <code>/</code>) and publishes on its device's topics itself, through its <b>Broker</b>, which it needs since 7.0: without one it is an
+    invalid configuration. No MQTT in, MQTT out or Status node goes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node). It reads its cover on each connect. A node saved before 6.2
+    on MQTT in and out nodes needs its Broker chosen; then delete those nodes.</p>
   <ol>
-    <li>An <b>MQTT in</b> node subscribed to <code>&lt;base&gt;/&lt;friendly name&gt;</code> and another to
-      <code>&lt;base&gt;/&lt;friendly name&gt;/availability</code> (output: auto-detect) → this node.</li>
     <li>The cover controller's first output (its device commands) → this node.</li>
-    <li>This node's first output → an <b>MQTT out</b> node on the same broker, with no topic set.</li>
-    <li>This node's second output → the cover controller.</li>
+    <li>This node's readings output → the cover controller.</li>
   </ol>
   <p>Availability needs Zigbee2MQTT's <b>availability</b> setting on; without it the cover is taken as available.</p>
   <h3>Settings</h3>
   <dl class="message-properties">
-    <dt>Broker</dt><dd>Node-RED's MQTT broker node: with one, it subscribes to its device's topics and publishes on
-      them itself. Without one (as before 6.2), an MQTT in node feeds it and its first output goes to MQTT out.</dd>
+    <dt>Broker</dt><dd>Node-RED's MQTT broker node, required: it subscribes to its device's topics and publishes on
+      them itself.</dd>
     <dt>Base topic</dt><dd>Zigbee2MQTT's base topic: <code>zigbee2mqtt</code> unless changed in its settings.</dd>
     <dt>Friendly name</dt><dd>the device's friendly name in Zigbee2MQTT (or its IEEE address if it has none).</dd>
   </dl>
@@ -113,5 +108,10 @@
       <code>{kind: "availability", online}</code>.</li>
   </ul>
   <h3>By wire</h3>
-  <p>A flow sends it this package's own messages (above). With a Broker, it reads its device's topics itself: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node wired in is said the same way.</p>
+  <p>A flow sends it this package's own messages (above). It reads its device's topics itself, through its Broker: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node's message is refused the same way, with <code>Status node not used</code> on its status: since 7.0 the node runs its startup as its Broker connects. Remove the Status node.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-z2m-cover", "home-device-z2m-cover", {dropped: {outputs: 2, outputLabels: ["unused since 7.0: MQTT goes through the Broker", "to the cover controller"]}});
 </script>

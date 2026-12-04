@@ -11,10 +11,10 @@
       if (node.homeAssistant === "off" || node.homeAssistant === "state" || node.homeAssistant === "discovery") return node.homeAssistant;
       return !on(node.publishState) ? "off" : on(node.discovery) ? "discovery" : "state";
     }
-    // Whether it publishes through its output, as before 6.2: a node saved
+    // Whether it published through its output before 7.0: a node saved
     // before the Publish choice that published, or one opened and saved since
-    // without a broker (publishesThroughOutput). It needs no broker until one
-    // is chosen; from saved values only, not the open dialog.
+    // without a broker (publishesThroughOutput). Only its tip, saying what to
+    // delete, reads it; from saved values only.
     function throughOutput(node) {
       if (node.publishesThroughOutput === true) return true;
       return (node.homeAssistant === null || node.homeAssistant === undefined) && (node.publishState === true || node.publishState === "true");
@@ -26,7 +26,7 @@
       var saved = !$("#node-input-homeAssistant").length && (node.homeAssistant === null || node.homeAssistant === undefined);
       return publishChoice(node) !== "off" || (saved && (on(node.publishState) || on(node.discovery)));
     }
-    RED.nodes.registerType("home-circadian-lighting-policy", {
+    RED.nodes.registerType("home-lighting-circadian-policy", {
       category: "home lighting",
       paletteLabel: "circadian policy",
       color: "#ffd27f",
@@ -50,24 +50,23 @@
         // before this setting, read from the two below, kept with no rows.
         homeAssistant: {value: null},
         // Node-RED's MQTT broker node, through which it publishes and reads its set
-        // topics itself. Needed unless Publish is "Don't publish". The editor offers
-        // the first broker when the dialog is opened and saved, not when the node
-        // is dropped.
-        broker: {value: "", type: "mqtt-broker", required: false, validate: function (v) {
-          return publishChoice(this) === "off" || (Boolean(v) && v !== "_ADD_") || throughOutput(this) ? true : "choose a broker, or set Publish to Don't publish";
-        }},
+        // topics itself. Without one, with Publish on, it runs without
+        // publishing (7.0, E1), with no red triangle: its tip and status say so.
+        // The editor offers the first broker when the dialog is opened and
+        // saved, not when the node is dropped.
+        broker: {value: "", type: "mqtt-broker", required: false},
         publishState: {value: false},
         discovery: {value: false},
-        // true for a node that publishes through its output, as before 6.2, and
-        // was opened and saved without a broker: it stays valid until a broker is
-        // chosen. No form row.
+        // true for a node that published through its output before 7.0
+        // and was saved without a broker: kept so the editor keeps the key and
+        // its tip says what to delete. No form row.
         publishesThroughOutput: {value: false},
         discoveryPrefix: {value: "homeassistant", required: true, validate: function (v) { var prefix = String(v || "").trim().replace(/^\/+|\/+$/g, ""); return Boolean(prefix) && !/[+#]/.test(prefix); }},
         // A new node, so its Home Assistant entities are named after it.
         idScheme: {value: "node"}
       },
       oneditsave: function () {
-        // Through its output until a broker is chosen (read before the
+        // Published through its output until a broker is chosen (read before the
         // dialog's values are applied).
         var broker = $("#node-input-broker").val();
         this.publishesThroughOutput = throughOutput(this) && (!broker || broker === "_ADD_");
@@ -75,10 +74,9 @@
       oneditprepare: function () {
         $("#node-input-homeAssistant").val(publishChoice(this));
         // The broker only while it publishes, the prefix only with discovery.
-        var outputBefore = throughOutput(this);
         function publishRows(event) {
           var broker = $("#node-input-broker").val();
-          $(".publish-through-output").toggle($("#node-input-homeAssistant").val() !== "off" && outputBefore && (!broker || broker === "_ADD_"));
+          $(".publish-through-output").toggle($("#node-input-homeAssistant").val() !== "off" && (!broker || broker === "_ADD_"));
           var choice = $("#node-input-homeAssistant").val();
           $(".publish-broker").toggle(choice !== "off");
           $(".publish-discovery").toggle(choice === "discovery");
@@ -98,15 +96,15 @@
         times();
       },
       inputs: 1,
-      outputs: 2,
-      outputLabels: ["style, to room lighting controllers", "publications (MQTT out)"],
+      outputs: 1,
+      outputLabels: ["style, to room lighting controllers"],
       icon: "font-awesome/fa-sun-o",
       label: function () { return this.name || (this.area ? this.area + " " : "") + "circadian lighting"; }
     });
   })();
 </script>
 
-<script type="text/html" data-template-name="home-circadian-lighting-policy">
+<script type="text/html" data-template-name="home-lighting-circadian-policy">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-houseSchedule">Schedule</label><input type="text" id="node-input-houseSchedule"></div>
   <div class="form-row circadian-own-times"><label for="node-input-wakeTime">Wake time</label><input type="text" id="node-input-wakeTime" placeholder="07:00"></div>
@@ -128,14 +126,12 @@
     </select>
   </div>
   <div class="form-row publish-broker"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
-  <div class="form-tips publish-broker">With a broker, it publishes and reads its set topics itself: an MQTT out on its
-    publication output, an MQTT in on its set topics, and a Status node are no longer needed and can be deleted.</div>
-  <div class="form-tips publish-through-output">This node publishes through its output, as before 6.2, and keeps
-    working that way. Choose a Broker to let it publish itself.</div>
+  <div class="form-tips publish-broker">It publishes, and reads its set topics, only through its broker (7.0).</div>
+  <div class="form-tips publish-through-output">Without a Broker this node publishes nothing and reads no set topics (7.0), but keeps running the rest of its job: its status says so. Choose its Broker, or set Publish to Don't publish. Saved before 7.0, it may still have an MQTT in on its set topics or a Status node wired to it: delete them.</div>
   <div class="form-row publish-discovery"><label for="node-input-discoveryPrefix">Discovery prefix</label><input type="text" id="node-input-discoveryPrefix"></div>
 </script>
 
-<script type="text/html" data-help-name="home-circadian-lighting-policy">
+<script type="text/html" data-help-name="home-lighting-circadian-policy">
   <p>Works out how lights should look over the day and sends it to room lighting controllers as a <i>style</i>: a
     brightness and colour temperature for lights that nobody has set otherwise. Wire its first output to one or more
     room lighting controllers. A room without it styles nothing: its lights just go on and off.</p>
@@ -164,12 +160,12 @@
     <dd><code>lighting.wakeTime</code> and <code>lighting.bedTime</code>, <code>"HH:MM"</code>, either alone. A time set
       this way lasts until the node is deployed with a different setting for it.</dd>
     <dt>lighting.kind = "startup"</dt>
-    <dd>Sends the style, and with publishing on, its availability, state and discovery. With a Broker, its connects only announce (its style goes out as the
-      flows start, never waiting on MQTT); without one, a Status node on your MQTT out sends it.</dd>
+    <dd>Sends the style, and with publishing on, its availability, state and discovery. Its style goes out as the flows start, never waiting on
+      MQTT: its Broker's connects only announce.</dd>
     <dt>topic = home/&lt;area&gt;/circadian/set, home/&lt;area&gt;/sleep/set</dt>
     <dd><code>ON</code> or <code>OFF</code> from Home Assistant, as <code>lighting.kind = "circadian"</code> or
-      <code>"sleep"</code> does. Read only while it publishes. Retained messages and other payloads are
-      ignored.</dd>
+      <code>"sleep"</code> does. Read through its Broker, only while it publishes; sent by wire, not acted on (see By
+      wire). Retained messages and other payloads are ignored.</dd>
     <dt>topic = home/&lt;area&gt;/wake-time/set or bed-time/set</dt>
     <dd>A time from Home Assistant, with its own times only.</dd>
   </dl>
@@ -177,12 +173,12 @@
   <ol class="node-ports">
     <li>Style, to room lighting controllers: <code>msg.lighting = {kind: "style", source: "circadian", values:
       {brightnessPct, colorTempKelvin} | null, transitionSeconds, until, takeBack?}</code>.</li>
-    <li>Publications, without a <b>Broker</b> (with one, it publishes them itself and this output sends nothing), to
-      an MQTT out node with no topic set: availability on
-      <code>home/&lt;area&gt;/circadian/availability</code>, the circadian and sleep state on
-      <code>home/&lt;area&gt;/circadian/state</code> and <code>home/&lt;area&gt;/sleep/state</code>, its own wake and
-      bed times on <code>home/&lt;area&gt;/wake-time/state</code> and <code>…/bed-time/state</code>, and discovery.</li>
   </ol>
+  <p>With publishing on, it publishes through its <b>Broker</b>: availability on
+    <code>home/&lt;area&gt;/circadian/availability</code>, the circadian and sleep state on
+    <code>home/&lt;area&gt;/circadian/state</code> and <code>home/&lt;area&gt;/sleep/state</code>, its own wake and
+    bed times on <code>home/&lt;area&gt;/wake-time/state</code> and <code>…/bed-time/state</code>, and discovery. Its
+    second output, which sent these to an MQTT out before 7.0, is gone: delete the MQTT out it fed.</p>
   <h3>Settings</h3>
   <dl class="message-properties">
     <dt>Schedule</dt><dd>A house schedule, so several rooms share one wake and bed time; none uses its own
@@ -204,15 +200,16 @@
   <p>Choose Node-RED's <b>MQTT broker</b> node, and it publishes and reads its set topics itself: it announces everything each time the
     broker connects, reconnects included, and each time Home Assistant comes back (<code>online</code> on
     <code>&lt;prefix&gt;/status</code>), so its entities come back by themselves.
-    Its style, and a house schedule's times, go out as the flows start, so they never wait on MQTT: a connect only announces. Its publication output then sends
-    nothing, and an MQTT out on it, an MQTT in on its set topics and a Status node are no longer needed: still wired, they change nothing.
-    Opening and saving the node offers the first broker in your flows. A node saved before 6.2 that publishes keeps
-    publishing on its output, as below, and needs no broker until you choose one.</p>
-  <h3>When MQTT out connects</h3>
-  <p>Without a broker, wire a <b>Status node</b> whose scope is your MQTT out node into this node. Each time MQTT out shows
-    "connected", this node takes it as its startup message (<code>msg.lighting = {kind: "startup"}</code>) and announces itself again:
-    Node-RED's MQTT broker node drops what it is given before it connects, so what the node sends as the flows
-    start is lost on a first start, a full deploy or a restart. Any other status message is ignored.</p>
+    Its style, and a house schedule's times, go out as the flows start, so they never wait on MQTT: a connect only announces.
+    Since 7.0 a node set to publish without a Broker keeps running its job but publishes nothing and reads no set topics: it warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status. With Publish set to
+    <i>Don't publish</i> it talks no MQTT and needs none.
+    Opening and saving the node offers the first broker in your flows. A node saved before 7.0 that published through
+    its output needs its Broker chosen; then delete the MQTT out it fed, the MQTT in on its set topics and any Status node wired to it.</p>
   <h3>By wire</h3>
-  <p>Send it <code>msg.lighting = {kind: "circadian"}</code> or <code>{kind: "sleep"}</code> with <code>enabled</code>, or <code>{kind: "schedule", wakeTime, bedTime}</code>: a flow's input is the package's own messages, and its MQTT topics are its Broker's. A set topic sent by wire (as from an MQTT in node) still works in 6.x, but is deprecated: the node acts on it, then warns once per deploy and says so on its status, naming the message to send. From 7.0, a node that talks MQTT requires a Broker and reads its topics only through it; a node that doesn't talk MQTT never needs one. With a Broker, a Status node or a retained set message wired in isn't acted on, and the node says so.</p>
+  <p>Send it <code>msg.lighting = {kind: "circadian"}</code> or <code>{kind: "sleep"}</code> with <code>enabled</code>, or <code>{kind: "schedule", wakeTime, bedTime}</code>: a flow's input is the package's own messages, and its MQTT topics are its Broker's. Since 7.0, a set topic sent by wire (as from an MQTT in node) isn't acted on: the node warns once per deploy, naming the message to send, and shows <code>topic by wire not used</code> on its status. Its Broker reads the topic itself; remove the MQTT in node. A Status node's message isn't acted on either, as the node starts as the flows start and announces as its Broker connects: it warns once per deploy and shows <code>Status node not used</code>. Remove the Status node.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-circadian-lighting-policy", "home-lighting-circadian-policy");
 </script>

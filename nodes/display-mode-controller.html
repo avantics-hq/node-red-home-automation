@@ -1,27 +1,20 @@
 <script type="text/javascript">
-  RED.nodes.registerType("home-display-mode-controller", {
+  RED.nodes.registerType("home-theatre-display-controller", {
     category: "home theatre",
     paletteLabel: "display",
     color: "#c7d9f1",
     defaults: {
       name: {value: ""},
       area: {value: ""},
-      // Optional since 6.5: empty, the TV's commands go out on output 3 to a
-      // sony bravia node. Set, the node's own connection, deprecated.
+      // The node's own connections to its devices, removed in 7.0: every
+      // device's commands go out on its device output to its device node. Kept so the
+      // editor carries a saved one: the node ignores it, and its status and
+      // the dialog name the node to add. Their rows show only while set, so
+      // they can be cleared.
       tvHost: {value: ""},
-      // Optional since 6.5: empty, the screen's commands go out on output 3 as
-      // cover commands, to a cover node such as shelly cover. Set, the node's
-      // own connection, deprecated.
       screenHost: {value: ""},
-      // Optional: without one, the flow reports the projector's power. A node
-      // still naming only the old key is invalid until this is set.
-      projectorPowerMeterHost: {value: "", validate: function (v) {
-        return String(v || "").trim() !== "" || String(this.projectorMeterHost || "").trim() === "";
-      }},
-      // The name before 5.0, removed in 6.0 but kept here, with no form row,
-      // so the editor carries it: dropped, a deploy from the editor would
-      // quietly switch the node to having no built-in meter. With it, the
-      // node stays an invalid configuration until the new host is set.
+      projectorPowerMeterHost: {value: ""},
+      // The meter host's name before 5.0, with no row: cleared with it.
       projectorMeterHost: {value: ""},
       // Empty: the screen's own open command. No shared default position: a
       // node saved with one keeps it.
@@ -37,44 +30,63 @@
       screenTimeoutMs: {value: 65000, required: true, validate: RED.validators.number()},
       projectorWarmupMs: {value: 60000, required: true, validate: RED.validators.number()},
       projectorMinimumWarmupMs: {value: 15000, required: true, validate: RED.validators.number()},
+      // Unused since 7.0 (its device node confirms a shutdown itself): no row.
       projectorShutdownConfirmMs: {value: 5000, required: true, validate: RED.validators.number()},
       projectorCooldownMs: {value: 120000, required: true, validate: RED.validators.number()},
       maxAttempts: {value: 2, required: true, validate: RED.validators.number()},
       projectorOnWatts: {value: 20, required: true, validate: RED.validators.number()},
       projectorOffWatts: {value: 10, required: true, validate: RED.validators.number()},
       projectorPowerFallback: {value: false},
-      // A new node: set_power, for a broadlink ir node on output 3. Not set
-      // (saved before 6.7): the toggles on output 1, deprecated.
+      // A new node: set_power, for a broadlink ir node on its device output. Not
+      // set (saved before 6.7), or "toggle": the toggles on its first output, removed in
+      // 7.0, so the node sends the projector nothing until it is switched.
+      // The dialog never switches it by itself: its IR node is still on
+      // its first output.
       projectorPower: {value: "set-power"},
+      // Unused since 7.0 (the node connects to nothing itself): no row.
       transportTimeoutMs: {value: 5000, required: true, validate: RED.validators.number()}
     },
-    credentials: {tvPsk: {type: "password"}},
-    // Once the new host is set, the removed name goes.
-    // A node saved before the setting existed has none: it still sends the
-    // toggles, so the dialog shows that, rather than a blank choice.
     oneditprepare: function () {
+      var node = this;
+      // A node saved before the setting existed has none, which meant the
+      // toggles: the dialog shows that, rather than a blank choice.
       if (this.projectorPower === undefined || this.projectorPower === null || this.projectorPower === "") {
         $("#node-input-projectorPower").val("toggle");
       }
+      function projectorRows() {
+        $(".projector-toggle-removed").toggle($("#node-input-projectorPower").val() === "toggle");
+      }
+      $("#node-input-projectorPower").on("change", projectorRows);
+      projectorRows();
+      // A removed host's row, only while one is saved.
+      [["tvHost"], ["screenHost"], ["projectorPowerMeterHost", "projectorMeterHost"]].forEach(function (keys) {
+        var set = keys.some(function (key) { return String(node[key] || "").trim() !== ""; });
+        $(".removed-" + keys[0]).toggle(set);
+        if (!$("#node-input-" + keys[0]).val() && keys[1]) $("#node-input-" + keys[0]).val(node[keys[1]] || "");
+      });
     },
     oneditsave: function () {
-      if (String($("#node-input-projectorPowerMeterHost").val() || "").trim() !== "") this.projectorMeterHost = "";
+      // Cleared, the meter host goes under both names.
+      if (String($("#node-input-projectorPowerMeterHost").val() || "").trim() === "") this.projectorMeterHost = "";
     },
     inputs: 1,
-    outputs: 3,
-    outputLabels: ["projector power toggles (deprecated)", "state and results", "device commands: the TV's, the screen's, the projector's set_power, and its power queries"],
+    outputs: 2,
+    outputLabels: ["state and results", "device commands: the TV's, the screen's, the projector's set_power, and its power queries"],
     icon: "font-awesome/fa-television",
     label: function () { return this.name || (this.area ? this.area + " " : "") + "display mode"; }
   });
 </script>
 
-<script type="text/html" data-template-name="home-display-mode-controller">
+<script type="text/html" data-template-name="home-theatre-display-controller">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
-  <div class="form-row"><label for="node-input-tvHost">TV host</label><input type="text" id="node-input-tvHost" placeholder="empty: a sony bravia node on output 3"></div>
-  <div class="form-row"><label for="node-input-tvPsk">TV pre-shared key</label><input type="password" id="node-input-tvPsk"></div>
-  <div class="form-row"><label for="node-input-screenHost">Screen controller host</label><input type="text" id="node-input-screenHost" placeholder="empty: a cover node on output 3"></div>
-  <div class="form-row"><label for="node-input-projectorPowerMeterHost">Projector power meter host (optional)</label><input type="text" id="node-input-projectorPowerMeterHost"></div>
+  <div class="form-row removed-tvHost"><label for="node-input-tvHost">TV host</label><input type="text" id="node-input-tvHost"></div>
+  <div class="form-tips removed-tvHost">Removed in 7.0 and ignored: wire a sony bravia node (with the TV's pre-shared key) from its device output back into this node, then clear this.</div>
+  <div class="form-row removed-screenHost"><label for="node-input-screenHost">Screen controller host</label><input type="text" id="node-input-screenHost"></div>
+  <div class="form-tips removed-screenHost">Removed in 7.0 and ignored: wire a cover node for the screen, such as shelly cover (calibrated, on a metered channel), from its device output back into this node, then clear this.</div>
+  <div class="form-row removed-projectorPowerMeterHost"><label for="node-input-projectorPowerMeterHost">Projector power meter host</label><input type="text" id="node-input-projectorPowerMeterHost"></div>
+  <div class="form-tips removed-projectorPowerMeterHost">Removed in 7.0 and ignored: wire a power meter node, such as shelly power
+    (Switch ID 1, with MQTT on on the Shelly), from its device output back into this node, then clear this.</div>
   <div class="form-row"><label for="node-input-screenOpenPosition">Screen viewing position</label><input type="number" min="1" max="100" id="node-input-screenOpenPosition" placeholder="fully open"></div>
   <div class="form-row"><label for="node-input-screenTolerance">Screen position tolerance</label><input type="number" id="node-input-screenTolerance"></div>
   <div class="form-row"><label for="node-input-pollMs">Confirmation poll milliseconds</label><input type="number" id="node-input-pollMs"></div>
@@ -83,20 +95,19 @@
   <div class="form-row"><label for="node-input-screenTimeoutMs">Screen movement timeout</label><input type="number" id="node-input-screenTimeoutMs"></div>
   <div class="form-row"><label for="node-input-projectorWarmupMs">Projector warm-up timeout</label><input type="number" id="node-input-projectorWarmupMs"></div>
   <div class="form-row"><label for="node-input-projectorMinimumWarmupMs">Projector minimum warm-up</label><input type="number" id="node-input-projectorMinimumWarmupMs"></div>
-  <div class="form-row"><label for="node-input-projectorShutdownConfirmMs">Projector shutdown confirm delay</label><input type="number" id="node-input-projectorShutdownConfirmMs"></div>
   <div class="form-row"><label for="node-input-projectorCooldownMs">Projector cool-down timeout</label><input type="number" id="node-input-projectorCooldownMs"></div>
   <div class="form-row"><label for="node-input-maxAttempts">Maximum idempotent attempts</label><input type="number" id="node-input-maxAttempts"></div>
   <div class="form-row"><label for="node-input-projectorOnWatts">Projector on watts</label><input type="number" id="node-input-projectorOnWatts"></div>
   <div class="form-row"><label for="node-input-projectorOffWatts">Projector standby watts</label><input type="number" id="node-input-projectorOffWatts"></div>
   <div class="form-row"><label for="node-input-projectorPower">Projector power</label><select id="node-input-projectorPower">
-    <option value="set-power">set_power on output 3, for its device node (broadlink ir)</option>
-    <option value="toggle">Toggles on output 1 (deprecated)</option>
+    <option value="set-power">set_power on its device output, for its device node (broadlink ir)</option>
+    <option value="toggle">Toggles on its first output (removed in 7.0: sends the projector nothing)</option>
   </select></div>
+  <div class="form-tips projector-toggle-removed">Toggles were removed in 7.0, so this node sends the projector nothing: move the broadlink ir node from its first output to its device output (the last) and set its Confirm press after, then choose set_power here.</div>
   <div class="form-row"><label for="node-input-projectorPowerFallback">Projector power is fallback</label><input type="checkbox" id="node-input-projectorPowerFallback"></div>
-  <div class="form-row"><label for="node-input-transportTimeoutMs">Transport timeout milliseconds</label><input type="number" id="node-input-transportTimeoutMs"></div>
 </script>
 
-<script type="text/html" data-help-name="home-display-mode-controller">
+<script type="text/html" data-help-name="home-theatre-display-controller">
   <p>Owns Bravia power, projector lamp power and projector-screen position for <code>off</code>, <code>tv</code> and <code>projector</code> modes.</p>
   <p>Switching between the TV and the projector is make before break, so a source that is already playing keeps a
     picture: for the projector, the lamp starts and warms up, then the screen opens, and the TV goes to standby last;
@@ -104,51 +115,45 @@
     TV is left on. A projector warming up or cooling down finishes before a newer request changes it; if it doesn't finish in time, the
     newer request carries on from what the projector then reports.</p>
   <p>Send <code>msg.display = {kind: "intent", requestId, generation, mode}</code>. Send <code>kind: "startup"</code> after deployment to query every owned device and reconcile persisted intent. Send <code>kind: "refresh"</code> to re-confirm a settled display from fresh readings.</p>
-  <p>The TV is a Sony Bravia. Leave <b>TV host</b> empty and wire a <b>sony bravia</b> node from output 3 back into
-    this node: the TV's commands (<code>msg.display_command</code>, device <code>tv</code>) go out there, and its
-    readings come back as <code>msg.display</code>. Set, the <b>TV host</b> and <b>TV pre-shared key</b> are this
-    node's own connection to the TV, which is <b>deprecated</b> and removed in 7.0: it still works until then, with a
-    warning once per deploy and a note on the status.</p>
-  <p>The screen is a cover. Leave <b>Screen controller host</b> empty and wire a cover node for it, such as
-    <b>shelly cover</b>, from output 3 back into this node: its commands go out as cover commands
-    (<code>msg.cover_command</code>: <code>observe</code>; <code>set_position</code> to the viewing position, or
-    <code>open</code> without one; <code>close</code>, which runs to the end), and the cover's readings come back as
-    <code>msg.cover</code>. The cover must know its position (a Shelly cover calibrated for positions). Set, the
-    <b>Screen controller host</b> is this node's own connection to a Shelly Gen2 cover, also <b>deprecated</b> and
-    removed in 7.0.</p>
-  <p>With the deprecated hosts set, the node reaches those devices directly over their LAN APIs instead. The <b>Screen controller host</b> is a Shelly Gen2 cover (its <code>Cover</code> RPC). For
-    projector mode it opens the screen to the <b>Screen viewing position</b> (a percentage of its travel) and confirms it
-    within the <b>Screen position tolerance</b>; left empty, it uses the screen's own open command and confirms the
-    screen fully open. Other modes close it with its own close, which runs to the end and restores a position the
-    screen has lost. Through a cover node the screen must be calibrated: a screen that isn't fails every request
-    with reason <code>not-calibrated</code>. Only the deprecated <b>Screen controller host</b> drives an
-    uncalibrated screen: a viewing position then needs a screen that knows where it is, and one that doesn't is
-    closed first and, if it still has no position, the request fails with reason <code>screen-not-calibrated</code>;
-    calibrate it, or clear the viewing position. The
-    <b>Projector power meter host</b>, if set, is a Shelly Gen2 switch with power metering on the projector's supply
-    (switch 1), read against <b>Projector on watts</b> and <b>Projector standby watts</b>. It is <b>deprecated</b>
-    and removed in 7.0: leave it empty and wire a <b>shelly power</b> node (or another power meter node) from output 3
-    back into this node; for the same meter, set its <b>Switch ID</b> to <code>1</code> and turn on MQTT on the
-    Shelly. A node still naming
-    that host <code>projectorMeterHost</code>, as before 5.0, is an invalid configuration, in the editor and when
-    deployed: that name was removed in 6.0, so set <b>Projector power meter host</b>.</p>
-  <p>The projector's power goes out on output 3 as <code>msg.display_command = {device: "projector", operation: "set_power", power: "on" | "standby"}</code>, with <b>Projector power</b> set to set_power (a new node's default), for a <b>broadlink ir</b> node, which presses the projector's button and its confirm press: this node judges by the projector's power reading and sends it only when the reading differs. A node saved before 6.7 sends power toggles on output 1 instead (<code>msg.payload = "power"</code> with <code>msg.display_command</code>), and its own confirm press: deprecated, removed in 7.0, with a warning once per deploy and a note on the status. Enable “Projector power is fallback” to include its use in activity metrics. Output 2 emits observed state plus ready, manual-override, failed, rejected and superseded results, and <code>msg.theatre</code> target state for the theatre activity controller: wire it straight back to that controller. Output 3 carries the device commands: the TV's, when there is no TV host; the screen's, when there is no screen host; and the projector's power queries when there is no meter host (below). Each device node acts only on its own commands.</p>
+  <p>Every device's commands go out on its device output, each to its own device node, wired back into this node; the node
+    connects to no device itself.</p>
+  <p>The TV is a Sony Bravia: wire a <b>sony bravia</b> node, with the TV's pre-shared key, from its device output back into this node. The TV's commands (<code>msg.display_command</code>, device <code>tv</code>) go out there, and its readings come
+    back as <code>msg.display</code>.</p>
+  <p>The screen is a cover: wire a cover node for it, such as <b>shelly cover</b>, from its device output back into this node. Its
+    commands go out as cover commands (<code>msg.cover_command</code>: <code>observe</code>; <code>set_position</code> to
+    the <b>Screen viewing position</b>, or <code>open</code> without one; <code>close</code>, which runs to the end), and
+    the cover's readings come back as <code>msg.cover</code>. A viewing position is confirmed within the <b>Screen position
+    tolerance</b>; left empty, the screen's own open is confirmed fully open. The screen must be calibrated: a Shelly
+    cover calibrates only on a channel that meters power, and a screen that isn't calibrated fails every request with
+    reason <code>not-calibrated</code>.</p>
+  <p>The projector's power goes out on its device output as <code>msg.display_command = {device: "projector", operation: "set_power", power: "on" | "standby"}</code>, with <b>Projector power</b> set to set_power (a new node's default), for a <b>broadlink ir</b> node, which presses the projector's button and its confirm press: this node judges by the projector's power reading, against <b>Projector on watts</b> and <b>Projector standby watts</b>, and sends it only when the reading differs. Enable “Projector power is fallback” to include its use in activity metrics. Its state output emits observed state plus ready, manual-override, failed, rejected and superseded results, and <code>msg.theatre</code> target state for the theatre activity controller: wire it straight back to that controller. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node).</p>
+  <p>Removed in 7.0, and still saved on a node made before it:</p>
+  <ul>
+    <li><b>Projector power</b> set to toggles, or not set (which meant toggles): the toggles went to an IR node on its first output, which can't use set_power, so the node sends the projector nothing until the setting is switched. It
+      warns once per deploy, and its status says <code>projector: wire broadlink ir to its device output, then set Projector power to set power</code>. Everything else it does carries on.</li>
+    <li>Its own connections, <b>TV host</b> (with its pre-shared key), <b>Screen controller host</b> and <b>Projector power
+      meter host</b> (or <code>projectorMeterHost</code>, its name before 5.0): each is ignored, with a warning once per
+      deploy and a note on the status naming the node to add (sony bravia, shelly cover, shelly power, the latter with
+      its Switch ID 1 and MQTT on on the Shelly). The dialog shows a saved host so it can be cleared.</li>
+  </ul>
   <h3>Projector power from your own flow</h3>
-  <p>Leave <b>Projector power meter host</b> empty to report the projector's power from any meter or adapter: send
+  <p>Report the projector's power from any meter or adapter: send
     <code>msg.display = {kind: "observed", device: "projector", power: "on"}</code> (<code>"on"</code>,
     <code>"standby"</code> or <code>"transitioning"</code>, in lower case), or a meter's reading as <code>watts: 140</code>,
     read against the on and standby watts. A smart plug's own <code>ON</code> and <code>OFF</code> are its socket, not the
     lamp, so send its power in watts instead. A lamp <code>"transitioning"</code>, or watts between the two, keeps its last
     settled state while it warms or cools. <code>observedAt</code> (an ISO time) and <code>source</code> are optional.</p>
   <p>The node needs a fresh projector reading at every request and while it confirms a change. When it does, it sends
-    <code>msg.payload = "query"</code> with <code>msg.power = {kind: "read"}</code> on output 3. Output 3 also carries
+    <code>msg.payload = "query"</code> with <code>msg.power = {kind: "read"}</code> on its device output, which also carries
     the TV's and the screen's commands. Wire it to the device nodes (sony bravia, the screen's cover node, and a power
     meter node: zigbee2mqtt power or shelly power), each wired back into this node; not to an MQTT out, which would
-    publish every command. Leave it unwired only when all three deprecated hosts are set. A device that hasn't reported within the query timeout is asked again, up to
+    publish every command. A device that hasn't reported within the query timeout is asked again, up to
     <b>Maximum idempotent attempts</b> in all, and then the request fails with reason <code>no-reading</code>, naming
-    the device. This applies to every device, with or without a meter host: keep <b>Transport timeout milliseconds</b>
-    below <b>Query timeout milliseconds</b> &times; <b>Maximum idempotent attempts</b>, so a slow device's answer
-    arrives before it is given up on.</p>
+    the device.</p>
   <p>An unsolicited physical-state change after readiness latches manual ownership. The controller observes and reports it without issuing corrective commands; a newer activity intent resumes automation.</p>
-  <p>The TV pre-shared key, when set here, remains in Node-RED's encrypted credential store and is never emitted in a message or status.</p>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-display-mode-controller", "home-theatre-display-controller", {dropped: {outputs: 3, outputLabels: ["unused since 7.0: projector power goes on output 3 as set_power", "state and results", "device commands: the TV's, the screen's, the projector's set_power, and its power queries"]}});
 </script>

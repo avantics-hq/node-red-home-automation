@@ -10,7 +10,7 @@
   },
   {
     "id": "example-shelly-switch-adapter",
-    "type": "home-shelly-switch",
+    "type": "home-device-shelly-switch",
     "name": "",
     "topicPrefix": "shellyplus1-a8032ab12345",
     "channel": 0,
@@ -18,7 +18,6 @@
     "x": 460,
     "y": 200,
     "wires": [
-      [],
       [
         "example-shelly-switch-policy"
       ],
@@ -32,7 +31,7 @@
   },
   {
     "id": "example-shelly-switch-policy",
-    "type": "home-switch-lighting-policy",
+    "type": "home-lighting-switch-policy",
     "name": "",
     "area": "",
     "targets": "[\"main\"]",
@@ -48,7 +47,7 @@
   },
   {
     "id": "example-shelly-switch-room",
-    "type": "home-room-lighting-controller",
+    "type": "home-lighting-room-controller",
     "name": "",
     "area": "",
     "displayName": "",
@@ -57,7 +56,6 @@
     "x": 940,
     "y": 240,
     "wires": [
-      [],
       [
         "example-shelly-switch-adapter"
       ],

@@ -28,7 +28,7 @@ const config: DisplayConfig = {
   maxAttempts: 2,
   projectorOnWatts: 20,
   projectorOffWatts: 10,
-  projectorPower: "toggle"
+  projectorPowerFallback: false
 };
 const at = (seconds: number): Date =>
   new Date(Date.parse("2026-11-21T12:00:00Z") + seconds * 1000);
@@ -101,8 +101,8 @@ test("projector mode starts the lamp first, then opens the screen, and puts the 
     [0.3, "projector", {watts: 2.1}]
   ]);
   // The TV keeps the picture while the lamp warms up.
-  assert.deepEqual(result.commands.map(({device, operation}) => [device, operation]), [["projector", "power_toggle"]]);
-  assert.equal(command(result, "projector", "power_toggle")?.reason, "start");
+  assert.deepEqual(result.commands.map(({device, operation}) => [device, operation]), [["projector", "set_power"]]);
+  assert.equal(command(result, "projector", "set_power")?.power, "on");
 
   result = observe(result.state, "projector", {watts: 155}, 2);
   assert.equal(result.state.phase, "transitioning");
@@ -144,7 +144,7 @@ test("back to TV mode mid-warm-up: the warming lamp isn't toggled, and the TV ne
     [0.2, "screen", {position: 0, state: "closed"}],
     [0.3, "projector", {watts: 2.1}]
   ]);
-  assert.equal(command(result, "projector", "power_toggle")?.reason, "start");
+  assert.equal(command(result, "projector", "set_power")?.power, "on");
   result = observe(result.state, "projector", {watts: 155}, 1);
 
   // A TV request 1 s into the warm-up, read back as the lamp still warming.
@@ -156,13 +156,13 @@ test("back to TV mode mid-warm-up: the warming lamp isn't toggled, and the TV ne
   }
   result = apply(result.state, {kind: "tick", generation: 2}, 2.5);
   sent.push(...result.commands);
-  assert.deepEqual(sent.filter(({operation}) => operation === "power_toggle"), [], "no toggle while the lamp warms");
+  assert.deepEqual(sent.filter(({device, operation}) => device === "projector" && operation === "set_power"), [], "no power command while the lamp warms");
   assert.deepEqual(sent.filter(({device, operation}) => device === "tv" && operation === "set_power"), [], "the TV is never sent to standby");
 
   // Once the minimum warm-up has passed and the lamp reads on, it is shut down as TV mode does.
   result = apply(result.state, {kind: "tick", generation: 2}, 3.3);
   result = observe(result.state, "projector", {watts: 155}, 3.4, 2);
-  assert.equal(command(result, "projector", "power_toggle")?.reason, "shutdown-request");
+  assert.equal(command(result, "projector", "set_power")?.power, "standby");
 });
 
 test("a kept projector start that never confirms doesn't fail the newer request: it carries on from a fresh reading", () => {
@@ -172,7 +172,7 @@ test("a kept projector start that never confirms doesn't fail the newer request:
     [0.2, "screen", {position: 0, state: "closed"}],
     [0.3, "projector", {watts: 2.1}]
   ]);
-  assert.equal(command(result, "projector", "power_toggle")?.reason, "start");
+  assert.equal(command(result, "projector", "set_power")?.power, "on");
   result = apply(result.state, {kind: "intent", requestId: "tv-2", generation: 2, mode: "tv"}, 1);
   for (const [device, values] of [["tv", {power: "on"}], ["screen", {position: 0, state: "closed"}], ["projector", {watts: 2.1}]] as const) {
     result = observe(result.state, device, values, 1.1, 2);
@@ -186,7 +186,7 @@ test("a kept projector start that never confirms doesn't fail the newer request:
   assert.ok(result.traces.some(({reason}) => reason === "superseded-operation-unconfirmed"));
   result = observe(result.state, "projector", {watts: 2.1}, 4.4, 2);
   assert.equal(result.state.phase, "ready");
-  assert.deepEqual(result.commands.filter(({operation}) => operation === "power_toggle"), []);
+  assert.deepEqual(result.commands.filter(({operation}) => operation === "set_power"), []);
 });
 
 test("back to TV mode while the screen opens: the TV stays on, the lamp is shut down and the screen closes", () => {
@@ -204,19 +204,18 @@ test("back to TV mode while the screen opens: the TV stays on, the lamp is shut 
     sent.push(...result.commands);
   }
   assert.deepEqual(sent.filter(({device, operation}) => device === "tv" && operation === "set_power"), []);
-  assert.equal(command(result, "projector", "power_toggle")?.reason, "shutdown-request");
+  assert.equal(command(result, "projector", "set_power")?.power, "standby");
 
-  result = apply(result.state, {kind: "tick", generation: 2}, 3.1);
-  assert.ok(command(result, "projector", "query_power"));
+  // Its device node presses (and confirms); still on, it waits out the cool-down.
   result = observe(result.state, "projector", {watts: 155}, 3.2, 2);
-  assert.equal(command(result, "projector", "power_toggle")?.reason, "shutdown-confirm");
+  assert.deepEqual(result.commands, []);
   result = observe(result.state, "projector", {watts: 2.1}, 5, 2);
   assert.deepEqual(command(result, "screen", "close") && Object.hasOwn(command(result, "screen", "close")!, "position"), false, "closed by its own close");
   result = observe(result.state, "screen", {position: 0, state: "closed"}, 6, 2);
   assert.equal(result.state.phase, "ready");
 });
 
-test("TV mode confirms the projector shutdown prompt before cool-down and only then raises the screen", () => {
+test("TV mode shuts the projector down with set_power standby, waits out its cool-down, and only then raises the screen", () => {
   let result = discover("tv", 2, [
     [0.1, "tv", {power: "standby"}],
     [0.2, "screen", {position: 82, state: "stopped"}],
@@ -225,14 +224,12 @@ test("TV mode confirms the projector shutdown prompt before cool-down and only t
   assert.equal(command(result, "tv", "set_power")?.power, "on");
 
   result = observe(result.state, "tv", {power: "on"}, 0.5, 2);
-  assert.equal(command(result, "projector", "power_toggle")?.reason, "shutdown-request");
+  assert.equal(command(result, "projector", "set_power")?.power, "standby");
 
-  result = apply(result.state, {kind: "tick", generation: 2}, 2.5);
-  assert.ok(command(result, "projector", "query_power"));
-  assert.equal(result.state.pending?.operation, "projector_shutdown_confirm");
-
+  assert.equal(result.state.pending?.operation, "projector_cooldown");
+  // Still on: no confirm of its own (its device node presses that), and the screen waits.
   result = observe(result.state, "projector", {watts: 155}, 2.6, 2);
-  assert.equal(command(result, "projector", "power_toggle")?.reason, "shutdown-confirm");
+  assert.deepEqual(result.commands, []);
   assert.equal(result.state.pending?.operation, "projector_cooldown");
 
   result = observe(result.state, "projector", {watts: 2.1}, 4, 2);
@@ -257,16 +254,16 @@ test("a newer display request supersedes pending work and stale observations can
   assert.equal(result.state.seen.screen, false);
 });
 
-test("projector start confirmation times out without issuing a second blind power toggle", () => {
+test("projector start confirmation times out without a second set_power", () => {
   let result = discover("projector", 1, [
     [0.1, "tv", {power: "standby"}],
     [0.2, "screen", {position: 82, state: "stopped"}],
     [0.3, "projector", {watts: 2.1}]
   ]);
-  assert.equal(command(result, "projector", "power_toggle")?.reason, "start");
+  assert.equal(command(result, "projector", "set_power")?.power, "on");
 
   result = apply(result.state, {kind: "tick", generation: 1}, 4.3);
-  assert.equal(result.commands.filter((entry) => entry.operation === "power_toggle").length, 0);
+  assert.equal(result.commands.filter((entry) => entry.operation === "set_power").length, 0);
   assert.equal(result.state.phase, "failed");
   assert.equal(result.state.failure?.reason, "confirmation-timeout");
 });
@@ -325,7 +322,7 @@ function runProjector(
   let steps = 0;
   const count = (entry: ReturnType<typeof transitionDisplay>) => {
     queries += entry.commands.filter((item) => item.device === "projector" && item.operation === "query_power").length;
-    toggles += entry.commands.filter((item) => item.operation === "power_toggle").length;
+    toggles += entry.commands.filter((item) => item.device === "projector" && item.operation === "set_power").length;
   };
   for (let tick = from; tick < to; tick = Math.round((tick + 0.1) * 10) / 10) {
     result = apply(result.state, {kind: "tick", generation}, tick);
@@ -534,7 +531,7 @@ test("an adopted request the display doesn't match is a manual override: no togg
 // only when its state changes ("on-change"), or also when output 3's query
 // reaches it ("answered"). Returns each mode's outcome.
 function withoutMeter(meter: "periodic" | "on-change" | "answered") {
-  const projector = {power: "standby" as "on" | "standby" | "transitioning", until: 0, next: "standby" as "on" | "standby", prompted: false};
+  const projector = {power: "standby" as "on" | "standby" | "transitioning", until: 0, next: "standby" as "on" | "standby"};
   const devices = {tv: "on" as "on" | "standby", screen: 0};
   let reported: string | null = null;
   let state: Partial<DisplayState> | undefined;
@@ -555,10 +552,10 @@ function withoutMeter(meter: "periodic" | "on-change" | "answered") {
       if (entry.device === "projector" && entry.operation === "query_power") {
         queries += 1;
         asked = true;
-      } else if (entry.device === "projector" && entry.operation === "power_toggle") {
-        if (projector.power === "standby") Object.assign(projector, {power: "transitioning", until: now + 1.5, next: "on"});
-        else if (!projector.prompted) projector.prompted = true;
-        else Object.assign(projector, {power: "transitioning", until: now + 2, next: "standby", prompted: false});
+      } else if (entry.device === "projector" && entry.operation === "set_power") {
+        // Its device node presses, and confirms a shutdown, itself.
+        if (entry.power === "on") Object.assign(projector, {power: "transitioning", until: now + 1.5, next: "on"});
+        else Object.assign(projector, {power: "transitioning", until: now + 2, next: "standby"});
       } else if (entry.device === "tv") {
         if (entry.operation === "set_power") devices.tv = entry.power as "on" | "standby";
         follow.push(["tv", {power: devices.tv}]);
@@ -665,7 +662,7 @@ test("a newer refresh that wants the projector mode already warming up carries o
     [0.2, "screen", {position: 0, state: "closed"}],
     [0.3, "projector", {watts: 2.1}]
   ]);
-  assert.equal(command(result, "projector", "power_toggle")?.reason, "start");
+  assert.equal(command(result, "projector", "set_power")?.power, "on");
   result = observe(result.state, "projector", {watts: 155}, 1);
   // The theatre recovered to an activity wanting projector mode, mid warm-up.
   result = apply(result.state, {kind: "refresh", requestId: "recovery-2", generation: 2, mode: "projector"}, 1.5);
@@ -683,7 +680,7 @@ test("a newer refresh that wants the projector mode already warming up carries o
   assert.equal(command(result, "tv", "set_power")?.power, "standby");
   result = observe(result.state, "tv", {power: "standby"}, 4.5, 2);
   assert.equal(result.state.phase, "ready");
-  assert.deepEqual(sent.filter(({operation}) => operation === "power_toggle"), [], "the warming lamp is never toggled again");
+  assert.deepEqual(sent.filter(({device, operation}) => device === "projector" && operation === "set_power"), [], "the warming lamp is never commanded again");
   assert.ok(sent.every(({generation}) => generation === 2));
 
   // A refresh wanting another mode mid warm-up is read-only, as before: nothing toggled or moved.
@@ -706,7 +703,7 @@ test("after carrying on, answers to queries sent under the replaced generation s
     assert.ok(!result.traces.some(({reason}) => reason === "stale-generation"), device);
   }
   // All three answered: the warm-up starts, under the new request.
-  assert.deepEqual(command(result, "projector", "power_toggle") && [command(result, "projector", "power_toggle")!.reason, command(result, "projector", "power_toggle")!.generation], ["start", 2]);
+  assert.deepEqual(command(result, "projector", "set_power") && [command(result, "projector", "set_power")!.power, command(result, "projector", "set_power")!.generation], ["on", 2]);
 
   // A later request: an answer tagged 1 is stale again.
   result = transitionDisplay(result.state, {display: {kind: "intent", requestId: "tv-3", generation: 3, mode: "tv"}}, strict, at(1));
@@ -853,18 +850,17 @@ test("the recovery probe: with no request it reads every device and answers with
   assert.deepEqual(result.observations.map(({theatre}) => theatre.values), [{mode: null}]);
 });
 
-test("with Projector power set_power, the projector gets a neutral set_power: on, then the warm-up; standby, then the cool-down, with no confirm of its own", () => {
-  const setPower = {...config, projectorPower: "set-power" as const};
+test("the projector gets a neutral set_power: on, then the warm-up; standby, then the cool-down, with no confirm of its own", () => {
+  const setPower = config;
   const run = (state: Partial<DisplayState> | undefined, display: DisplayInputEvent, seconds: number) => transitionDisplay(state, {display}, setPower, at(seconds));
   const seen = (state: Partial<DisplayState> | undefined, device: DisplayDevice, values: ObservationValues, seconds: number, generation: number) =>
     run(state, {kind: "observed", device, generation, source: "test", ...values}, seconds);
-  // Projector mode: set_power on, then it waits for the lamp as with a toggle.
+  // Projector mode: set_power on, then it waits for the lamp.
   let result = run(undefined, {kind: "intent", requestId: "projector-1", generation: 1, mode: "projector"}, 0);
   for (const [offset, device, values] of [[0.1, "tv", {power: "on"}], [0.2, "screen", {position: 0, state: "closed"}], [0.3, "projector", {watts: 2.1}]] as Observation[]) {
     result = seen(result.state, device, values, offset, 1);
   }
   assert.deepEqual(result.commands.map(({device, operation, power}) => [device, operation, power]), [["projector", "set_power", "on"]]);
-  assert.equal(command(result, "projector", "power_toggle"), undefined);
   // TV mode from a lamp on: set_power standby, then the cool-down until it reads standby; never a confirm press.
   result = run(undefined, {kind: "intent", requestId: "tv-2", generation: 2, mode: "tv"}, 10);
   for (const [offset, device, values] of [[0.1, "tv", {power: "standby"}], [0.2, "screen", {position: 82, state: "stopped"}], [0.3, "projector", {watts: 155}]] as Observation[]) {
@@ -875,8 +871,7 @@ test("with Projector power set_power, the projector gets a neutral set_power: on
   assert.equal(result.state.pending?.operation, "projector_cooldown", "straight to the cool-down: the device node confirms");
   result = run(result.state, {kind: "tick", generation: 2}, 12.5);
   result = seen(result.state, "projector", {watts: 155}, 12.6, 2);
-  assert.equal(command(result, "projector", "power_toggle"), undefined, "no confirm toggle while still on");
-  assert.equal(command(result, "projector", "set_power"), undefined);
+  assert.equal(command(result, "projector", "set_power"), undefined, "no confirm of its own while still on");
   result = seen(result.state, "projector", {watts: 2.1}, 14, 2);
   assert.ok(command(result, "screen", "close"));
 });

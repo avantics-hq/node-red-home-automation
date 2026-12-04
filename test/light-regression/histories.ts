@@ -86,8 +86,8 @@ export function generateHistory(seed: number, length = 60): RegressionHistory {
         const values: Record<string, unknown> = {};
         if (next() < 0.8) values.brightnessPct = pick([0, 5, 25, 39.4, 50, "60", 100]);
         if (next() < 0.5) values.colorTempKelvin = pick([2000, 2500, 2700, 4000, 6500]);
-        if (next() < 0.2) values.effect = pick(["blink", "okay"]);
-        if (next() < 0.1) values.transition = 3;
+        // Fields the light contract doesn't name (an effect, Zigbee2MQTT's
+        // transition) were left out from 7.0, so the histories send none.
         lighting.values = values;
       }
       if (next() < 0.2) lighting.owner = pick(["theatre", "scene"]);

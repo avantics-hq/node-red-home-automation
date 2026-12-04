@@ -1,5 +1,5 @@
 <script type="text/javascript">
-  RED.nodes.registerType("home-switch-lighting-policy", {
+  RED.nodes.registerType("home-lighting-switch-policy", {
     category: "home lighting",
     paletteLabel: "switch policy",
     color: "#d8bfd8",
@@ -17,7 +17,7 @@
   });
 </script>
 
-<script type="text/html" data-template-name="home-switch-lighting-policy">
+<script type="text/html" data-template-name="home-lighting-switch-policy">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
   <div class="form-row"><label for="node-input-targets">Targets</label><input type="text" id="node-input-targets"></div>
@@ -25,7 +25,7 @@
   <div class="form-row"><label for="node-input-switchFreshnessSeconds">Input freshness seconds</label><input type="number" id="node-input-switchFreshnessSeconds"></div>
 </script>
 
-<script type="text/html" data-help-name="home-switch-lighting-policy">
+<script type="text/html" data-help-name="home-lighting-switch-policy">
   <p>Turns a wall switch's raw edges, or its single and double presses, into <code>msg.lighting</code> intents for a
     room lighting controller, without occupancy or motion state.</p>
   <h3>Inputs</h3>
@@ -37,7 +37,9 @@
       <code>"switch-action"</code>: a press already classified, <code>msg.payload.action</code> <code>"single"</code>
       or <code>"double"</code> (as the shelly switch and zigbee2mqtt button nodes send); <code>"long"</code> (or any other
       action) does nothing, and is said once per deploy, in a warning and a status note. A device's own report as the payload (an object with other fields beside <code>action</code>, such as
-      a Zigbee2MQTT state) is deprecated, refused from 7.0, with a warning once per deploy and a note on the status.<br>
+      a Zigbee2MQTT state) was removed in 7.0 and isn't acted on: the node warns once per deploy and notes
+      <code>device report not used: send {action}</code> on its status. Wire a zigbee2mqtt button node, which sends
+      <code>{action}</code> alone, or a change node keeping only the action.<br>
       <code>"switch-availability"</code>: the switch's availability, <code>"online"</code> or <code>"offline"</code> (or <code>true</code> or <code>false</code>).</dd>
     <dt class="optional">baseline <span class="property-type">boolean</span></dt>
     <dd><code>true</code> marks a polled snapshot of the switch: its state, not a press.</dd>
@@ -62,4 +64,9 @@
     <li><code>switch unavailable</code> (red ring): the switch reported itself offline.</li>
     <li><code>awaiting switch baseline</code> (yellow ring): no state yet.</li>
   </ul>
+</script>
+
+<script type="text/javascript">
+  // Its name before 7.0, still working through 7.x (resources/renamed.js).
+  HomeRenamed.register("home-switch-lighting-policy", "home-lighting-switch-policy");
 </script>

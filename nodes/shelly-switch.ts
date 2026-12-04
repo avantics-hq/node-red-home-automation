@@ -9,8 +9,9 @@ import {
   type ShellySwitchMessage,
   type ShellySwitchState
 } from "../lib/shelly-switch";
-import {guarded, invalidConfig, onInput, runReducer, whenFlowsStarted, type InputMessage, type Send} from "./adapter";
+import {guarded, invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
+import {registerRenamed} from "./renamed";
 import type {BrokerNode} from "./mqtt-broker-link";
 
 interface ShellySwitchNodeConfig extends NodeDef {
@@ -53,13 +54,13 @@ const registerShellySwitch: NodeInitializer = (RED) => {
       });
       // Another light's command: nothing to keep, send or show.
       if (result.ignored) return;
-      // MQTT publications for the device: to the broker, or on output 1 for
-      // an MQTT out node;
-      // readings on output 2: for the switch lighting policy when detached,
-      // the relay's state otherwise; with a Target, the light's readings for
-      // the room on output 3.
+      // Its switch messages output: for the switch lighting policy when
+      // detached, the relay's state otherwise; with a Target, the light's
+      // readings for the room on its readings output.
+      // Its commands to the device, through its Broker. Its outputs since 7.0
+      // (renamed): readings first; the old type puts back its quiet output 1.
+      side.publish(result.publications);
       const outputs = [
-        side.publish(result.publications),
         result.readings.length ? result.readings.map((reading) => ({payload: undefined, ...reading})) : null,
         result.lightReadings.length ? result.lightReadings.map((reading) => ({payload: undefined, light: reading})) : null
       ];
@@ -74,20 +75,20 @@ const registerShellySwitch: NodeInitializer = (RED) => {
     }
 
     node.status({fill: "grey", shape: "ring", text: "reading the device's configuration"});
-    // Once the flows have started, so the MQTT out node is there to send through.
-    if (!side.broker) whenFlowsStarted(RED, node, () => process({shellySwitch: {kind: "startup"}}, node.send.bind(node)));
     onInput(node, (msg, send) => {
       // With a broker, its device's messages come from the broker: an MQTT
       // in or a Status node still wired in changes nothing.
       if (!side.fromBroker(msg)) process(msg as ShellySwitchMessage, send);
-    }, side.broker ? undefined : {message: {shellySwitch: {kind: "startup"}}, trace: trace});
+    });
     node.on("close", (_removed: boolean, done: () => void) => {
       clearTimeout(timer);
       done();
     });
   }
 
-  RED.nodes.registerType("home-shelly-switch", HomeShellySwitch);
+  RED.nodes.registerType("home-device-shelly-switch", HomeShellySwitch);
+  // Its name before 7.0, still working through 7.x.
+  registerRenamed(RED, {oldType: "home-shelly-switch", newType: "home-device-shelly-switch", droppedFirstOutput: true}, HomeShellySwitch as never);
 };
 
 export = registerShellySwitch;
