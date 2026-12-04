@@ -33,7 +33,8 @@ export interface CoverRequestInput {
   payload?: unknown;
   // A button's request: if the cover is moving, stop it instead.
   stopIfMoving?: unknown;
-  // An automatic target, which waits while a person's move holds the cover.
+  // An automatic target, refused while a person's move holds the cover
+  // (manual-hold); the requester asks again.
   respectManual?: unknown;
   source?: unknown;
 }

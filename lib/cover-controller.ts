@@ -90,9 +90,9 @@ interface IntentBase {
   generation: number;
   source?: string;
   requestedAt?: string;
-  // An automatic target (from a schedule or a computed position, say): it
-  // waits while a person's move holds the cover, which only a request
-  // without this overrides.
+  // An automatic target (from a schedule or a computed position, say): it is
+  // refused while a person's move holds the cover (manual-hold), not kept, and
+  // the requester asks again; only a request without this overrides a hold.
   respectManual?: boolean;
 }
 
