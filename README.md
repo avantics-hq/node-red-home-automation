@@ -368,7 +368,7 @@ the checksum file to check those. Install a downloaded tarball through
 **Manage palette → Install → Upload module**, or with:
 
 ```sh
-npm install /path/to/avantics-node-red-home-automation-6.8.1.tgz
+npm install /path/to/avantics-node-red-home-automation-7.0.0.tgz
 ```
 
 Add the installed nodes from the five **home …** sections of the Node-RED palette (home devices, home lighting, home covers, home theatre and home house), then configure the room, device hosts, MQTT topics, source mappings, and timing limits for your deployment.
@@ -378,7 +378,9 @@ config node, the one MQTT in and out nodes use): the device adapters subscribe
 to their devices' topics and publish to them, and the publishing nodes publish
 their state and Home Assistant discovery and read their set topics, each by
 itself. No MQTT in, MQTT out or Status nodes go around them, and each runs its
-startup and announces itself again every time the broker connects. Since 7.0 a
+startup and announces itself again every time the broker connects (the circadian
+lighting policy and the scene start as the flows start, and only announce on a
+connect). Since 7.0 a
 device node is an invalid configuration without a Broker. A publishing node set
 to publish without one keeps running its job but publishes nothing and reads no
 set topics: it warns once per deploy and shows "not publishing: choose a Broker"
@@ -387,6 +389,36 @@ sends a node this package's own messages: an MQTT set topic or a Status node's
 message wired into a node isn't acted on, and the node says so in a warning once
 per deploy and a note on its status. The example flows use one broker node,
 "your MQTT broker", whose host you set.
+
+### 7.0.0
+
+7.0 removes what 6.x deprecated. Step by step, with what each node
+shows on its status and what to do on 6.8 first:
+[Upgrade to 7.0](https://avantics-hq.github.io/node-red-home-automation/upgrade-7.html).
+The changes, with the release notes on the
+[Releases page](https://avantics-hq.github.io/node-red-home-automation/releases.html#v7):
+
+- **MQTT only through a Broker.** Every node that talks MQTT subscribes and
+  publishes through Node-RED's own MQTT broker config node. MQTT in and out
+  nodes around them, publication outputs, and a Status node's "connected" are
+  gone; a set topic sent by wire isn't acted on. A device node without a Broker
+  is an invalid configuration; a publishing node without one keeps working and
+  publishes nothing.
+- **22 node types renamed** (`home-device-…`, `home-lighting-…`,
+  `home-theatre-…`). A node saved under its old name works through 7.x and says
+  so; open it and choose **Replace this node** or **Replace all**, which keeps
+  its settings, wires and Broker. 8.0 removes the old names.
+- **First output dropped** from the room lighting controller, zigbee2mqtt light
+  and cover, shelly cover and switch, and display controller, as Replace moves
+  their wires.
+- **Devices through device nodes.** The display and AVR controllers no longer
+  reach their devices; the backlighting controller drives its backlight only as
+  a light.
+- **Removed inputs refused visibly:** `global-enabled`, a device's own report
+  as a policy's input, and light fields the light contract doesn't name. Each
+  is said once per deploy in a warning and a note on the node's status.
+- **The topic root** comes from each node's config, so two runtimes in one
+  process keep their own.
 
 ### 6.8.1
 

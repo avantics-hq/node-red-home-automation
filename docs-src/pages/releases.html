@@ -8,6 +8,7 @@
 <section id="supported"><h2>Supported versions</h2>
 <p>The package needs Node-RED 5.0.0 or newer, and Node.js 22.9 or newer, as Node-RED 5 does. Releases 6.0.0 to 6.3.0 asked for Node.js 24.</p>
 <div class="table-wrap" role="region" aria-label="Supported versions; scroll horizontally on a phone" tabindex="0"><table><caption>Supported versions</caption><thead><tr><th scope="col">Package</th><th scope="col">Node-RED</th><th scope="col">Node.js</th></tr></thead><tbody>
+<tr><td>7.x</td><td>5.0.0 or newer</td><td>22.9 or newer</td></tr>
 <tr><td>6.x</td><td>5.0.0 or newer</td><td>22.9 or newer (6.0.0 to 6.3.0: 24 or newer)</td></tr>
 <tr><td>5.x</td><td>5.0.0 or newer</td><td>22.9 or newer</td></tr>
 </tbody></table></div>
@@ -32,7 +33,6 @@
 <p>Each <a href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub Release</a> also attaches the package tarball and its SHA-256 checksum, which <strong>Manage palette → Install → Upload module</strong> accepts.</p>
 </section>
 <section id="v7"><h2>Version 7</h2>
-<p><strong>In progress, not yet released.</strong> This section grows as 7.0’s changes land; the current release is still 6.x.</p>
 <p>7.0 removes what 6.x deprecated. Every node that talks MQTT now does so only through its <strong>Broker</strong>, Node-RED’s own MQTT broker config node: it subscribes, publishes and runs its startup each time the broker connects by itself (the circadian lighting policy and the scene run theirs as the flows start, and only announce on a connect). The old paths around it, MQTT in and MQTT out nodes, a publication output and a Status node’s “connected”, are gone. The display and AVR controllers no longer reach their devices themselves: every device is a device node wired to them. The backlighting controller drives its backlight only as a light, through the light contract. Each removed path shows itself, as an invalid node or a warning in the log and a note on the node’s status, rather than failing silently.</p>
 <p>For each change, step by step, with what you see on the node’s status and what to do on 6.8 before upgrading: <a href="upgrade-7.html">Upgrade to 7.0</a>.</p>
 <h3>When you upgrade from 6.x</h3>
@@ -72,7 +72,7 @@
 <p>From 6.2 to 6.5, a node with a <strong>Broker</strong> silently ignored any message wired into it on one of its MQTT set topics, taking it for an MQTT in node left over from before. So a flow’s own requests to it were lost: a theatre state contract with a Broker took no activity requests from its flow, which had no other way to send one. Wired set-topic messages are acted on again, with a Broker or without, and the theatre contract has its own wired request, <code>msg.theatre = {kind: "request", requestId, activity}</code>. A node now says on its status, and in a warning once per deploy, whenever it doesn’t act on a wired message.</p>
 <h3>A broker reconnect abandoned work in flight, fixed in 6.6.0</h3>
 <p>From 6.2 to 6.5 with a <strong>Broker</strong>, and from 6.1 without one (a Status node’s MQTT out “connected”), every reconnect ran a node’s startup, as its first connect does. The receiver controller failed a volume change in flight with reason <code>restart</code> and dropped a pending power or source change, and a cover controller replaced a move in flight with a fresh reading. Now only a node’s first connect, its start, runs its startup, with a Broker or through a Status node; on a reconnect, those two only republish their state and discovery, and the work carries on.</p>
-<h3>Deprecated, removed in the next major version</h3>
+<h3>Deprecated in 6, removed in 7.0.0</h3>
 <ul>
 <li><strong>The backlighting controller’s own device messages, <code>msg.backlighting</code> to and from its transport:</strong> a controller saved before 6.8 still drives them, but warns once per deploy and says so on its status. Set its <strong>Drives</strong> to a light and its <strong>Target</strong> to the light’s, and wire the light’s node (a <a href="node-wled.html">wled</a> node with that Target, or any light node) from output 1 and back. The theatre’s own <code>msg.backlighting</code> requests are unchanged. Removed in 7.0: see <a href="#v7">Version 7</a>.</li>
 <li><strong>A node that talks MQTT without a Broker:</strong> a publishing node (or the room) publishing through its output to an MQTT out, a device node saved before 6.2 on MQTT in and out nodes, and a Status node’s “connected” standing in for a node’s startup. Each still works, but now says so once per deploy, in a warning and a note on its status (<code>choose a Broker before upgrading: 7.0 requires one</code>). Choose the node’s <strong>Broker</strong> before upgrading to 7.0, then remove the MQTT in, MQTT out and Status nodes wired to it: in 7.0 these nodes require a Broker, and one upgraded without it can’t publish that it is offline, so Home Assistant keeps showing its last state. Removed in 7.0: see <a href="#v7">Version 7</a>.</li>
