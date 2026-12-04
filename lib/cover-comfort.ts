@@ -11,8 +11,8 @@
 //      (treated as open), the policy asks for nothing below the safe position.
 //      A window that opens with the cover below it raises the cover to it.
 //   2. A person's move (any request the policy didn't send, or a hold the
-//      cover controller latched) wins until the next phase: sunrise, wake,
-//      sunset or bedtime.
+//      cover controller latched) wins until the phase next changes: morning,
+//      evening, or bedtime (which starts the night, or is in it).
 //   3. Night, from sunset or bedtime (whichever is first) to sunrise or wake
 //      (whichever is later): the night position.
 //   4. Hot, with the sun on the glass: the shade position.
@@ -217,26 +217,28 @@ const localInstant = (date: {year: number; month: number; day: number}, clock: s
   return new Date(date.year, date.month - 1, date.day + (nextDay ? 1 : 0), Math.floor(minutes / 60), minutes % 60).getTime();
 };
 
-type BoundaryKind = "sunrise" | "wake" | "sunset" | "bedtime";
+// Where the phase changes: morning (the later of sunrise and wake), evening
+// (the earlier of sunset and bedtime), and bedtime itself. A sunrise, sunset
+// or wake inside the night isn't one.
+type BoundaryKind = "morning" | "evening" | "bedtime";
 interface Boundary {
   at: number;
   kind: BoundaryKind;
 }
 
 // One local date's day: its morning (the later of sunrise and wake), its
-// evening (the earlier of sunset and bedtime), and every phase boundary.
+// evening (the earlier of sunset and bedtime), and its phase boundaries.
 function dayOf(config: ComfortConfig, schedule: {wakeTime: string; bedTime: string}, date: {year: number; month: number; day: number}) {
   const sun = sunDay(config.place, date);
   const wake = localInstant(date, schedule.wakeTime);
   // A bedtime before noon is after midnight: the next date's.
   const bed = localInstant(date, schedule.bedTime, (clockMinutes(schedule.bedTime) ?? 0) < 12 * 60);
-  const boundaries: Boundary[] = [{at: wake, kind: "wake"}, {at: bed, kind: "bedtime"}];
-  if (sun.sunrise !== null) boundaries.push({at: sun.sunrise, kind: "sunrise"});
-  if (sun.sunset !== null) boundaries.push({at: sun.sunset, kind: "sunset"});
   // In a polar night the sun brings no morning; in a polar day, no evening.
   const morning = Math.max(sun.sunrise ?? wake, wake);
   const evening = Math.min(sun.sunset ?? bed, bed);
-  return {morning, evening, boundaries};
+  const boundaries: Boundary[] = [{at: morning, kind: "morning"}, {at: evening, kind: "evening"}];
+  if (bed !== evening) boundaries.push({at: bed, kind: "bedtime"});
+  return {morning, evening, bed, boundaries};
 }
 
 // The phase at an instant, and the boundaries around it.
@@ -251,13 +253,14 @@ function phaseAt(config: ComfortConfig, schedule: {wakeTime: string; bedTime: st
   const night = edges.length ? edges.at(-1)!.night : true;
   const boundaries = days.flatMap(({boundaries}) => boundaries).sort((a, b) => a.at - b.at);
   const passed = boundaries.filter(({at}) => at <= now).at(-1)?.at ?? null;
-  return {night, boundaries, passed};
+  return {night, boundaries, passed, bedtimes: new Set(days.map(({bed}) => bed))};
 }
 
 // The time a person's move made at `since` holds until: the next phase
-// boundary, past a bedtime only just after it.
-function holdUntil(config: ComfortConfig, boundaries: Boundary[], since: number): number {
-  const next = boundaries.find(({at, kind}) => at > since && !(kind === "bedtime" && at - since <= config.bedtimeGraceMs));
+// boundary, past a bedtime (or an evening that is bedtime) only just after it.
+function holdUntil(config: ComfortConfig, boundaries: Boundary[], bedtimes: Set<number>, since: number): number {
+  const isBedtime = (boundary: Boundary) => boundary.kind === "bedtime" || (boundary.kind === "evening" && bedtimes.has(boundary.at));
+  const next = boundaries.find((boundary) => boundary.at > since && !(isBedtime(boundary) && boundary.at - since <= config.bedtimeGraceMs));
   return next?.at ?? since + 24 * 3_600_000;
 }
 
@@ -315,7 +318,7 @@ export function transitionComfort(saved: Partial<ComfortState> | undefined, even
   // A boundary passed since it last decided: a new phase, which ends a hold.
   const phaseChanged = state.phaseAt !== null && phase.passed !== null && phase.passed > state.phaseAt;
   if (phase.passed !== null) state.phaseAt = phase.passed;
-  if (state.hold && state.hold.until === 0) state.hold.until = holdUntil(config, phase.boundaries, state.hold.since);
+  if (state.hold && state.hold.until === 0) state.hold.until = holdUntil(config, phase.boundaries, phase.bedtimes, state.hold.since);
   if (state.hold && now >= state.hold.until) state.hold = null;
 
   // The sun on the glass, with its margins.

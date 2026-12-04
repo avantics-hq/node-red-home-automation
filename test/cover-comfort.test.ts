@@ -152,15 +152,29 @@ test("a person's move, from a button, Home Assistant or by hand, wins until the 
   assert.ok(!own.decisions.some(({rule}) => rule === "person"));
 });
 
+test("a person's move holds until the phase changes, never at a sunrise, sunset or wake that falls inside the night", () => {
+  const opened = (time: string) => [time, () => ({kind: "cover", requestId: `person-${time}`, source: null, position: 100, observedPosition: 100, manual: false})] as [string, (cover: Cover) => ComfortEvent];
+  // June, bed 22:30: opened at 23:00. Not shut at sunrise (04:4x, inside the night); the morning at 07:00 keeps it open.
+  const june = simulate({date: "2026-06-21", facing: SOUTH, config: {bedTime: "22:30", hasContact: false}, events: [opened("23:00")], hours: 24 + 12});
+  assert.deepEqual(june.moves.filter(({at}) => at > new Date("2026-06-21T23:00:00").getTime()).map(({time, position}) => `${time} ${position}`), []);
+  // June, bed 20:00 (before sunset): opened at 20:30. Not shut at sunset (21:2x, inside the night).
+  const early = simulate({date: "2026-06-21", facing: SOUTH, config: {bedTime: "20:00", hasContact: false}, events: [opened("20:30")]});
+  assert.deepEqual(early.moves.filter(({time}) => time > "20:30").map(({time, position}) => `${time} ${position}`), []);
+  // December, wake 07:00 before sunrise (08:0x): opened at 06:30. Not shut at wake; morning at sunrise keeps it open.
+  const december = simulate({date: "2026-12-21", facing: SOUTH, config: {hasContact: false}, events: [opened("06:30")]});
+  assert.deepEqual(december.moves.filter(({time}) => time > "06:30" && time < "12:00").map(({time, position}) => `${time} ${position}`), []);
+});
+
 test("bedtime starts night unless a person moved the cover just before it: then their move holds through it", () => {
   // A bedtime before sunset (a child's room): night at bedtime.
   const early = simulate({date: "2026-06-21", facing: NORTH, room: summerRoom, outdoor: summerOutdoor, config: {bedTime: "20:00"}});
   assert.deepEqual([early.moves.at(-1)!.time, early.moves.at(-1)!.rule], ["20:00", "night"]);
-  // Moved at 19:50, ten minutes before: held past bedtime to sunset.
+  // Moved at 19:50, ten minutes before: held past bedtime, and through the night (its sunset is no change of
+  // phase), to the morning.
   const moved = simulate({date: "2026-06-21", facing: NORTH, room: summerRoom, outdoor: summerOutdoor, config: {bedTime: "20:00"},
     events: [["19:50", () => ({kind: "cover", requestId: "button-2", source: null, position: 60, observedPosition: 60, manual: false})]]});
-  const night = moved.moves.find(({rule}) => rule === "night");
-  assert.ok(night && night.time > "21:00", moved.moves.map(({time, rule}) => `${time} ${rule}`).join(", "));
+  assert.ok(!moved.moves.some(({rule, time}) => rule === "night" && time > "19:50"), moved.moves.map(({time, rule}) => `${time} ${rule}`).join(", "));
+  assert.ok(moved.decisions.some(({rule, reason}) => rule === "person" && reason === "held: moved by hand until 07:00"));
   // Moved at 19:00, an hour before: bedtime ends the hold.
   const earlier = simulate({date: "2026-06-21", facing: NORTH, room: summerRoom, outdoor: summerOutdoor, config: {bedTime: "20:00"},
     events: [["19:00", () => ({kind: "cover", requestId: "button-3", source: null, position: 60, observedPosition: 60, manual: false})]]});
