@@ -1,0 +1,16 @@
+<!--{
+ "title": "Home location node",
+ "lead": "Settings for the configuration node that holds where the home is, and the sun's position and day worked out from it. It has no wires: nodes that follow the sun choose it.",
+ "description": "",
+ "htmlTitle": "Home location node · Node-RED Home Automation",
+ "node": "home-location"
+}-->
+<div class="meta"><span class="tag"><code>home-location</code></span><span class="tag">configuration node · no wires</span></div>
+<section id="summary"><h2>One place. The sun over it.</h2><p>A configuration node, like an MQTT broker: it never appears on the canvas and has no inputs or outputs. Nodes that follow the sun choose it, and Node-RED shares it between them. In the configuration nodes list it shows its name, or “home location”.</p>
+<p>It has no default place: until both coordinates are set it is an invalid configuration, and says which one is missing or out of range.</p></section>
+<section id="settings"><h2>Settings</h2><p>Defaults below are from the editor definition. Coordinates are decimal degrees.</p>
+<div class="table-wrap" role="region" aria-label="Editor settings and exact defaults; scroll horizontally on a phone" tabindex="0"><table><caption>Editor settings and exact defaults</caption><thead><tr><th scope="col">Setting / property</th><th scope="col">Default</th><th scope="col">Meaning</th></tr></thead><tbody><tr><td>Name<span class="field">name · string</span></td><td>Empty</td><td>Labels it in the configuration nodes list.</td></tr><tr><td>Latitude<span class="field">latitude · number</span></td><td>Empty</td><td>Required. From <code>-90</code> to <code>90</code>, north positive.</td></tr><tr><td>Longitude<span class="field">longitude · number</span></td><td>Empty</td><td>Required. From <code>-180</code> to <code>180</code>, east positive: west of Greenwich is negative.</td></tr></tbody></table></div>
+<p>Two decimal places, about a kilometre, are plenty for the sun, and give away less of your address. The place is saved in your flows, as any setting is.</p></section>
+<section id="sun"><h2>The sun</h2><p>The sun is worked out from the solar equations NOAA publishes for its solar calculator (from Meeus, <i>Astronomical Algorithms</i>), written for this package. Everything is in UTC, so a clock change never moves the sun.</p>
+<ul class="rule-list"><li><strong>Position</strong> at any moment: its elevation above the horizon, geometric and as seen through the atmosphere (about half a degree higher at the horizon), and its azimuth, clockwise from true north: 90° east, 180° south, 270° west.</li><li><strong>Day</strong> on any date: sunrise, solar noon and sunset, as the top of the sun crosses a sea-level horizon. Near the poles a day can have no sunset or no sunrise; on the first and last days of the midnight sun or the polar night, only one of the two.</li><li><strong>Accuracy</strong>: within a few hundredths of a degree, and a minute for sunrise and sunset, of the US Naval Observatory’s values, at latitudes from the equator to Svalbard and in both hemispheres. Near the poles, where the sun only just clears the horizon, a sunrise or sunset can be two or three minutes out.</li></ul></section>
+<p class="caption">Sources: nodes/home-location.html, nodes/home-location.ts, lib/sun-position.ts, test/sun-position.test.ts.</p>

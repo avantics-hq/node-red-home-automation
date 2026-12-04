@@ -20,6 +20,7 @@ import registerOccupancy from "../nodes/occupancy-fusion";
 import registerRoom from "../nodes/room-controller";
 import registerCircadian from "../nodes/circadian-policy";
 import registerHouse from "../nodes/house-schedule";
+import registerHomeLocation, {type HomeLocation} from "../nodes/home-location";
 import registerZ2mLight from "../nodes/z2m-light";
 import registerHouseMqtt from "../nodes/house-schedule-mqtt";
 import registerShellyCover from "../nodes/shelly-cover";
@@ -3215,6 +3216,30 @@ test("house schedule: a redeploy without a context store goes back to its settin
     before.closeContext?.();
     const after = new houseRuntime.Constructor(config) as RuntimeNode & SharedSchedule;
     assert.equal(after.schedule().wakeTime, wakeTime, store === STORE ? "with a store" : "without a store");
+  }
+});
+
+test("home location: a config node with the sun for its place; with no place, or one out of range, invalid and naming it", () => {
+  const location = new (runtime(registerHomeLocation).Constructor)({id: "home-location", latitude: "51.5", longitude: -0.12}) as RuntimeNode & HomeLocation;
+  assert.deepEqual(location.errors, []);
+  assert.deepEqual(location.place(), {latitude: 51.5, longitude: -0.12});
+  const noon = location.sun(Date.parse("2026-06-21T12:00:00Z"));
+  assert.ok(Math.abs(noon.elevation - 61.93) < 0.05 && Math.abs(noon.azimuth - 178.88) < 0.05, JSON.stringify(noon));
+  const day = location.day({year: 2026, month: 12, day: 21});
+  assert.equal(new Date(day.sunset!).toISOString().slice(0, 16), "2026-12-21T15:53");
+  // Its own copy: a caller can't move the home.
+  location.place().latitude = 0;
+  assert.equal(location.place().latitude, 51.5);
+  for (const [config, named] of [
+    [{}, /latitude must be a number from -90 to 90 degrees/],
+    [{latitude: "", longitude: "1"}, /latitude must be a number/],
+    [{latitude: "91", longitude: "0"}, /latitude must be a number from -90 to 90/],
+    [{latitude: "51.5", longitude: "west"}, /longitude must be a number from -180 to 180/],
+    [{latitude: "51.5", longitude: "200"}, /longitude must be a number from -180 to 180/]
+  ] as const) {
+    const invalid = new (runtime(registerHomeLocation).Constructor)({id: "home-location-invalid", ...config});
+    assert.match(String(invalid.errors.at(-1)), named, JSON.stringify(config));
+    assert.equal((invalid as Partial<HomeLocation>).sun, undefined);
   }
 });
 

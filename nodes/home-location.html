@@ -1,0 +1,49 @@
+<script type="text/javascript">
+  (function () {
+    function within(limit) {
+      return function (v) {
+        var text = String(v === undefined || v === null ? "" : v).trim();
+        var number = Number(text);
+        return text !== "" && isFinite(number) && Math.abs(number) <= limit;
+      };
+    }
+    // Where the home is, for the sun: a config node, with no wires.
+    RED.nodes.registerType("home-location", {
+      category: "config",
+      defaults: {
+        name: {value: ""},
+        // Degrees, north positive. No default: no place is a sensible one.
+        latitude: {value: "", required: true, validate: within(90)},
+        // Degrees, east positive.
+        longitude: {value: "", required: true, validate: within(180)}
+      },
+      label: function () { return this.name || "home location"; }
+    });
+  })();
+</script>
+
+<script type="text/html" data-template-name="home-location">
+  <div class="form-row"><label for="node-config-input-name">Name</label><input type="text" id="node-config-input-name" placeholder="home location"></div>
+  <div class="form-row"><label for="node-config-input-latitude">Latitude</label><input type="text" id="node-config-input-latitude" placeholder="51.5"></div>
+  <div class="form-row"><label for="node-config-input-longitude">Longitude</label><input type="text" id="node-config-input-longitude" placeholder="-0.12"></div>
+  <div class="form-tips">Degrees: latitude north positive, longitude east positive (west of Greenwich is negative). Two decimal
+    places, about a kilometre, are plenty for the sun.</div>
+</script>
+
+<script type="text/html" data-help-name="home-location">
+  <p>Where the home is, for nodes that follow the sun. A configuration node, like an MQTT broker: the nodes that use
+    it share it, and it has no wires.</p>
+  <h3>Settings</h3>
+  <dl class="message-properties">
+    <dt>Latitude <span class="property-type">degrees</span></dt>
+    <dd>-90 to 90, north positive.</dd>
+    <dt>Longitude <span class="property-type">degrees</span></dt>
+    <dd>-180 to 180, east positive: west of Greenwich is negative.</dd>
+  </dl>
+  <p>Two decimal places (about a kilometre) are plenty for the sun, and give away less of your address. The place is
+    saved in your flows, as any setting is.</p>
+  <h3>Details</h3>
+  <p>The sun is worked out from the published solar equations (NOAA's, from Meeus), in UTC, so a clock change never
+    moves it: its elevation and compass azimuth at any moment, and sunrise, solar noon and sunset on any day, with days
+    the sun never sets or never rises near the poles.</p>
+</script>
