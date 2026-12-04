@@ -174,7 +174,8 @@
       cover is moving (as it reports, or while a move is unconfirmed), it stops; otherwise it does the request, such
       as <code>"open"</code>.</dd>
     <dt>respectManual <span class="property-type">boolean</span></dt><dd><code>true</code> for an automatic target,
-      such as a schedule or a position computed from the weather: it waits while a person's move holds the cover.
+      such as a schedule or a position computed from the weather: it is refused while a person's move holds the cover
+      (output 2 reports it failed, reason <code>manual-hold</code>), not kept for later; ask again when you next want it.
       A request without it (a button, say) takes the cover back.</dd>
     <dt>cover <span class="property-type">object</span></dt><dd>what the cover reports, as
       <code>{kind: "observed", position, motion, observedAt, battery, charging}</code>, where <code>motion</code> is
