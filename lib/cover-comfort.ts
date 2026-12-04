@@ -9,7 +9,8 @@
 // first:
 //   1. The window: while its contact reads open, or is unavailable or unknown
 //      (treated as open), the policy asks for nothing below the safe position.
-//      A window that opens with the cover below it raises the cover to it.
+//      A window that opens with the cover below it raises the cover to it,
+//      unless a person's move holds the cover: theirs stays where they put it.
 //   2. A person's move (any request the policy didn't send, or a hold the
 //      cover controller latched) wins until the phase next changes: morning,
 //      evening, or bedtime (which starts the night, or is in it).
@@ -390,10 +391,9 @@ export function transitionComfort(saved: Partial<ComfortState> | undefined, even
   const unread = state.cover === null ? "the cover" : config.hasContact && state.contact === null ? "the window contact" : null;
   if (unread && now - state.startedAt < config.warmupMs) return result(null, "warming-up", `starting: reading ${unread}`);
 
-  // A window opened with the cover below the safe position: up to it, even
-  // over a person's move (the window is theirs too).
-  const safety = windowOpened && observed !== null && observed < floor;
-  if (state.hold && !safety) {
+  // A person's move holds the cover where they put it, even when the window
+  // opens: the window floor limits only the policy's own targets.
+  if (state.hold) {
     const until = new Date(state.hold.until);
     return result(null, "person", `held: moved by hand until ${String(until.getHours()).padStart(2, "0")}:${String(until.getMinutes()).padStart(2, "0")}`);
   }
@@ -408,6 +408,8 @@ export function transitionComfort(saved: Partial<ComfortState> | undefined, even
 
   // Comfort moves wait out the dwell and the day's cap; the window, a new
   // phase and being switched on don't.
+  // A window opened with the cover below the safe position: up to it at once.
+  const safety = windowOpened && observed !== null && observed < floor;
   const exempt = safety || rule === "window" || phaseChanged || enabledNow || state.lastMoveAt === null;
   const today = dayKey(now);
   if (state.moves.day !== today) state.moves = {day: today, count: 0};

@@ -189,10 +189,16 @@ test("an open window: the policy goes no lower than the safe position, and a win
   // Opened at 23:30 with the cover closed: up to 80% then, dwell or not.
   const night = simulate({date: "2026-06-21", facing: SOUTH, room: summerRoom, outdoor: summerOutdoor, contact: (h) => (h >= 23.5 ? "open" : "closed")});
   assert.deepEqual(night.moves.filter(({time}) => time >= "23:00").map(({time, position}) => [time, position]), [["23:30", 80]]);
-  // Even over a person's move: they closed it by hand at 23:00, then opened the window.
+  // Not over a person's move: they closed it by hand at 23:00, then opened the window. It stays closed.
   const held = simulate({date: "2026-06-21", facing: SOUTH, room: summerRoom, outdoor: summerOutdoor, contact: (h) => (h >= 23.5 ? "open" : "closed"),
     events: [["23:00", () => ({kind: "cover", requestId: "button-4", source: null, position: 0, observedPosition: 0, manual: false})]]});
-  assert.deepEqual(held.moves.filter(({time}) => time >= "23:00").map(({time, position}) => [time, position]), [["23:30", 80]]);
+  assert.deepEqual(held.moves.filter(({time}) => time >= "23:00"), []);
+  assert.ok(held.decisions.some(({rule, reason, held: wait}) => rule === "person" && wait === null && /^held: moved by hand until/.test(reason)));
+  // When their hold ends at the next phase change, the floor applies to what the policy then wants: closed by hand at
+  // 21:40 (after sunset, bed 22:30), window opened at 22:00, nothing moves; at bedtime the policy wants night, floored to 80%.
+  const bedtime = simulate({date: "2026-06-21", facing: SOUTH, config: {bedTime: "22:30"}, contact: (h) => (h >= 22 ? "open" : "closed"),
+    events: [["21:40", () => ({kind: "cover", requestId: "button-7", source: null, position: 0, observedPosition: 0, manual: false})]]});
+  assert.deepEqual(bedtime.moves.filter(({time}) => time >= "21:40").map(({time, position, rule}) => [time, position, rule]), [["22:30", 80, "window"]]);
 });
 
 test("a window sensor that's unavailable counts as open (H-a): shading and night stop at the safe position, and the reason names it", () => {
