@@ -53,6 +53,14 @@ privately, as described in [SECURITY.md](SECURITY.md), not in a public issue.
    shot waits out the policy's warm-up on a June afternoon's clock (the
    screenshot's Node-RED only, `scripts/fake-clock.cjs`).
 
+   A node's **Broker** setting uses Node-RED's own MQTT broker config node
+   through the calls its MQTT in and out nodes make, which aren't a documented
+   API (`nodes/mqtt-broker-link.ts`). That is why CI runs the smoke against both
+   ends of the supported range, Node-RED 5.0.0 and the newest 5.x: if a Node-RED
+   release changes those calls, pin the supported range below it and patch the
+   link. Only the core MQTT broker config node is supported; the install guide
+   says so to users.
+
 4. Open a pull request against `main` and fill in the template.
 
 ### Writing a pull request

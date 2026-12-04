@@ -41,16 +41,70 @@ on your own Node-RED, over your own MQTT broker: no cloud, no extra service.
 - **It checks its work.** Each controller compares what it asked for with what the
   device reports, retries within limits, and says plainly when something didn't
   happen.
-- **It survives restarts.** Nodes pick up where they left off, never replay stale
-  commands, and announce themselves again when the broker comes back.
+- **It survives restarts.** With a
+  [file context store](https://avantics-hq.github.io/node-red-home-automation/install.html#context-store),
+  nodes pick up where they left off; they never replay stale commands, and
+  announce themselves again when the broker comes back.
 - **It tells you why.** Every node's status says what it is doing and why, and the
-  policies publish their reasons to Home Assistant.
+  cover comfort policy publishes its reason to Home Assistant.
 - **Home Assistant is your dashboard, not your dependency.** Turn on discovery and
   your rooms, scenes, covers and theatre appear there, with switches you can use.
   The nodes talk to devices directly.
 
 ![How the nodes fit together: sensors and wall switches feed room lighting policies, a room sends neutral commands to each light's adapter, cover and theatre controllers drive their devices through adapters, and everything reaches Zigbee2MQTT, Shelly and WLED devices through your MQTT broker, with Home Assistant as the panel.](https://avantics-hq.github.io/node-red-home-automation/images/architecture.svg)
 
+## Included nodes
+
+Thirty-three nodes in five groups of the Node-RED palette. Each links to its
+reference page; each group has an example flow to import.
+
+**Home lighting**
+
+- [room lighting](https://avantics-hq.github.io/node-red-home-automation/node-room-controller.html): owns a room's lights: commands, people's changes, held lights and style.
+- [occupancy](https://avantics-hq.github.io/node-red-home-automation/node-occupancy-fusion.html): combines motion and presence into one honest occupied or vacant.
+- [motion policy](https://avantics-hq.github.io/node-red-home-automation/node-motion-policy.html): lights on with occupancy and darkness, off when the room empties.
+- [switch policy](https://avantics-hq.github.io/node-red-home-automation/node-switch-policy.html): turns wall switches and buttons into on, off, toggle and dimming.
+- [circadian policy](https://avantics-hq.github.io/node-red-home-automation/node-circadian-policy.html): brightness and warmth that follow the day, with sleep mode.
+- [scene](https://avantics-hq.github.io/node-red-home-automation/node-scene.html): holds lights the way you want them, then hands everything back.
+
+**Home covers**
+
+- [cover](https://avantics-hq.github.io/node-red-home-automation/node-cover-controller.html): moves one blind, curtain or shutter, and confirms it got there.
+- [cover group](https://avantics-hq.github.io/node-red-home-automation/node-cover-group.html): moves several covers as one, honestly reporting each.
+- [cover comfort](https://avantics-hq.github.io/node-red-home-automation/node-cover-comfort-policy.html): keeps a room cool in summer and warm in winter with its cover.
+
+**Home theatre**
+
+- [theatre activity](https://avantics-hq.github.io/node-red-home-automation/node-theatre-activity-controller.html): brings the whole setup to an activity, such as TV or film.
+- [theatre contract](https://avantics-hq.github.io/node-red-home-automation/node-theatre-state-contract.html): activity requests in, retained state and Home Assistant out.
+- [display](https://avantics-hq.github.io/node-red-home-automation/node-display-mode-controller.html): TV, projector warm-up and cool-down, and the screen, in step.
+- [receiver](https://avantics-hq.github.io/node-red-home-automation/node-avr-controller.html): receiver power, input and bounded volume.
+- [source](https://avantics-hq.github.io/node-red-home-automation/node-source-capability-controller.html): knows when the player is really ready.
+- [backlighting](https://avantics-hq.github.io/node-red-home-automation/node-backlighting-controller.html): the TV's backlight, confirmed independently.
+- [activity lighting](https://avantics-hq.github.io/node-red-home-automation/node-activity-lighting-controller.html): sets the room's lights for the activity, and lets go after.
+
+**Home devices**
+
+- [zigbee2mqtt light](https://avantics-hq.github.io/node-red-home-automation/node-z2m-light.html): a Zigbee light or group.
+- [zigbee2mqtt cover](https://avantics-hq.github.io/node-red-home-automation/node-z2m-cover.html): a Zigbee blind or curtain motor.
+- [zigbee2mqtt sensor](https://avantics-hq.github.io/node-red-home-automation/node-z2m-sensor.html): a motion, presence or light sensor.
+- [zigbee2mqtt button](https://avantics-hq.github.io/node-red-home-automation/node-z2m-button.html): a button or remote's presses.
+- [zigbee2mqtt power](https://avantics-hq.github.io/node-red-home-automation/node-z2m-power.html): a plug or meter's power reading.
+- [shelly switch](https://avantics-hq.github.io/node-red-home-automation/node-shelly-switch.html): a Shelly relay as a wall switch or a light.
+- [shelly cover](https://avantics-hq.github.io/node-red-home-automation/node-shelly-cover.html): a Shelly cover module.
+- [shelly power](https://avantics-hq.github.io/node-red-home-automation/node-shelly-power.html): a Shelly channel's power reading.
+- [wled](https://avantics-hq.github.io/node-red-home-automation/node-wled.html): a WLED strip as a light.
+- [everything presence one](https://avantics-hq.github.io/node-red-home-automation/node-everything-presence-one.html): an Everything Presence One sensor.
+- [apollo r pro-1](https://avantics-hq.github.io/node-red-home-automation/node-apollo-r-pro-1.html): an Apollo R PRO-1 sensor.
+- [sony bravia](https://avantics-hq.github.io/node-red-home-automation/node-sony-bravia.html): a Sony Bravia TV's power, over its local API.
+- [denon avr](https://avantics-hq.github.io/node-red-home-automation/node-denon-avr.html): a Denon or Marantz receiver, over its local protocol.
+- [broadlink ir](https://avantics-hq.github.io/node-red-home-automation/node-broadlink-ir.html): a projector's IR power code, from a Broadlink RM4 mini.
+
+**Home house**
+
+- [house schedule](https://avantics-hq.github.io/node-red-home-automation/node-house-schedule.html): one wake and bed time for the whole house (a configuration node).
+- [house schedule mqtt](https://avantics-hq.github.io/node-red-home-automation/node-house-schedule-mqtt.html): the house schedule in Home Assistant.
+- [home location](https://avantics-hq.github.io/node-red-home-automation/node-home-location.html): where the home is, for the sun (a configuration node).
 ## Works with
 
 [Zigbee2MQTT](https://www.zigbee2mqtt.io) lights, covers, buttons, sensors and
@@ -61,7 +115,7 @@ MQTT discovery.
 
 ## Get started in two minutes
 
-1. In Node-RED (5.0 or newer), open **Manage palette → Install** and search for
+1. In Node-RED 5.0 or newer, on Node.js 22.9 or newer, open **Manage palette → Install** and search for
    `@avantics/node-red-home-automation`. Or, from your Node-RED user directory:
 
    ```sh
