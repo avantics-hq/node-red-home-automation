@@ -89,6 +89,7 @@
     "label": "Project",
     "items": [
       {"label": "Releases and upgrading", "href": "releases.html"},
+      {"label": "Release history", "href": "release-history.html"},
       {"label": "Upgrade to 7.0", "href": "upgrade-7.html"},
       {"label": "Roadmap", "href": "roadmap.html"},
       {"label": "Contributing", "href": "https://github.com/avantics-hq/node-red-home-automation/blob/main/CONTRIBUTING.md"}

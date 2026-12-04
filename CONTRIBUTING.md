@@ -72,7 +72,7 @@ The template has the shape; these keep it useful:
 - **Keep it true.** When the change changes, update the description. If a claim
   in it turns out wrong, correct it and say it was wrong.
 - **A release pull request** says which version and which merged pull requests
-  it contains; the README's release notes carry the detail.
+  it contains; the release history page carries the detail.
 
 ### Code origin
 
@@ -157,7 +157,7 @@ and commit both. `npm test` fails when `docs/` doesn't match its build.
 The architecture diagram's source is `docs/images/architecture.mmd`. After
 changing it, run `npm run diagrams` to redraw `architecture.svg` (it runs
 mermaid-cli, which needs a machine where its Chromium starts), and update the
-diagram's alt text in the README.
+diagram's alt text in the README if what it shows has changed.
 
 ## Public reports and dependency updates
 
@@ -216,9 +216,10 @@ with a warning where possible, and is removed in the next major. Cut a release
 when a group of user-noticeable fixes or a feature has merged, not on every
 merge. The version-bump pull request updates every place that names the current
 version: `package.json`, both root entries in `package-lock.json` (`npm version
-<x.y.z> --no-git-tag-version`), the README install line and the version
-placeholder in `.github/ISSUE_TEMPLATE/bug.yml`, and adds the release's notes to
-the README. A major release also adds its section to
+<x.y.z> --no-git-tag-version`) and the version placeholder in
+`.github/ISSUE_TEMPLATE/bug.yml`, and adds the release's notes, newest first, to
+`docs-src/pages/release-history.html`. The README is the project's front page:
+it names no version and carries no release notes. A major release also adds its section to
 `docs-src/pages/releases.html`: what changed and why, what to do when
 upgrading, and what is deprecated for the next major (a test checks each major
 from 5 has one). A release that deprecates something, minor or major, adds it to

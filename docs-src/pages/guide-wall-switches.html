@@ -149,7 +149,7 @@ return msg;</code></pre></div>
 <li><strong>With no baseline, the first report is a press.</strong> On a policy that does not yet know the switch’s state, the first report that is neither retained nor marked <code>baseline</code> counts as a change and sends a single-press <code>TOGGLE</code>. Mark a first read with <code>msg.baseline = true</code>.</li>
 <li><strong>Offline means start again.</strong> After the switch reports unavailable, its first report when it returns re-baselines instead of counting as a press.</li>
 </ul>
-<p>Node context is kept in memory unless you set up a context store, so a restart or redeploy clears the baseline, and the room controller forgets which lights a person set. See <a href="https://github.com/avantics-hq/node-red-home-automation#recommended-setup-a-file-context-store">Recommended setup: a file context store</a>.</p>
+<p>Node context is kept in memory unless you set up a context store, so a restart or redeploy clears the baseline, and the room controller forgets which lights a person set. See <a href="install.html#context-store">Recommended setup: a file context store</a>.</p>
 </section>
 <section id="shelly-switch"><h2>A wall switch through the shelly switch node</h2>
 <p>A wall switch wired to a Gen2-or-later relay in <strong>detached</strong> mode keeps the relay on to power smart bulbs and reports each press over MQTT. The <strong>shelly switch</strong> node turns those reports into this policy’s inputs, with no function nodes: a toggle switch’s flips as edges (the device’s status first, as the baseline), a push button’s presses as actions, and the device going offline or online as availability. It reads the device’s mode and input type itself. To set up the relay and wire the node, see <a href="#shelly-relay">Wire a Shelly relay behind a wall switch</a> and <a href="guide-device-adapters.html#shelly-switch">Wire a shelly switch</a>.</p>
@@ -179,5 +179,5 @@ return msg;</code></pre></div>
 <tr><td><code>switch unavailable</code></td><td>The switch was reported unavailable.</td></tr>
 </tbody></table></div>
 <p>Connect a Debug node to the policy’s output and press the switch: a single press shows a <code>TOGGLE</code> intent; a double press shows the full-brightness <code>ON</code> intent. Then check the room controller’s commands reach the light.</p>
-<p class="caption">Sources: README “Room lighting” and “Room light control”; the switch lighting policy, motion lighting policy, room lighting controller and cover controller help; <code>contract-examples/switch-gestures.mjs</code>; <code>examples/Room lighting.json</code>.</p>
+<p class="caption">Sources: the switch lighting policy, motion lighting policy, room lighting controller and cover controller help; <code>contract-examples/switch-gestures.mjs</code>; <code>examples/Room lighting.json</code>.</p>
 </section>
