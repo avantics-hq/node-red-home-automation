@@ -2005,6 +2005,61 @@ window.DOCS_SEARCH = [
   "text": "The node status shows idle before the first request, then <ready>/<members> confirmed : green when every member is ready, blue otherwise, including idle."
  },
  {
+  "title": "Cover comfort policy",
+  "description": "Messages and settings for the node that keeps a room cool in summer and warm in winter with one cover: shut against the sun when it's hot, open to it when it's cold, closed at night, and never below a safe position while the window is open.",
+  "url": "node-cover-comfort-policy.html",
+  "text": "Messages and settings for the node that keeps a room cool in summer and warm in winter with one cover: shut against the sun when it's hot, open to it when it's cold, closed at night, and never below a safe position while the window is open."
+ },
+ {
+  "title": "Cover comfort policy",
+  "section": "One cover. Cool in summer, warm in winter.",
+  "description": "A cover is the cheapest heating and cooling a house has. The cover comfort policy decides where one cover shou",
+  "url": "node-cover-comfort-policy.html#summary",
+  "text": "A cover is the cheapest heating and cooling a house has. The cover comfort policy decides where one cover should be from the sun on its window, the room’s and outdoor temperatures, the window’s contact and the house’s wake and bed times, and asks its cover controller to move only when that changes. In the palette it is cover comfort under home covers . One policy per cover: a blind and curtains on one window each get their own. A new policy starts in a dry run : its status says what it would do and why, and it moves nothing. Set Mode to On when you’re happy with what it says."
+ },
+ {
+  "title": "Cover comfort policy",
+  "section": "What it decides",
+  "description": "Highest first: The window. While its contact reads open, or is unavailable or not yet read, it asks for nothin",
+  "url": "node-cover-comfort-policy.html#rules",
+  "text": "Highest first: The window. While its contact reads open, or is unavailable or not yet read, it asks for nothing below the Safe position , and a window opened with the cover lower raises it. A cover you moved stays where you put it while the window is open; your own buttons and Home Assistant are never stopped. A window that was open must read closed for a minute before the cover goes lower, so a flapping contact can’t drive it. Your move. A request it didn’t send (a button, Home Assistant) or a hold the controller latched (a hand on the cover) wins until the phase changes: the morning, the evening or bedtime. While the window is open it lasts until the window is shut. Night , from the earlier of sunset and bedtime to the later of sunrise and wake: the Night position . Hot , with the sun on the glass: the Shade position . Hot is the room above the comfort band, or outdoors above it unless the room is cold. Cold , with the sun on the glass: fully open, for its warmth. Otherwise, by day: open, for light. The sun is on the glass while it is within 80° of the window’s Facing and above Sun clears at , as seen through the atmosphere. Temperatures and the sun’s edges have a margin before a decision flips, so a reading at the band’s edge doesn’t make it hunt. It moves at most once in Between moves , and Moves a day times a day (the window, the night and a new phase excepted), for battery motors. A cover that only opens and closes doesn’t shade, closes for the night, and opens where it must stay above the safe position. After a start it reads the cover and the window first (or waits five minutes), then goes to where it wants the cover now, without replaying what it missed. Its state survives a redeploy with a context store configured (see the README’s Recommended setup )."
+ },
+ {
+  "title": "Cover comfort policy",
+  "section": "Inputs",
+  "description": "Input messages Message Payload Meaning msg.theatre , a cover’s target_state The cover controller’s state outpu",
+  "url": "node-cover-comfort-policy.html#inputs",
+  "text": "Input messages Message Payload Meaning msg.theatre , a cover’s target_state The cover controller’s state output Wire the controller’s state output (its output 2) back in: where the cover is, and whose request it follows. msg.source = \"room-temperature\" °C The room’s temperature. A reading older than two hours isn’t used. msg.source = \"outdoor-temperature\" °C Outdoors: counts as hot above the band, and stands in for a missing or stale room reading. msg.source = \"window\" \"open\" , \"closed\" , \"unavailable\" , true or false The window’s contact; true is open. msg.source = \"enabled\" true or false Switches the policy on or off. Off, it asks nothing. Anything else isn’t acted on: it warns once per deploy and says so on its status."
+ },
+ {
+  "title": "Cover comfort policy",
+  "section": "Outputs",
+  "description": "Output messages Port Message Connect to 1 · Requests msg.payload a position from 0 (closed) to 100 (open), res",
+  "url": "node-cover-comfort-policy.html#outputs",
+  "text": "Output messages Port Message Connect to 1 · Requests msg.payload a position from 0 (closed) to 100 (open), respectManual: true , its own source , and msg.comfort = {rule, reason} . Nothing in a dry run. The cover controller’s input."
+ },
+ {
+  "title": "Cover comfort policy",
+  "section": "Settings",
+  "description": "Defaults below are from the editor definition. Positions are 0 closed to 100 open. Editor settings and exact d",
+  "url": "node-cover-comfort-policy.html#settings",
+  "text": "Defaults below are from the editor definition. Positions are 0 closed to 100 open. Editor settings and exact defaults Setting / property Default Meaning Name name · string Empty Its label; without one, its area and cover name. Mode mode · string dry-run dry-run says what it would do and moves nothing; on moves the cover. Location location · home-location None Required: a home location , for the sun. Facing facing · number Empty Required: the compass bearing out of the window, 0 north, 90 east, 180 south, 270 west. Sun clears at minElevation · number 5 Degrees the sun must be above the horizon to be on the glass, over trees or roofs. Schedule houseSchedule · home-house-schedule None A house schedule whose wake and bed times it follows; none: its own. Wake time wakeTime · string 07:00 Its own wake time, with no schedule, in the Node-RED host’s local time. Bed time bedTime · string 23:00 Its own bed time, with no schedule; before noon means after midnight. Comfort from comfortLow · number 19 °C: below this it’s cold. Comfort to comfortHigh · number 23 °C: above this it’s hot. Must be above Comfort from. Takes positions positions · boolean true Off for a cover that only opens and closes. Shade position shadePosition · number 20 Where it shades. Night position nightPosition · number 0 Where it is at night. Window contact hasContact · boolean true Off for a window with no contact: then the window rule doesn’t apply. On, a contact not yet read or unavailable counts as an open window. Safe position safePosition · number 80 The lowest it asks for while the window is open. Between moves dwellMinutes · number 30 Minutes after a move before the next comfort move. Moves a day dailyCap · number 6 Moves a day after which comfort moves stop until tomorrow; its status says so. Area area · string Empty Needed only to publish: names its topics. Cover name coverName · string Empty Needed only to publish: names its topics, home/<area>/cover-comfort/<cover name>/… . Publish homeAssistant · string off off , state or discovery . Broker broker · mqtt-broker None Node-RED’s MQTT broker node, through which it publishes and reads its switch. Discovery prefix discoveryPrefix · string homeassistant Home Assistant’s discovery prefix. Its Home Assistant entities are named after the node ( idScheme = \"node\" ). That is not an editor setting."
+ },
+ {
+  "title": "Cover comfort policy",
+  "section": "MQTT and Home Assistant",
+  "description": "With Publish on and a Broker, it publishes home/<area>/cover-comfort/<cover name>/enabled/state ( ON or OFF ) ",
+  "url": "node-cover-comfort-policy.html#publishing",
+  "text": "With Publish on and a Broker, it publishes home/<area>/cover-comfort/<cover name>/enabled/state ( ON or OFF ) and …/reason/state (what its status says), retained, with availability; it reads …/enabled/set . With discovery, Home Assistant shows a Cover comfort switch and a Cover comfort reason sensor on the policy’s own device."
+ },
+ {
+  "title": "Cover comfort policy",
+  "section": "Status",
+  "description": "What it wants and why, as Home Assistant’s reason: shading: sun on the glass, 24.1 °C , window sensor unavaila",
+  "url": "node-cover-comfort-policy.html#status",
+  "text": "What it wants and why, as Home Assistant’s reason: shading: sun on the glass, 24.1 °C , window sensor unavailable: no lower than 80% , held: moved by hand until 21:21 , night , off . In a dry run it starts dry run and uses a ring. Yellow while it holds for your move, blue for the window, grey when off."
+ },
+ {
   "title": "Theatre activity controller",
   "description": "Message shapes, output ports and settings for the node that owns the whole theatre’s activity. One request drives every target, and the activity is ready only on fresh evidence from each one.",
   "url": "node-theatre-activity-controller.html",

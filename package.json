@@ -85,6 +85,7 @@
       "home-scene": "dist/nodes/scene.js",
       "home-cover-controller": "dist/nodes/cover-controller.js",
       "home-cover-group": "dist/nodes/cover-group.js",
+      "home-cover-comfort-policy": "dist/nodes/cover-comfort-policy.js",
       "home-theatre-activity-controller": "dist/nodes/theatre-activity-controller.js",
       "home-theatre-state-contract": "dist/nodes/theatre-state-contract.js",
       "home-display-mode-controller": "dist/nodes/display-mode-controller.js",

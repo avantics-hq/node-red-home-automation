@@ -40,7 +40,7 @@ In the editor's palette the nodes sit in five categories, by kind:
 |---|---|
 | home devices | zigbee2mqtt light: `home-device-z2m-light`; zigbee2mqtt cover: `home-device-z2m-cover`; zigbee2mqtt sensor: `home-device-z2m-sensor`; zigbee2mqtt power: `home-device-z2m-power`; shelly switch: `home-device-shelly-switch`; shelly cover: `home-device-shelly-cover`; shelly power: `home-device-shelly-power`; wled: `home-device-wled`; everything presence one: `home-device-everything-presence-one`; apollo r pro-1: `home-device-apollo-r-pro-1`; sony bravia: `home-device-sony-bravia`; broadlink ir: `home-device-broadlink-ir`; denon avr: `home-device-denon-avr`; zigbee2mqtt button: `home-device-z2m-button` |
 | home lighting | room lighting: `home-lighting-room-controller`; occupancy: `home-lighting-occupancy`; motion policy: `home-lighting-motion-policy`; switch policy: `home-lighting-switch-policy`; circadian policy: `home-lighting-circadian-policy`; scene: `home-lighting-scene` |
-| home covers | cover: `home-cover-controller`; cover group: `home-cover-group` |
+| home covers | cover: `home-cover-controller`; cover group: `home-cover-group`; cover comfort: `home-cover-comfort-policy` |
 | home theatre | theatre activity: `home-theatre-activity-controller`; theatre contract: `home-theatre-state-contract`; display: `home-theatre-display-controller`; receiver: `home-theatre-avr-controller`; source: `home-theatre-source-controller`; backlighting: `home-theatre-backlighting-controller`; activity lighting: `home-theatre-lighting-controller` |
 | home house | house schedule mqtt: `home-house-schedule-mqtt`, which uses a house schedule (`home-house-schedule`), a configuration node, not in the palette; a home location (`home-location`) is a configuration node too |
 
@@ -337,6 +337,7 @@ Example: [`Cover control.json`](https://github.com/avantics-hq/node-red-home-aut
 |---|---|
 | `home-cover-controller` | Owns one cover's moves (a position cover, or open, close and stop only), confirmed from what it reports, with presets, manual ownership and a moving signal. |
 | `home-cover-group` | Moves several covers as one, with an honest result when only some confirm. |
+| `home-cover-comfort-policy` | Keeps a room cool in summer and warm in winter with one cover: shades against the sun when hot, opens to it when cold, closes at night, never below a safe position while the window is open, and lets your own move stand until the next phase. Starts in a dry run. |
 | `home-device-shelly-cover` | Connects a Shelly Gen2+ cover to a cover controller over the device's own MQTT API. |
 | `home-device-z2m-cover` | Connects a Zigbee2MQTT cover to a cover controller over Zigbee2MQTT's MQTT messages. |
 
