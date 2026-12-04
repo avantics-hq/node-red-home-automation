@@ -2500,6 +2500,33 @@ window.DOCS_SEARCH = [
   "text": "Send it msg.lighting = {kind: \"schedule\", wakeTime, bedTime} : a flow’s input is the package’s own messages, and its MQTT topics are its Broker’s. Since 7.0, a set topic sent by wire (as from an MQTT in node) isn’t acted on: the node warns once per deploy, naming the message to send, and shows topic by wire not used on its status. Its Broker reads the topic itself; remove the MQTT in node. A Status node’s message isn’t acted on either, as the node runs its startup as its Broker connects: it warns once per deploy and shows Status node not used . Remove the Status node."
  },
  {
+  "title": "Home location node",
+  "description": "Settings for the configuration node that holds where the home is, and the sun's position and day worked out from it. It has no wires: nodes that follow the sun choose it.",
+  "url": "node-home-location.html",
+  "text": "Settings for the configuration node that holds where the home is, and the sun's position and day worked out from it. It has no wires: nodes that follow the sun choose it."
+ },
+ {
+  "title": "Home location node",
+  "section": "One place. The sun over it.",
+  "description": "A configuration node, like an MQTT broker: it never appears on the canvas and has no inputs or outputs. Nodes ",
+  "url": "node-home-location.html#summary",
+  "text": "A configuration node, like an MQTT broker: it never appears on the canvas and has no inputs or outputs. Nodes that follow the sun choose it, and Node-RED shares it between them. In the configuration nodes list it shows its name, or “home location”. It has no default place: until both coordinates are set it is an invalid configuration, and says which one is missing or out of range."
+ },
+ {
+  "title": "Home location node",
+  "section": "Settings",
+  "description": "Defaults below are from the editor definition. Coordinates are decimal degrees. Editor settings and exact defa",
+  "url": "node-home-location.html#settings",
+  "text": "Defaults below are from the editor definition. Coordinates are decimal degrees. Editor settings and exact defaults Setting / property Default Meaning Name name · string Empty Labels it in the configuration nodes list. Latitude latitude · number Empty Required. From -90 to 90 , north positive. Longitude longitude · number Empty Required. From -180 to 180 , east positive: west of Greenwich is negative. Two decimal places, about a kilometre, are plenty for the sun, and give away less of your address. The place is saved in your flows, as any setting is."
+ },
+ {
+  "title": "Home location node",
+  "section": "The sun",
+  "description": "The sun is worked out from the solar equations NOAA publishes for its solar calculator (from Meeus, Astronomic",
+  "url": "node-home-location.html#sun",
+  "text": "The sun is worked out from the solar equations NOAA publishes for its solar calculator (from Meeus, Astronomical Algorithms ), written for this package. Everything is in UTC, so a clock change never moves the sun. Position at any moment: its elevation above the horizon, geometric and as seen through the atmosphere (about half a degree higher at the horizon), and its azimuth, clockwise from true north: 90° east, 180° south, 270° west. Day on any date: sunrise, solar noon and sunset, as the top of the sun crosses a sea-level horizon. Near the poles a day can have no sunset or no sunrise; on the first and last days of the midnight sun or the polar night, only one of the two. Accuracy : within a few hundredths of a degree, and a minute for sunrise and sunset, of the US Naval Observatory’s values, at latitudes from the equator to Svalbard and in both hemispheres. Near the poles, where the sun only just clears the horizon, a sunrise or sunset can be two or three minutes out."
+ },
+ {
   "title": "Theatre MQTT contract",
   "description": "The topics, payloads and guarantees of the whole-theatre MQTT contract: one request topic in, retained state topics out, and an optional Home Assistant panel.",
   "url": "contract-theatre-mqtt.html",

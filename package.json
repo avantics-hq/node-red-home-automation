@@ -93,7 +93,8 @@
       "home-backlighting-controller": "dist/nodes/backlighting-controller.js",
       "home-activity-lighting-controller": "dist/nodes/activity-lighting-controller.js",
       "home-house-schedule": "dist/nodes/house-schedule.js",
-      "home-house-schedule-mqtt": "dist/nodes/house-schedule-mqtt.js"
+      "home-house-schedule-mqtt": "dist/nodes/house-schedule-mqtt.js",
+      "home-location": "dist/nodes/home-location.js"
     }
   },
   "devDependencies": {

@@ -42,7 +42,7 @@ In the editor's palette the nodes sit in five categories, by kind:
 | home lighting | room lighting: `home-lighting-room-controller`; occupancy: `home-lighting-occupancy`; motion policy: `home-lighting-motion-policy`; switch policy: `home-lighting-switch-policy`; circadian policy: `home-lighting-circadian-policy`; scene: `home-lighting-scene` |
 | home covers | cover: `home-cover-controller`; cover group: `home-cover-group` |
 | home theatre | theatre activity: `home-theatre-activity-controller`; theatre contract: `home-theatre-state-contract`; display: `home-theatre-display-controller`; receiver: `home-theatre-avr-controller`; source: `home-theatre-source-controller`; backlighting: `home-theatre-backlighting-controller`; activity lighting: `home-theatre-lighting-controller` |
-| home house | house schedule mqtt: `home-house-schedule-mqtt`, which uses a house schedule (`home-house-schedule`), a configuration node, not in the palette |
+| home house | house schedule mqtt: `home-house-schedule-mqtt`, which uses a house schedule (`home-house-schedule`), a configuration node, not in the palette; a home location (`home-location`) is a configuration node too |
 
 Below, they come in five groups by what they do together. Each group has an
 importable example flow (**Import → Examples** in the Node-RED editor).
@@ -149,6 +149,7 @@ Example: [`House schedule.json`](https://github.com/avantics-hq/node-red-home-au
 |---|---|
 | `home-house-schedule` | A configuration node: one wake and bed time for every circadian lighting policy that uses it. |
 | `home-house-schedule-mqtt` | Publishes a house schedule for Home Assistant and changes it from Home Assistant. |
+| `home-location` | A configuration node: where the home is (latitude and longitude), and the sun's position, sunrise and sunset there, worked out from the published solar equations in UTC. |
 
 ### Scenes
 
