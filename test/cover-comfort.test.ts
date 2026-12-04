@@ -26,7 +26,8 @@ interface Simulation {
   facing: number;
   room?: (hour: number) => number | null;
   outdoor?: (hour: number) => number | null;
-  contact?: (hour: number) => ContactState;
+  // By the hour of the day, and the hours since the run began.
+  contact?: (hour: number, elapsed: number) => ContactState;
   config?: Partial<ComfortConfig>;
   // Things that happen at a local time, given the cover then.
   events?: Array<[string, (cover: Cover) => ComfortEvent]>;
@@ -63,7 +64,7 @@ function simulate(options: Simulation) {
       const celsius = reading?.(hour);
       if (celsius !== null && celsius !== undefined) step({kind: "temperature", scope, celsius}, at);
     }
-    step({kind: "contact", state: options.contact?.(hour) ?? "closed"}, at);
+    step({kind: "contact", state: options.contact?.(hour, (at - start) / 3_600_000) ?? "closed"}, at);
     while (pending.length && clock(at) >= pending[0]![0]) {
       const event = pending.shift()![1](cover);
       if (event.kind === "cover") cover = {requestId: event.requestId, source: event.source, position: event.position, observedPosition: event.observedPosition, manual: event.manual};
@@ -194,11 +195,29 @@ test("an open window: the policy goes no lower than the safe position, and a win
     events: [["23:00", () => ({kind: "cover", requestId: "button-4", source: null, position: 0, observedPosition: 0, manual: false})]]});
   assert.deepEqual(held.moves.filter(({time}) => time >= "23:00"), []);
   assert.ok(held.decisions.some(({rule, reason, held: wait}) => rule === "person" && wait === null && /^held: moved by hand until/.test(reason)));
-  // When their hold ends at the next phase change, the floor applies to what the policy then wants: closed by hand at
-  // 21:40 (after sunset, bed 22:30), window opened at 22:00, nothing moves; at bedtime the policy wants night, floored to 80%.
-  const bedtime = simulate({date: "2026-06-21", facing: SOUTH, config: {bedTime: "22:30"}, contact: (h) => (h >= 22 ? "open" : "closed"),
+  // While the window stays open their hold outlasts the phase: closed by hand at 21:40 (after sunset, bed 22:30),
+  // window opened at 22:00: nothing at bedtime. The window closed at 23:10 (shut a minute later): the hold, its phase
+  // passed, ends, and the policy wants night: the cover is already closed, so nothing moves.
+  const bedtime = simulate({date: "2026-06-21", facing: SOUTH, config: {bedTime: "22:30"}, contact: (h) => (h >= 22 && h < 23 + 10 / 60 ? "open" : "closed"),
     events: [["21:40", () => ({kind: "cover", requestId: "button-7", source: null, position: 0, observedPosition: 0, manual: false})]]});
-  assert.deepEqual(bedtime.moves.filter(({time}) => time >= "21:40").map(({time, position, rule}) => [time, position, rule]), [["22:30", 80, "window"]]);
+  assert.deepEqual(bedtime.moves.filter(({time}) => time >= "21:40"), []);
+  assert.ok(bedtime.decisions.some(({reason}) => reason === "held: moved by hand until the window is closed"));
+  assert.equal(bedtime.decisions.at(-1)!.rule, "night");
+  // An unavailable sensor doesn't keep a hold: closed by hand at 21:40, sensor down from 22:00, bedtime ends it and
+  // the policy's night target is floored (H-a): up to 80% at 22:30.
+  const dead = simulate({date: "2026-06-21", facing: SOUTH, config: {bedTime: "22:30"}, contact: (h) => (h >= 22 ? "unavailable" : "closed"),
+    events: [["21:40", () => ({kind: "cover", requestId: "button-8", source: null, position: 0, observedPosition: 0, manual: false})]]});
+  assert.deepEqual(dead.moves.filter(({time}) => time >= "21:40").map(({time, position, rule}) => [time, position, rule]), [["22:30", 80, "window"]]);
+});
+
+test("a window left open keeps a person's hold across the morning; once it's shut, the policy resumes from the phase then", () => {
+  // Closed by hand at 23:00 on the 20th, window opened at 23:30 and forgotten until 12:00 on the 21st.
+  const run = simulate({date: "2026-06-20", facing: SOUTH, room: () => 21, hours: 40,
+    contact: (_hour, elapsed) => (elapsed >= 23.5 && elapsed < 36 ? "open" : "closed"),
+    events: [["23:00", () => ({kind: "cover", requestId: "button-9", source: null, position: 0, observedPosition: 0, manual: false})]]});
+  const after = run.moves.filter(({at}) => at > new Date("2026-06-20T23:00:00").getTime());
+  // Nothing through the night and the morning; once shut (a minute after 12:00), the day's target: open for light.
+  assert.deepEqual(after.map(({time, position, rule}) => [time, position, rule]), [["12:05", 100, "light"]], after.map(({time}) => time).join());
 });
 
 test("a window sensor that's unavailable counts as open (H-a): shading and night stop at the safe position, and the reason names it", () => {
