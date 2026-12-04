@@ -1,0 +1,314 @@
+[
+  {
+    "id": "example-cover-comfort-comment",
+    "type": "comment",
+    "name": "Cover comfort example",
+    "info": "Needs: a Zigbee2MQTT cover on your broker, and your home's latitude and longitude in the home location node.\n\nThe cover comfort policy keeps a room cool in summer and warm in winter with one cover: it shades when the room is hot and the sun is on the glass, opens to the sun when it's cold, closes at night, and never asks for less than the safe position while the window is open. A move you make with a button, Home Assistant or by hand wins until the next morning, evening or bedtime.\n\nIt starts in a dry run: its status says what it would do. Set its Mode to On when you're happy. Wire your room and outdoor temperature sensors and the window's contact in place of the inject nodes.",
+    "x": 160,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "example-cover-comfort-room",
+    "type": "inject",
+    "name": "room 25 \u00b0C",
+    "props": [
+      {
+        "p": "source",
+        "v": "room-temperature",
+        "vt": "str"
+      },
+      {
+        "p": "payload",
+        "v": "25",
+        "vt": "num"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 140,
+    "y": 120,
+    "wires": [
+      [
+        "example-cover-comfort-policy"
+      ]
+    ]
+  },
+  {
+    "id": "example-cover-comfort-outdoor",
+    "type": "inject",
+    "name": "outdoor 27 \u00b0C",
+    "props": [
+      {
+        "p": "source",
+        "v": "outdoor-temperature",
+        "vt": "str"
+      },
+      {
+        "p": "payload",
+        "v": "27",
+        "vt": "num"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 140,
+    "y": 160,
+    "wires": [
+      [
+        "example-cover-comfort-policy"
+      ]
+    ]
+  },
+  {
+    "id": "example-cover-comfort-window-closed",
+    "type": "inject",
+    "name": "window closed",
+    "props": [
+      {
+        "p": "source",
+        "v": "window",
+        "vt": "str"
+      },
+      {
+        "p": "payload",
+        "v": "closed",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 140,
+    "y": 200,
+    "wires": [
+      [
+        "example-cover-comfort-policy"
+      ]
+    ]
+  },
+  {
+    "id": "example-cover-comfort-window-open",
+    "type": "inject",
+    "name": "window open",
+    "props": [
+      {
+        "p": "source",
+        "v": "window",
+        "vt": "str"
+      },
+      {
+        "p": "payload",
+        "v": "open",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 140,
+    "y": 240,
+    "wires": [
+      [
+        "example-cover-comfort-policy"
+      ]
+    ]
+  },
+  {
+    "id": "example-cover-comfort-off",
+    "type": "inject",
+    "name": "switch off",
+    "props": [
+      {
+        "p": "source",
+        "v": "enabled",
+        "vt": "str"
+      },
+      {
+        "p": "payload",
+        "v": "false",
+        "vt": "bool"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 130,
+    "y": 280,
+    "wires": [
+      [
+        "example-cover-comfort-policy"
+      ]
+    ]
+  },
+  {
+    "id": "example-cover-comfort-on",
+    "type": "inject",
+    "name": "switch on",
+    "props": [
+      {
+        "p": "source",
+        "v": "enabled",
+        "vt": "str"
+      },
+      {
+        "p": "payload",
+        "v": "true",
+        "vt": "bool"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 130,
+    "y": 320,
+    "wires": [
+      [
+        "example-cover-comfort-policy"
+      ]
+    ]
+  },
+  {
+    "id": "example-cover-comfort-location",
+    "type": "home-location",
+    "name": "your home",
+    "latitude": "51.5",
+    "longitude": "-0.12"
+  },
+  {
+    "id": "example-cover-comfort-policy",
+    "type": "home-cover-comfort-policy",
+    "name": "",
+    "area": "",
+    "coverName": "",
+    "location": "example-cover-comfort-location",
+    "houseSchedule": "",
+    "wakeTime": "07:00",
+    "bedTime": "23:00",
+    "facing": "180",
+    "minElevation": 5,
+    "comfortLow": 19,
+    "comfortHigh": 23,
+    "positions": true,
+    "shadePosition": 20,
+    "nightPosition": 0,
+    "safePosition": 80,
+    "hasContact": true,
+    "dwellMinutes": 30,
+    "dailyCap": 6,
+    "mode": "dry-run",
+    "homeAssistant": "off",
+    "broker": "",
+    "discoveryPrefix": "homeassistant",
+    "idScheme": "node",
+    "x": 420,
+    "y": 200,
+    "wires": [
+      [
+        "example-cover-comfort-cover"
+      ]
+    ]
+  },
+  {
+    "id": "example-cover-comfort-cover",
+    "type": "home-cover-controller",
+    "name": "",
+    "area": "",
+    "presets": "{}",
+    "positionTolerance": 2,
+    "invert": false,
+    "travelTimeoutMs": 90000,
+    "maxAttempts": 2,
+    "pollMs": 5000,
+    "settleMs": 5000,
+    "x": 660,
+    "y": 200,
+    "wires": [
+      [
+        "example-cover-comfort-adapter"
+      ],
+      [
+        "example-cover-comfort-policy",
+        "example-cover-comfort-state"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "example-cover-comfort-adapter",
+    "type": "home-device-z2m-cover",
+    "name": "",
+    "baseTopic": "zigbee2mqtt",
+    "friendlyName": "<your cover>",
+    "x": 660,
+    "y": 300,
+    "wires": [
+      [
+        "example-cover-comfort-cover"
+      ]
+    ],
+    "broker": "example-mqtt-broker",
+    "publishesThroughOutput": false
+  },
+  {
+    "id": "example-cover-comfort-state",
+    "type": "debug",
+    "name": "cover state",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 890,
+    "y": 200,
+    "wires": []
+  },
+  {
+    "id": "example-mqtt-broker",
+    "type": "mqtt-broker",
+    "name": "your MQTT broker",
+    "broker": "your-mqtt-broker",
+    "port": 1883,
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": 4,
+    "keepalive": 60,
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  }
+]

@@ -54,7 +54,8 @@
     "label": "Cover nodes",
     "items": [
       {"label": "Cover controller", "href": "node-cover-controller.html"},
-      {"label": "Cover group", "href": "node-cover-group.html"}
+      {"label": "Cover group", "href": "node-cover-group.html"},
+      {"label": "Cover comfort policy", "href": "node-cover-comfort-policy.html"}
     ]
   },
   {

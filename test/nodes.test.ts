@@ -21,6 +21,7 @@ import registerRoom from "../nodes/room-controller";
 import registerCircadian from "../nodes/circadian-policy";
 import registerHouse from "../nodes/house-schedule";
 import registerHomeLocation, {type HomeLocation} from "../nodes/home-location";
+import registerCoverComfort from "../nodes/cover-comfort-policy";
 import registerZ2mLight from "../nodes/z2m-light";
 import registerHouseMqtt from "../nodes/house-schedule-mqtt";
 import registerShellyCover from "../nodes/shelly-cover";
@@ -3241,6 +3242,135 @@ test("home location: a config node with the sun for its place; with no place, or
     assert.match(String(invalid.errors.at(-1)), named, JSON.stringify(config));
     assert.equal((invalid as Partial<HomeLocation>).sun, undefined);
   }
+});
+
+// The cover comfort policy's tests run in UK time, as the policy reads the host's local wake and bed times: set for
+// the test, and put back after it.
+function ukTime(t: {after(fn: () => void): void}) {
+  const before = process.env.TZ;
+  process.env.TZ = "Europe/London";
+  t.after(() => {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  });
+}
+
+// A home location, London, as a policy finds its config node.
+function londonLocation(id: string) {
+  const location = new (runtime(registerHomeLocation).Constructor)({id, latitude: "51.5", longitude: "-0.12"});
+  assert.deepEqual(location.errors, []);
+  return id;
+}
+
+// The cover controller's state output, as wired back into a policy.
+const coverState = (requestId: string, source: string | null, observedPosition: number, manual = false) =>
+  ({theatre: {kind: "target_state", target: "cover", requestId, generation: 1, status: "ready", details: {operation: "set_position", position: observedPosition,
+    observedPosition, source}, classification: manual ? "manual_override" : null}});
+
+test("cover comfort policy: invalid without a location or a facing, naming which; a new one starts in a dry run and moves nothing", async (t) => {
+  ukTime(t);
+  for (const [config, named] of [
+    [{facing: "180"}, /choose its Location: a home location configuration node/],
+    [{location: londonLocation("comfort-location-a")}, /facing must be a compass bearing from 0 to 359 degrees/],
+    [{location: "comfort-location-a", facing: "400"}, /facing must be a compass bearing/],
+    [{location: "comfort-location-a", facing: "180", comfortLow: 24, comfortHigh: 22}, /comfort high must be above comfort low/],
+    [{location: "comfort-location-a", facing: "180", homeAssistant: "state", area: "bedroom"}, /cover name is required to publish/]
+  ] as const) {
+    const invalid = new (runtime(registerCoverComfort).Constructor)({id: "comfort-invalid", ...config});
+    assert.match(String(invalid.errors.at(-1)), named, JSON.stringify(config));
+  }
+  t.mock.timers.enable({apis: ["setInterval", "Date"], now: new Date("2026-06-21T14:00:00").getTime()});
+  const comfortRuntime = runtime(registerCoverComfort);
+  // As the editor saves a new one: no area or cover name, not publishing.
+  const node = new comfortRuntime.Constructor({id: "comfort-dry", location: londonLocation("comfort-location-b"), facing: "180", area: "", coverName: ""});
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, []);
+  comfortRuntime.events.emit("flows:started");
+  assert.deepEqual(node.statuses.at(-1), {fill: "grey", shape: "ring", text: "dry run · starting: reading the cover"});
+  await receive(node, coverState("r1", null, 0));
+  const sent = await receive(node, {source: "window", payload: "closed"});
+  // It would open the closed blind for the afternoon, and says so; nothing is sent.
+  assert.deepEqual([sent, node.sent], [[], []]);
+  assert.deepEqual(node.statuses.at(-1), {fill: "green", shape: "ring", text: "dry run: would move to 100%, open for light"});
+});
+
+test("cover comfort policy: asks the cover controller only when its target changes, holds for a person's move, and follows its readings", async (t) => {
+  ukTime(t);
+  t.mock.timers.enable({apis: ["setInterval", "Date"], now: new Date("2026-06-21T14:00:00").getTime()});
+  const comfortRuntime = runtime(registerCoverComfort);
+  const node = new comfortRuntime.Constructor({id: "comfort-on", location: londonLocation("comfort-location-c"), facing: "180", mode: "on"});
+  t.after(() => close(node));
+  comfortRuntime.events.emit("flows:started");
+  const own = "comfort:comfort-on";
+  await receive(node, coverState("r1", null, 0));
+  // Its request: a position, an automatic target, with its own source; the controller numbers it.
+  const asked = await receive(node, {source: "window", payload: false});
+  assert.deepEqual(asked, [[{payload: 100, respectManual: true, source: own, comfort: {rule: "light", reason: "open for light"}}]]);
+  assert.deepEqual(node.statuses.at(-1), {fill: "green", shape: "dot", text: "open for light"});
+  // The controller's answer, its own request: nothing more.
+  assert.deepEqual(await receive(node, coverState("r2", own, 100)), []);
+  // A hot room with the sun on the south glass: shade, once the 30 minutes since its last move have passed.
+  assert.deepEqual(await receive(node, {source: "room-temperature", payload: 26}), []);
+  assert.match((node.statuses.at(-1) as {text: string}).text, /^shading: sun on the glass, 26 °C · waiting: moved recently$/);
+  t.mock.timers.tick(30 * 60_000);
+  assert.deepEqual(node.sent.splice(0).map((out) => (out as Array<{payload: unknown}>)[0]!.payload), [20]);
+  await receive(node, coverState("r3", own, 20));
+  // A button opens it fully: the person's move holds until the evening.
+  assert.deepEqual(await receive(node, coverState("r4", null, 100)), []);
+  assert.deepEqual(node.statuses.at(-1), {fill: "yellow", shape: "dot", text: "held: moved by hand until 21:21"});
+  t.mock.timers.tick(60 * 60_000);
+  assert.deepEqual(node.sent, []);
+  // Switched off by a flow: asks nothing, and says off.
+  await receive(node, {source: "enabled", payload: false});
+  assert.deepEqual(node.statuses.at(-1), {fill: "grey", shape: "dot", text: "off"});
+});
+
+test("cover comfort policy: an input it can't use is said once and noted on its status, never dropped silently", async (t) => {
+  ukTime(t);
+  const node = new (runtime(registerCoverComfort).Constructor)({id: "comfort-inputs", location: londonLocation("comfort-location-d"), facing: "90"});
+  t.after(() => close(node));
+  for (const [msg, note] of [
+    [{payload: "open"}, "input not understood"],
+    [{source: "room-temperature", payload: "warm"}, "room-temperature not a number"],
+    [{source: "window", payload: "ajar"}, "window reading not understood"],
+    [{source: "enabled", payload: "yes"}, "enabled not true or false"]
+  ] as const) {
+    assert.deepEqual(await receive(node, msg), []);
+    assert.ok(node.warnings.some((warning) => String(warning).length > 0), note);
+    assert.match((node.statuses.at(-1) as {text?: string}).text ?? "", new RegExp(note, "i"), note);
+  }
+  assert.equal(node.warnings.length, 4);
+  await receive(node, {payload: "open"});
+  assert.equal(node.warnings.length, 4, "once per deploy");
+});
+
+test("cover comfort policy with a Broker: a Home Assistant switch and a reason sensor; the switch turns it on and off", async (t) => {
+  ukTime(t);
+  t.mock.timers.enable({apis: ["setInterval", "Date"], now: new Date("2026-06-21T14:00:00").getTime()});
+  const {config, broker} = withBroker({id: "comfort-ha", location: londonLocation("comfort-location-e"), facing: "180", area: "Bedroom",
+    coverName: "Blind", homeAssistant: "discovery"});
+  const comfortRuntime = runtime(registerCoverComfort);
+  const node = new comfortRuntime.Constructor(config);
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, []);
+  broker.connect();
+  comfortRuntime.events.emit("flows:started");
+  const published = mqttOut(broker);
+  const entries = published.filter(({topic}) => topic.endsWith("/config")).map(({topic}) => topic).sort();
+  assert.deepEqual(entries, ["homeassistant/sensor/nrha_comfort-ha_cover_comfort_reason/config", "homeassistant/switch/nrha_comfort-ha_cover_comfort/config"]);
+  assert.ok(published.some(({topic, payload}) => topic === "home/bedroom/cover-comfort/blind/availability" && payload === "online"));
+  assert.ok(published.some(({topic, payload}) => topic === "home/bedroom/cover-comfort/blind/enabled/state" && payload === "ON"));
+  // The reason, as its status says it: a dry run says so.
+  assert.ok(published.some(({topic, payload}) => topic === "home/bedroom/cover-comfort/blind/reason/state" && payload === "dry run · starting: reading the cover"));
+  assert.ok(broker.subscriptions.has("home/bedroom/cover-comfort/blind/enabled/set"));
+  // Home Assistant switches it off: the switch's state follows, and the reason says off.
+  const from = broker.published.length;
+  broker.deliver("home/bedroom/cover-comfort/blind/enabled/set", "OFF");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(mqttOut(broker, from).filter(({topic}) => !topic.endsWith("/availability")).map(({topic, payload}) => [topic, payload]), [
+    ["home/bedroom/cover-comfort/blind/enabled/state", "OFF"],
+    ["home/bedroom/cover-comfort/blind/reason/state", "dry run · off"]
+  ]);
 });
 
 test("house schedule: circadian lighting policies using it follow it, at the flow start and at every change, and stop when they close", async (t) => {

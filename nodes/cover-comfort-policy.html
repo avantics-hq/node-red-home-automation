@@ -1,0 +1,155 @@
+<script type="text/javascript">
+  (function () {
+    function clockTime(v) { return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || "")); }
+    function between(low, high) {
+      return function (v) { var text = String(v === undefined || v === null ? "" : v).trim(); return text !== "" && isFinite(Number(text)) && Number(text) >= low && Number(text) <= high; };
+    }
+    function publishing() { return $("#node-input-homeAssistant").length ? $("#node-input-homeAssistant").val() !== "off" : this.homeAssistant === "state" || this.homeAssistant === "discovery"; }
+    RED.nodes.registerType("home-cover-comfort-policy", {
+      category: "home covers",
+      paletteLabel: "cover comfort",
+      color: "#e2d96e",
+      defaults: {
+        name: {value: ""},
+        // Required only to publish, as its topics are named from them.
+        area: {value: "", validate: function (v) { return !publishing.call(this) || /[a-z0-9]/i.test(String(v || "")); }},
+        coverName: {value: "", validate: function (v) { return !publishing.call(this) || /[a-z0-9]/i.test(String(v || "")); }},
+        // Where the home is, for the sun.
+        location: {value: "", type: "home-location", required: true},
+        // The house schedule it follows; none: its own wake and bed times.
+        houseSchedule: {value: "", type: "home-house-schedule", required: false},
+        wakeTime: {value: "07:00", validate: function (v) { return Boolean(this.houseSchedule) || clockTime(v); }},
+        bedTime: {value: "23:00", validate: function (v) { return Boolean(this.houseSchedule) || clockTime(v); }},
+        // The window's compass bearing: no default, as no facing is a sensible one.
+        facing: {value: "", required: true, validate: function (v) { return between(0, 359.999)(v); }},
+        minElevation: {value: 5, required: true, validate: between(0, 89)},
+        comfortLow: {value: 19, required: true, validate: RED.validators.number()},
+        comfortHigh: {value: 23, required: true, validate: function (v) { return RED.validators.number()(v) && Number(v) > Number($("#node-input-comfortLow").val() || this.comfortLow); }},
+        positions: {value: true},
+        shadePosition: {value: 20, required: true, validate: between(0, 100)},
+        nightPosition: {value: 0, required: true, validate: between(0, 100)},
+        safePosition: {value: 80, required: true, validate: between(0, 100)},
+        hasContact: {value: true},
+        dwellMinutes: {value: 30, required: true, validate: between(0, 1440)},
+        dailyCap: {value: 6, required: true, validate: function (v) { return between(1, 1000)(v) && Number(v) % 1 === 0; }},
+        // A new node starts in a dry run: it says what it would do and moves nothing.
+        mode: {value: "dry-run"},
+        homeAssistant: {value: "off"},
+        broker: {value: "", type: "mqtt-broker", required: false},
+        discoveryPrefix: {value: "homeassistant", required: true, validate: function (v) { var prefix = String(v || "").trim().replace(/^\/+|\/+$/g, ""); return Boolean(prefix) && !/[+#]/.test(prefix); }},
+        idScheme: {value: "node"}
+      },
+      oneditprepare: function () {
+        // The broker only while it publishes, the prefix only with discovery.
+        function publishRows(event) {
+          var choice = $("#node-input-homeAssistant").val();
+          $(".publish-broker").toggle(choice !== "off");
+          $(".publish-discovery").toggle(choice === "discovery");
+          // Revalidates the area and name, and the broker when Publish changed: never the
+          // broker from its own change, which would call this again without end (#290).
+          $("#node-input-area, #node-input-coverName").trigger("change");
+          if (!event || event.target.id !== "node-input-broker") $("#node-input-broker").trigger("change");
+        }
+        $("#node-input-homeAssistant, #node-input-broker").on("change", publishRows);
+        publishRows();
+        // Following a house, the times are the house's.
+        function times() {
+          var own = !$("#node-input-houseSchedule").val() || $("#node-input-houseSchedule").val() === "_ADD_";
+          $(".comfort-own-times").toggle(own);
+        }
+        $("#node-input-houseSchedule").on("change", times);
+        times();
+        // A cover that only opens and closes has no shade position.
+        function positions() { $(".comfort-positions").toggle($("#node-input-positions").is(":checked")); }
+        $("#node-input-positions").on("change", positions);
+        positions();
+      },
+      inputs: 1,
+      outputs: 1,
+      outputLabels: ["requests, to the cover controller"],
+      icon: "font-awesome/fa-thermometer-half",
+      label: function () { return this.name || [this.area, this.coverName, "cover comfort"].filter(Boolean).join(" "); }
+    });
+  })();
+</script>
+
+<script type="text/html" data-template-name="home-cover-comfort-policy">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
+  <div class="form-row">
+    <label for="node-input-mode">Mode</label>
+    <select id="node-input-mode">
+      <option value="dry-run">Dry run: say what it would do</option>
+      <option value="on">On: move the cover</option>
+    </select>
+  </div>
+  <div class="form-row"><label for="node-input-location">Location</label><input type="text" id="node-input-location"></div>
+  <div class="form-row"><label for="node-input-facing">Facing (°)</label><input type="text" id="node-input-facing" placeholder="180 for south"></div>
+  <div class="form-row"><label for="node-input-minElevation">Sun clears at (°)</label><input type="number" id="node-input-minElevation"></div>
+  <div class="form-tips">Facing: the compass bearing out of the window, 0 north, 90 east, 180 south, 270 west. Sun clears at: the
+    height the sun must reach to be on the glass over trees, roofs or a balcony.</div>
+  <div class="form-row"><label for="node-input-houseSchedule">Schedule</label><input type="text" id="node-input-houseSchedule"></div>
+  <div class="form-row comfort-own-times"><label for="node-input-wakeTime">Wake time</label><input type="text" id="node-input-wakeTime" placeholder="07:00"></div>
+  <div class="form-row comfort-own-times"><label for="node-input-bedTime">Bed time</label><input type="text" id="node-input-bedTime" placeholder="23:00"></div>
+  <div class="form-row"><label for="node-input-comfortLow">Comfort from (°C)</label><input type="number" id="node-input-comfortLow"></div>
+  <div class="form-row"><label for="node-input-comfortHigh">Comfort to (°C)</label><input type="number" id="node-input-comfortHigh"></div>
+  <div class="form-row"><label for="node-input-positions">Takes positions</label><input type="checkbox" id="node-input-positions" style="display:inline-block; width:auto;"></div>
+  <div class="form-row comfort-positions"><label for="node-input-shadePosition">Shade position %</label><input type="number" id="node-input-shadePosition"></div>
+  <div class="form-row"><label for="node-input-nightPosition">Night position %</label><input type="number" id="node-input-nightPosition"></div>
+  <div class="form-row"><label for="node-input-hasContact">Window contact</label><input type="checkbox" id="node-input-hasContact" style="display:inline-block; width:auto;"></div>
+  <div class="form-row"><label for="node-input-safePosition">Safe position %</label><input type="number" id="node-input-safePosition"></div>
+  <div class="form-tips">Positions are 0 closed to 100 open. While the window is open, or its contact unavailable, the policy asks
+    for nothing below the safe position; your own buttons and Home Assistant are not stopped.</div>
+  <div class="form-row"><label for="node-input-dwellMinutes">Between moves (min)</label><input type="number" id="node-input-dwellMinutes"></div>
+  <div class="form-row"><label for="node-input-dailyCap">Moves a day</label><input type="number" id="node-input-dailyCap"></div>
+  <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area" placeholder="needed when publishing"></div>
+  <div class="form-row"><label for="node-input-coverName">Cover name</label><input type="text" id="node-input-coverName" placeholder="needed when publishing"></div>
+  <div class="form-row">
+    <label for="node-input-homeAssistant">Publish</label>
+    <select id="node-input-homeAssistant">
+      <option value="off">Don't publish</option>
+      <option value="state">MQTT state</option>
+      <option value="discovery">MQTT state and Home Assistant discovery</option>
+    </select>
+  </div>
+  <div class="form-row publish-broker"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
+  <div class="form-tips publish-broker">It publishes its switch and reason, and reads the switch, only through its broker.</div>
+  <div class="form-row publish-discovery"><label for="node-input-discoveryPrefix">Discovery prefix</label><input type="text" id="node-input-discoveryPrefix"></div>
+</script>
+
+<script type="text/html" data-help-name="home-cover-comfort-policy">
+  <p>Keeps a room cool in summer and warm in winter with one cover: shut against the sun when it's hot, open to it when
+    it's cold, closed at night. Wire its output to the cover controller's input, and the cover controller's state output
+    back into it. One policy per cover.</p>
+  <h3>What it decides, highest first</h3>
+  <ol>
+    <li><b>The window.</b> While its contact reads open, or is unavailable, it asks for nothing below the safe position, and
+      a window opened with the cover lower raises it. A cover you moved stays where you put it while the window is open.</li>
+    <li><b>Your move.</b> A button, Home Assistant or a hand on the cover wins until the phase changes (morning, evening,
+      bedtime).</li>
+    <li><b>Night</b>, from the earlier of sunset and bedtime to the later of sunrise and wake: the night position.</li>
+    <li><b>Hot</b> with the sun on the glass: the shade position.</li>
+    <li><b>Cold</b> with the sun on the glass: open, for its warmth.</li>
+    <li>Otherwise, by day: open, for light.</li>
+  </ol>
+  <p>It moves only when its target changes, at most once in <b>Between moves</b> and <b>Moves a day</b> times a day (the window
+    and the phases excepted), for battery motors.</p>
+  <h3>Inputs</h3>
+  <dl class="message-properties">
+    <dt>msg.theatre <span class="property-type">object</span></dt>
+    <dd>The cover controller's state output, wired back: where the cover is, and whose request it follows.</dd>
+    <dt>msg.source = "room-temperature" or "outdoor-temperature" <span class="property-type">string</span></dt>
+    <dd><code>msg.payload</code>: °C. A reading older than two hours isn't used; without the room's, outdoor stands in.</dd>
+    <dt>msg.source = "window" <span class="property-type">string</span></dt>
+    <dd><code>msg.payload</code>: <code>"open"</code>, <code>"closed"</code>, <code>"unavailable"</code>, or true (open) and false (closed).</dd>
+    <dt>msg.source = "enabled" <span class="property-type">string</span></dt>
+    <dd><code>msg.payload</code>: true or false. Off, it asks nothing; your buttons still move the cover.</dd>
+  </dl>
+  <h3>Outputs</h3>
+  <dl class="message-properties">
+    <dt>requests, to the cover controller</dt>
+    <dd><code>msg.payload</code> the position, with <code>respectManual: true</code> and its own <code>source</code>. Nothing in a dry run.</dd>
+  </dl>
+  <h3>Details</h3>
+  <p>A new policy starts in a <b>Dry run</b>: its status says what it would do and why, and it moves nothing. Set <b>Mode</b> to On
+    when you're happy. With a Broker and <b>Publish</b> on, Home Assistant gets a switch for it and a sensor with its reason.</p>
+</script>
