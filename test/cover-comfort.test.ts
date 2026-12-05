@@ -230,7 +230,8 @@ test("a window sensor that's unavailable counts as open (H-a): shading and night
   const read = transitionComfort(undefined, {kind: "cover", requestId: null, source: null, position: null, observedPosition: 100, manual: false}, config, start);
   assert.deepEqual([read.rule, read.reason], ["warming-up", "starting: reading the window contact"]);
   const result = transitionComfort(read.state, {kind: "tick"}, config, start + 5 * 60_000);
-  assert.deepEqual([result.target, result.reason], [80, "window sensor unavailable: no lower than 80%"]);
+  // Never read: as open, no lower than the safe position (the cover, at 100%, is above it).
+  assert.deepEqual([result.target, result.reason], [80, "window not read yet: no lower than 80%"]);
   // A window with no contact wired: no window rule at all.
   const none = transitionComfort(undefined, {kind: "cover", requestId: null, source: null, position: null, observedPosition: 100, manual: false},
     {...config, hasContact: false}, start);
@@ -378,4 +379,28 @@ test("a restart with a saved state: the warm-up begins again, the old cover and 
   const decided = transitionComfort(fresh.state, {kind: "cover", requestId: "button-10", source: null, position: 100, observedPosition: 30, manual: false}, config, at + 90_000);
   assert.equal(decided.state.cover?.observedPosition, 30);
   assert.notEqual(decided.rule, "warming-up");
+});
+
+test("a night restart with the window not yet read leaves a closed blind closed: an unread contact lowers nothing below where the cover is, and raises nothing (#313)", () => {
+  const config: ComfortConfig = {...COMFORT_DEFAULTS, source: "comfort:test", place: LONDON, facing: SOUTH, bedTime: "22:30"};
+  // The window read closed, and night closed the cover; saved, as a file context store keeps it.
+  const evening = simulate({date: "2026-06-21", facing: SOUTH, config: {bedTime: "22:30"}, hours: 24}).state;
+  assert.equal(evening.lastTarget, 0);
+  // Node-RED restarts at 01:00; the cover reads closed, and the contact, reporting only on a change, says nothing.
+  const at = new Date("2026-06-22T01:00:00").getTime();
+  let result = transitionComfort(JSON.parse(JSON.stringify(evening)) as ComfortState, {kind: "start"}, config, at);
+  result = transitionComfort(result.state, {kind: "cover", requestId: "r0", source: "comfort:test", position: 0, observedPosition: 0, manual: false}, config, at + 30_000);
+  // Past the warm-up, every five minutes until morning: nothing asked.
+  for (let minute = 5; minute < 4 * 60; minute += 5) {
+    result = transitionComfort(result.state, {kind: "tick"}, config, at + minute * 60_000);
+    assert.equal(result.request, null, `${minute} minutes after the restart: ${result.reason}`);
+  }
+  // A cover above the safe position at night, window unread: down to the safe position, no lower.
+  let high = transitionComfort(JSON.parse(JSON.stringify(evening)) as ComfortState, {kind: "start"}, config, at);
+  high = transitionComfort(high.state, {kind: "cover", requestId: "r0", source: null, position: 90, observedPosition: 90, manual: false}, config, at + 30_000);
+  high = transitionComfort(high.state, {kind: "tick"}, config, at + 6 * 60_000);
+  assert.deepEqual([high.request?.position, high.reason], [80, "window not read yet: no lower than 80%"]);
+  // Once the contact reports closed, night closes it as usual.
+  const read = transitionComfort(high.state, {kind: "contact", state: "closed"}, config, at + 60 * 60_000);
+  assert.equal(read.target, 0);
 });
