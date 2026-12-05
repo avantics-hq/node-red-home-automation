@@ -110,7 +110,8 @@
         "example-wall-buttons-lights"
       ],
       []
-    ]
+    ],
+    "discoveryPrefix": "homeassistant"
   },
   {
     "id": "example-wall-buttons-lights",

@@ -53,7 +53,8 @@
       ]
     ],
     "broker": "example-mqtt-broker",
-    "receiverCommands": "neutral"
+    "receiverCommands": "neutral",
+    "discoveryPrefix": "homeassistant"
   },
   {
     "id": "example-home-theatre-equipment-denon-avr",

@@ -117,7 +117,8 @@
     ],
     "idScheme": "node",
     "broker": "example-mqtt-broker",
-    "homeAssistant": "off"
+    "homeAssistant": "off",
+    "discoveryPrefix": "homeassistant"
   },
   {
     "id": "example-house-schedule-living-light-main",
@@ -155,7 +156,8 @@
     ],
     "idScheme": "node",
     "broker": "example-mqtt-broker",
-    "homeAssistant": "off"
+    "homeAssistant": "off",
+    "discoveryPrefix": "homeassistant"
   },
   {
     "id": "example-house-schedule-bedroom-light-main",

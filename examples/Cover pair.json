@@ -75,7 +75,8 @@
         "example-cover-pair-right"
       ]
     ],
-    "outputs": 3
+    "outputs": 3,
+    "deadlineSeconds": 120
   },
   {
     "id": "example-cover-pair-pair-result",
@@ -118,7 +119,9 @@
         "example-cover-pair-group"
       ],
       []
-    ]
+    ],
+    "discoveryPrefix": "homeassistant",
+    "topicName": ""
   },
   {
     "id": "example-cover-pair-right",
@@ -145,7 +148,9 @@
         "example-cover-pair-group"
       ],
       []
-    ]
+    ],
+    "discoveryPrefix": "homeassistant",
+    "topicName": ""
   },
   {
     "id": "example-cover-pair-left-commands",

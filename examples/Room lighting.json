@@ -108,7 +108,8 @@
         "example-room-lighting-motion-lighting-policy"
       ]
     ],
-    "broker": "example-mqtt-broker"
+    "broker": "example-mqtt-broker",
+    "discoveryPrefix": "homeassistant"
   },
   {
     "id": "example-room-lighting-motion-lighting-policy",
@@ -126,7 +127,9 @@
         "example-room-lighting-room-lighting-controller"
       ]
     ],
-    "broker": "example-mqtt-broker"
+    "broker": "example-mqtt-broker",
+    "discoveryPrefix": "homeassistant",
+    "maxPauseSeconds": 600
   },
   {
     "id": "example-room-lighting-switch-lighting-policy",
@@ -189,7 +192,8 @@
     ],
     "idScheme": "node",
     "broker": "example-mqtt-broker",
-    "homeAssistant": "off"
+    "homeAssistant": "off",
+    "discoveryPrefix": "homeassistant"
   },
   {
     "id": "example-room-lighting-room-lighting-controller-light-main",
