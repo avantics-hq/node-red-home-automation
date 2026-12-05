@@ -14,7 +14,7 @@ import {spawn} from "node:child_process";
 import {createRequire} from "node:module";
 import {mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {dirname, join, resolve} from "node:path";
-import {fileURLToPath} from "node:url";
+import {fileURLToPath, pathToFileURL} from "node:url";
 
 const [command, dirArgument, outArgument] = process.argv.slice(2);
 if (!["check", "screenshots"].includes(command) || !dirArgument) {
@@ -23,7 +23,10 @@ if (!["check", "screenshots"].includes(command) || !dirArgument) {
 const dir = resolve(dirArgument);
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(join(dir, "package.json"));
-const puppeteer = require("puppeteer");
+// puppeteer is ESM-only: imported from the dir, as require() can't load it
+// before Node 22.12 (the package supports 22.9).
+const puppeteerModule = await import(pathToFileURL(require.resolve("puppeteer")).href);
+const puppeteer = puppeteerModule.default ?? puppeteerModule;
 const packageName = "@avantics/node-red-home-automation";
 const packageDir = dirname(require.resolve(`${packageName}/package.json`));
 const PORT = 18890;
