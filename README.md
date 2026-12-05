@@ -272,7 +272,9 @@ doesn't end the move early. Set the settle time to at least how often the
 motor reports while it travels: otherwise an echo can be confirmed before the
 first travel report arrives. An
 automatic target, such as a position computed from the weather, sets
-`msg.respectManual = true` so it waits while a person's move holds; a target
+`msg.respectManual = true` so it is refused, not queued, while a person's move
+holds (output 2 reports it failed, reason `manual-hold`; the requester asks
+again later); a target
 the cover is already at is confirmed without a command. A button can send
 `msg.stopIfMoving = true` with `"open"` or `"close"` to stop the cover if it is
 moving and do the request otherwise. The cover's availability report
