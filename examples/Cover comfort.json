@@ -29,8 +29,8 @@
     "once": false,
     "onceDelay": 0.1,
     "topic": "",
-    "x": 140,
-    "y": 120,
+    "x": 150,
+    "y": 180,
     "wires": [
       [
         "example-cover-comfort-policy"
@@ -58,8 +58,8 @@
     "once": false,
     "onceDelay": 0.1,
     "topic": "",
-    "x": 140,
-    "y": 160,
+    "x": 150,
+    "y": 220,
     "wires": [
       [
         "example-cover-comfort-policy"
@@ -87,8 +87,8 @@
     "once": false,
     "onceDelay": 0.1,
     "topic": "",
-    "x": 140,
-    "y": 200,
+    "x": 150,
+    "y": 260,
     "wires": [
       [
         "example-cover-comfort-policy"
@@ -116,8 +116,8 @@
     "once": false,
     "onceDelay": 0.1,
     "topic": "",
-    "x": 140,
-    "y": 240,
+    "x": 150,
+    "y": 300,
     "wires": [
       [
         "example-cover-comfort-policy"
@@ -145,8 +145,8 @@
     "once": false,
     "onceDelay": 0.1,
     "topic": "",
-    "x": 130,
-    "y": 280,
+    "x": 140,
+    "y": 340,
     "wires": [
       [
         "example-cover-comfort-policy"
@@ -174,8 +174,8 @@
     "once": false,
     "onceDelay": 0.1,
     "topic": "",
-    "x": 130,
-    "y": 320,
+    "x": 140,
+    "y": 380,
     "wires": [
       [
         "example-cover-comfort-policy"
@@ -215,8 +215,8 @@
     "broker": "",
     "discoveryPrefix": "homeassistant",
     "idScheme": "node",
-    "x": 420,
-    "y": 200,
+    "x": 460,
+    "y": 260,
     "wires": [
       [
         "example-cover-comfort-cover"
@@ -235,8 +235,8 @@
     "maxAttempts": 2,
     "pollMs": 5000,
     "settleMs": 5000,
-    "x": 660,
-    "y": 200,
+    "x": 740,
+    "y": 160,
     "wires": [
       [
         "example-cover-comfort-adapter"
@@ -258,8 +258,8 @@
     "name": "",
     "baseTopic": "zigbee2mqtt",
     "friendlyName": "<your cover>",
-    "x": 660,
-    "y": 300,
+    "x": 1000,
+    "y": 240,
     "wires": [
       [
         "example-cover-comfort-cover"
@@ -280,8 +280,8 @@
     "targetType": "full",
     "statusVal": "",
     "statusType": "auto",
-    "x": 890,
-    "y": 200,
+    "x": 1000,
+    "y": 120,
     "wires": []
   },
   {
