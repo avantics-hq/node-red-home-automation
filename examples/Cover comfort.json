@@ -246,7 +246,11 @@
         "example-cover-comfort-state"
       ],
       []
-    ]
+    ],
+    "discoveryPrefix": "homeassistant",
+    "travelMs": 30000,
+    "marginMs": 10000,
+    "topicName": ""
   },
   {
     "id": "example-cover-comfort-adapter",

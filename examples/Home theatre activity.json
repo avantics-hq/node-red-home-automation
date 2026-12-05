@@ -91,7 +91,8 @@
       [
         "example-home-theatre-activity-theatre-activity-controller"
       ]
-    ]
+    ],
+    "owner": "activity"
   },
   {
     "id": "example-home-theatre-activity-route-by-target",
@@ -310,7 +311,8 @@
       ]
     ],
     "broker": "example-mqtt-broker",
-    "receiverCommands": "neutral"
+    "receiverCommands": "neutral",
+    "discoveryPrefix": "homeassistant"
   },
   {
     "id": "example-home-theatre-activity-denon-avr",

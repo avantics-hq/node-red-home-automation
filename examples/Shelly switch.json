@@ -63,7 +63,8 @@
     ],
     "idScheme": "node",
     "broker": "example-mqtt-broker",
-    "homeAssistant": "off"
+    "homeAssistant": "off",
+    "discoveryPrefix": "homeassistant"
   },
   {
     "id": "example-mqtt-broker",

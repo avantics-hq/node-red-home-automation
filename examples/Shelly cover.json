@@ -103,7 +103,11 @@
       ],
       []
     ],
-    "broker": "example-mqtt-broker"
+    "broker": "example-mqtt-broker",
+    "discoveryPrefix": "homeassistant",
+    "travelMs": 30000,
+    "marginMs": 10000,
+    "topicName": ""
   },
   {
     "id": "example-shelly-cover-adapter",
