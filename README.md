@@ -33,6 +33,28 @@ on your own Node-RED, over your own MQTT broker: no cloud, no extra service.
 - **One wake and bed time for the house,** shared by every room and shown in Home
   Assistant.
 
+## See it in Node-RED
+
+Three of the example flows you can import, running. Each node's status says
+what it is doing.
+
+**Room lighting.** Motion in a dark room: occupancy says occupied, the motion
+policy switches the light on, the room styles it, and circadian lighting sets
+it to the time of day.
+
+![The Room lighting example in the Node-RED editor: motion and light-level injects feed occupancy and the motion policy; the room lighting controller shows "styled · 1 on" and the circadian policy "day · 100% 6500K".](https://avantics-hq.github.io/node-red-home-automation/images/example-room-lighting.png)
+
+**Cover comfort.** A warm room with the sun on a south window, on a June
+afternoon: the policy decides to shade (here in its dry run, saying what it
+would do).
+
+![The Cover comfort example in the Node-RED editor: temperature and window injects feed the cover comfort policy, whose status reads "dry run · shading: sun on the glass, 25 °C", wired to a cover controller and a Zigbee2MQTT cover.](https://avantics-hq.github.io/node-red-home-automation/images/example-cover-comfort.png)
+
+**Scene.** "Exercise mode" holds the room's lights, and ends by request, a
+safety timer, a plug's power dropping, a wall switch or the room going vacant.
+
+![The Scene example in the Node-RED editor: start and end injects, a power plug, a wall switch and a vacancy input feed the "Exercise mode" scene, whose status reads "on · 4h 0m left".](https://avantics-hq.github.io/node-red-home-automation/images/example-scene.png)
+
 ## Why it's different
 
 - **It respects people.** A press on a wall switch, a move in Home Assistant, or a
