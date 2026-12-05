@@ -32,6 +32,27 @@ privately, as described in [SECURITY.md](SECURITY.md), not in a public issue.
    node scripts/node-red-smoke.mjs "$smoke"
    ```
 
+   If you changed an example flow or a node's editor (its dialog, defaults or
+   validation), also run the editor check CI runs: Node-RED 5.0.10 with every
+   example on its own tab, opened in headless Chromium. It fails if a node
+   imports invalid (a warning triangle) or off the canvas, or if an edit
+   dialog raises an error:
+
+   ```sh
+   editor="$(mktemp -d)"
+   npm pack --pack-destination "$editor"
+   (cd "$editor" && npm init -y > /dev/null && \
+     npm install --no-audit --no-fund node-red@5.0.10 puppeteer@25.18.1 ./avantics-node-red-home-automation-*.tgz)
+   node scripts/node-red-editor.mjs check "$editor"
+   ```
+
+   The same setup redraws the docs site's example images
+   (`docs/images/example-*.png`) with
+   `node scripts/node-red-editor.mjs screenshots "$editor"`: run it when an
+   example in them changes. It takes about six minutes, as the cover comfort
+   shot waits out the policy's warm-up on a June afternoon's clock (the
+   screenshot's Node-RED only, `scripts/fake-clock.cjs`).
+
 4. Open a pull request against `main` and fill in the template.
 
 ### Writing a pull request

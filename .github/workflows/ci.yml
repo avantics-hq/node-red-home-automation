@@ -72,6 +72,47 @@ jobs:
           cd "${GITHUB_WORKSPACE}"
           "${RUNNER_TEMP}/gitleaks" git --config .gitleaks.toml --redact --verbose --exit-code 1 --no-banner .
 
+  # The examples in a real Node-RED editor (headless Chromium): every node
+  # valid and on the canvas, every edit dialog opening without an error. Its
+  # own job, not a required check at first; scripts/node-red-editor.mjs.
+  editor-check:
+    runs-on: ubuntu-latest
+    env:
+      # Pinned together: this puppeteer downloads this Chromium, and the
+      # cache is keyed on it.
+      PUPPETEER_VERSION: 25.18.1
+      NODE_RED_VERSION: 5.0.10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.9.0
+          cache: npm
+
+      - name: Cache Chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/puppeteer
+          key: puppeteer-${{ runner.os }}-${{ env.PUPPETEER_VERSION }}
+
+      - name: Build and pack
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+          editor="${RUNNER_TEMP}/node-red-editor"
+          mkdir -p "${editor}"
+          npm pack --pack-destination "${editor}"
+          cd "${editor}"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund "node-red@${NODE_RED_VERSION}" "puppeteer@${PUPPETEER_VERSION}" ./avantics-node-red-home-automation-*.tgz
+
+      - name: Node-RED editor check
+        run: node scripts/node-red-editor.mjs check "${RUNNER_TEMP}/node-red-editor"
+
   private-boundary:
     runs-on: ubuntu-latest
     steps:
