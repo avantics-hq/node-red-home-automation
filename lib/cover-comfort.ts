@@ -7,9 +7,12 @@
 //
 // Positions are 0 closed to 100 open, as the cover controller's. Rules, highest
 // first:
-//   1. The window: while its contact reads open, or is unavailable or unknown
-//      (treated as open), the policy asks for nothing below the safe position.
-//      A window that opens with the cover below it raises the cover to it,
+//   1. The window: while its contact reads open, the policy asks for nothing
+//      below the safe position. While it is unavailable or not yet read (it
+//      may be open), the policy asks for nothing below where the cover is, up
+//      to the safe position, and raises nothing: a dead sensor never raises a
+//      closed blind. A window that opens with the cover below it raises the
+//      cover to it,
 //      unless a person's move holds the cover: theirs stays where they put it,
 //      until the window is shut again even if the phase changes meanwhile.
 //   2. A person's move (any request the policy didn't send, or a hold the
@@ -362,13 +365,16 @@ export function transitionComfort(saved: Partial<ComfortState> | undefined, even
   // Where the cover is; in a dry run, where it would be once it had asked, as
   // the cover never moves.
   const observed = (config.dryRun ? state.lastTarget : null) ?? state.cover?.observedPosition ?? null;
-  // A contact not read since the start (a restart, or a sensor that reports
-  // only on a change) may be open: the policy asks for nothing lower than the
-  // cover is now, and raises nothing for it. Unavailable, or open, floors at
-  // the safe position (#313).
+  // A contact that may be open but can't say so: not read since the start
+  // (a restart, or a sensor that reports only on a change), or unavailable
+  // (a dead sensor). The policy asks for nothing lower than the cover is now,
+  // up to the safe position, and raises nothing for it (#313; the person,
+  // 2026-12-05: a dead sensor doesn't raise a closed blind). Open floors at
+  // the safe position.
   const contactUnread = config.hasContact && state.contact === null;
+  const contactUnsure = contactUnread || (config.hasContact && state.contact?.state === "unavailable");
   const safe = config.positions ? config.safePosition : config.openPosition;
-  const floor = contactUnread && observed !== null ? Math.min(safe, observed) : safe;
+  const floor = contactUnsure && observed !== null ? Math.min(safe, observed) : safe;
   // The window: closed, and if it was just open, for a while.
   const contact = state.contact?.state ?? "unavailable";
   const windowShut = !config.hasContact ||
