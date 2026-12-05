@@ -34,9 +34,9 @@
 </section>
 <section id="v7"><h2>Version 7</h2>
 <h3>7.1: adaptive covers</h3>
-<p><strong>In progress, not yet released.</strong> Nothing to migrate from 7.0: everything in 7.1 is new.</p>
+<p>Nothing to migrate from 7.0: everything in 7.1 is new.</p>
 <ul>
-<li><strong>The cover comfort policy</strong> keeps a room cool in summer and warm in winter with one cover: it shades against the sun when the room is hot, opens to it when it’s cold, closes at night, and never asks for less than a safe position while the window is open. Your own move wins until the next morning, evening or bedtime. It starts in a dry run that says what it would do, and is kind to battery motors. See <a href="guide-covers.html#comfort">Keep the house comfortable</a>.</li>
+<li><strong>The cover comfort policy</strong> keeps a room cool in summer and warm in winter with one cover: it shades against the sun when the room is hot, opens to it when it’s cold, closes at night, and never asks for less than a safe position while the window is open. Your own move wins until the next morning, evening or bedtime. It starts in a dry run that says what it would do, is kind to battery motors, reads the cover again after a restart before it moves anything, and never raises a closed blind because a window sensor has died. See <a href="guide-covers.html#comfort">Keep the house comfortable</a>.</li>
 <li><strong>The home location</strong> configuration node holds where the home is, and works out the sun’s position, sunrise and sunset there from the published solar equations, in UTC.</li>
 <li><strong>A correction:</strong> the covers guide said an automatic request (<code>respectManual</code>) waits while a person’s move holds a cover. It is refused, not kept: the cover controller reports it <code>failed</code> with the reason <code>manual-hold</code>, and the requester asks again later. The controller’s behaviour is unchanged; only the guide, help and reference were wrong.</li>
 </ul>
