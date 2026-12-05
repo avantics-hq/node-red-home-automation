@@ -3325,6 +3325,32 @@ test("cover comfort policy: asks the cover controller only when its target chang
   assert.deepEqual(node.statuses.at(-1), {fill: "grey", shape: "dot", text: "off"});
 });
 
+test("cover comfort policy: redeployed with its saved state (a context store), it reads the cover again before asking anything (#313)", async (t) => {
+  ukTime(t);
+  t.mock.timers.enable({apis: ["setInterval", "Date"], now: new Date("2026-06-21T14:00:00").getTime()});
+  const comfortRuntime = runtime(registerCoverComfort, {}, STORE);
+  const config = {id: "comfort-restart", location: londonLocation("comfort-location-r"), facing: "180", mode: "on"};
+  const first = new comfortRuntime.Constructor(config);
+  comfortRuntime.events.emit("flows:started");
+  await receive(first, coverState("r1", null, 0));
+  const opened = await receive(first, {source: "window", payload: "closed"});
+  assert.deepEqual(opened.map((out) => (out as Array<{payload: unknown}>)[0]!.payload), [100], "the first start opened it");
+  await receive(first, coverState("r2", "comfort:comfort-restart", 100));
+  await close(first);
+  // An hour later, a new start of the same node with its saved state: the cover was moved by hand to 30% meanwhile.
+  t.mock.timers.tick(60 * 60_000);
+  const second = new comfortRuntime.Constructor(config);
+  t.after(() => close(second));
+  comfortRuntime.events.emit("flows:started");
+  assert.deepEqual(second.sent, [], "nothing from the saved reading");
+  assert.deepEqual(second.statuses.at(-1), {fill: "grey", shape: "ring", text: "starting: reading the cover"});
+  assert.deepEqual(await receive(second, {source: "room-temperature", payload: 21}), [], "still reading");
+  // The window, then the cover's fresh reading: now it decides, from 30%.
+  await receive(second, {source: "window", payload: "closed"});
+  const asked = await receive(second, coverState("r9", null, 30));
+  assert.deepEqual(asked.map((out) => (out as Array<{payload: unknown}>)[0]!.payload), [100]);
+});
+
 test("cover comfort policy: an input it can't use is said once and noted on its status, never dropped silently", async (t) => {
   ukTime(t);
   const node = new (runtime(registerCoverComfort).Constructor)({id: "comfort-inputs", location: londonLocation("comfort-location-d"), facing: "90"});

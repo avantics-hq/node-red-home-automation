@@ -7,9 +7,12 @@
 //
 // Positions are 0 closed to 100 open, as the cover controller's. Rules, highest
 // first:
-//   1. The window: while its contact reads open, or is unavailable or unknown
-//      (treated as open), the policy asks for nothing below the safe position.
-//      A window that opens with the cover below it raises the cover to it,
+//   1. The window: while its contact reads open, the policy asks for nothing
+//      below the safe position. While it is unavailable or not yet read (it
+//      may be open), the policy asks for nothing below where the cover is, up
+//      to the safe position, and raises nothing: a dead sensor never raises a
+//      closed blind. A window that opens with the cover below it raises the
+//      cover to it,
 //      unless a person's move holds the cover: theirs stays where they put it,
 //      until the window is shut again even if the phase changes meanwhile.
 //   2. A person's move (any request the policy didn't send, or a hold the
@@ -109,6 +112,11 @@ export type ContactState = "open" | "closed" | "unavailable";
 export type ComfortEvent =
   // Decide now (the node ticks every few minutes).
   | {kind: "tick"}
+  // The node has (re)started: a redeploy or a Node-RED restart, which keeps
+  // a saved state with a context store. The warm-up begins again, and the
+  // cover and window readings from before count as unread; a person's hold,
+  // the last move and the day's moves are kept.
+  | {kind: "start"}
   // The cover controller's state output: its current request and the cover's
   // observed position, and whether it latched a person's move.
   | {kind: "cover"; requestId: string | null; source: string | null; position: number | null; observedPosition: number | null; manual: boolean}
@@ -281,6 +289,11 @@ export function transitionComfort(saved: Partial<ComfortState> | undefined, even
   switch (event.kind) {
     case "tick":
       break;
+    case "start":
+      state.startedAt = now;
+      state.cover = null;
+      state.contact = null;
+      break;
     case "cover": {
       const before = state.cover;
       // A request the policy didn't send, new since it last read the cover, or
@@ -349,16 +362,28 @@ export function transitionComfort(saved: Partial<ComfortState> | undefined, even
   const temperatureNote = room !== null ? `${round(room)} °C` : outdoor !== null
     ? `${round(outdoor)} °C outdoor${state.room ? " (room reading stale)" : ""}` : "no temperature";
 
+  // Where the cover is; in a dry run, where it would be once it had asked, as
+  // the cover never moves.
+  const observed = (config.dryRun ? state.lastTarget : null) ?? state.cover?.observedPosition ?? null;
+  // A contact that may be open but can't say so: not read since the start
+  // (a restart, or a sensor that reports only on a change), or unavailable
+  // (a dead sensor). The policy asks for nothing lower than the cover is now,
+  // up to the safe position, and raises nothing for it (#313; the person,
+  // 2026-12-05: a dead sensor doesn't raise a closed blind). Open floors at
+  // the safe position.
+  const contactUnread = config.hasContact && state.contact === null;
+  const contactUnsure = contactUnread || (config.hasContact && state.contact?.state === "unavailable");
+  const safe = config.positions ? config.safePosition : config.openPosition;
+  const floor = contactUnsure && observed !== null ? Math.min(safe, observed) : safe;
   // The window: closed, and if it was just open, for a while.
   const contact = state.contact?.state ?? "unavailable";
   const windowShut = !config.hasContact ||
     (contact === "closed" && (!state.contact!.afterOpen || now - state.contact!.since >= config.contactSettleMs));
-  const windowNote = contact === "open" ? "window open" : contact === "unavailable"
+  const windowNote = contactUnread ? "window not read yet" : contact === "open" ? "window open" : contact === "unavailable"
     ? "window sensor unavailable" : "window just closed";
 
   // The rules, highest first, for where it wants the cover.
   const full = config.openPosition;
-  const floor = config.positions ? config.safePosition : full;
   let target: number;
   let rule: ComfortRule;
   let reason: string;
@@ -385,9 +410,6 @@ export function transitionComfort(saved: Partial<ComfortState> | undefined, even
     reason = `${windowNote}: no lower than ${floor}%`;
   }
 
-  // Where the cover is; in a dry run, where it would be once it had asked, as
-  // the cover never moves.
-  const observed = (config.dryRun ? state.lastTarget : null) ?? state.cover?.observedPosition ?? null;
   const result = (request: ComfortRequest | null, finalRule: ComfortRule, finalReason: string, held: ComfortResult["held"] = null): ComfortResult => ({
     state, request, dryRun: config.dryRun, target: finalRule === "off" || finalRule === "warming-up" || finalRule === "person" ? null : target,
     rule: finalRule, reason: config.dryRun && request ? `dry run: would move to ${request.position}%, ${finalReason}` : finalReason, held

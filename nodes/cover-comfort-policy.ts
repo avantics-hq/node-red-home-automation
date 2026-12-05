@@ -288,6 +288,8 @@ const registerCoverComfortPolicy: NodeInitializer = (RED) => {
     // waiting on MQTT; the house's times as they change.
     whenFlowsStarted(RED, node, guarded(node, () => {
       const send = node.send.bind(node);
+      // A new start: a saved state's readings are from before it (#313).
+      process({kind: "start"}, send);
       if (house) process({kind: "schedule", ...house.schedule()}, send);
       process({kind: "tick"}, send);
       timer = setInterval(guarded(node, () => process({kind: "tick"}, node.send.bind(node))), TICK_MS);

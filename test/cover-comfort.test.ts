@@ -203,11 +203,11 @@ test("an open window: the policy goes no lower than the safe position, and a win
   assert.deepEqual(bedtime.moves.filter(({time}) => time >= "21:40"), []);
   assert.ok(bedtime.decisions.some(({reason}) => reason === "held: moved by hand until the window is closed"));
   assert.equal(bedtime.decisions.at(-1)!.rule, "night");
-  // An unavailable sensor doesn't keep a hold: closed by hand at 21:40, sensor down from 22:00, bedtime ends it and
-  // the policy's night target is floored (H-a): up to 80% at 22:30.
+  // An unavailable sensor doesn't keep a hold, and doesn't raise the blind either (the person, 2026-12-05): closed by
+  // hand at 21:40, sensor down from 22:00, bedtime ends the hold and the blind stays closed.
   const dead = simulate({date: "2026-06-21", facing: SOUTH, config: {bedTime: "22:30"}, contact: (h) => (h >= 22 ? "unavailable" : "closed"),
     events: [["21:40", () => ({kind: "cover", requestId: "button-8", source: null, position: 0, observedPosition: 0, manual: false})]]});
-  assert.deepEqual(dead.moves.filter(({time}) => time >= "21:40").map(({time, position, rule}) => [time, position, rule]), [["22:30", 80, "window"]]);
+  assert.deepEqual(dead.moves.filter(({time}) => time >= "21:40"), []);
 });
 
 test("a window left open keeps a person's hold across the morning; once it's shut, the policy resumes from the phase then", () => {
@@ -230,7 +230,8 @@ test("a window sensor that's unavailable counts as open (H-a): shading and night
   const read = transitionComfort(undefined, {kind: "cover", requestId: null, source: null, position: null, observedPosition: 100, manual: false}, config, start);
   assert.deepEqual([read.rule, read.reason], ["warming-up", "starting: reading the window contact"]);
   const result = transitionComfort(read.state, {kind: "tick"}, config, start + 5 * 60_000);
-  assert.deepEqual([result.target, result.reason], [80, "window sensor unavailable: no lower than 80%"]);
+  // Never read: as open, no lower than the safe position (the cover, at 100%, is above it).
+  assert.deepEqual([result.target, result.reason], [80, "window not read yet: no lower than 80%"]);
   // A window with no contact wired: no window rule at all.
   const none = transitionComfort(undefined, {kind: "cover", requestId: null, source: null, position: null, observedPosition: 100, manual: false},
     {...config, hasContact: false}, start);
@@ -352,4 +353,68 @@ test("switched off it asks nothing and says off; switched on it decides at once.
   assert.deepEqual(dry.moves.map(({rule}) => rule), ["light", "shade", "light", "night"]);
   assert.ok(dry.decisions.every(({dryRun}) => dryRun));
   assert.ok(dry.decisions.some(({reason}) => /^dry run: would move to 20%, shading: sun on the glass/.test(reason)));
+});
+
+test("a restart with a saved state: the warm-up begins again, the old cover and window readings count as unread, the hold and moves are kept (#313)", () => {
+  const config: ComfortConfig = {...COMFORT_DEFAULTS, source: "comfort:test", place: LONDON, facing: SOUTH};
+  // A day run until 12:30, with a person's move at 12:00: saved, as a file context store keeps it.
+  const before = simulate({date: "2026-06-21", facing: SOUTH, room: summerRoom, outdoor: summerOutdoor, hours: 12.5,
+    events: [["12:00", () => ({kind: "cover", requestId: "button-10", source: null, position: 100, observedPosition: 100, manual: false})]]}).state;
+  const saved = JSON.parse(JSON.stringify(before)) as ComfortState;
+  assert.ok(saved.cover && saved.contact && saved.hold && saved.lastMoveAt !== null);
+  // Node-RED restarts at 13:00 (the cover may have moved meanwhile).
+  const at = new Date("2026-06-21T13:00:00").getTime();
+  const started = transitionComfort(saved, {kind: "start"}, config, at);
+  assert.deepEqual([started.request, started.rule], [null, "warming-up"]);
+  assert.deepEqual([started.state.startedAt, started.state.cover, started.state.contact], [at, null, null]);
+  assert.deepEqual([started.state.hold, started.state.lastMoveAt, started.state.moves], [saved.hold, saved.lastMoveAt, saved.moves]);
+  // A tick before anything is read asks nothing.
+  assert.equal(transitionComfort(started.state, {kind: "tick"}, config, at + 60_000).request, null);
+  // The window and the cover read: the person's hold from before the restart still stands.
+  const shut = transitionComfort(started.state, {kind: "contact", state: "closed"}, config, at + 60_000);
+  const read = transitionComfort(shut.state, {kind: "cover", requestId: "button-10", source: null, position: 100, observedPosition: 30, manual: false}, config, at + 90_000);
+  assert.deepEqual([read.request, read.rule], [null, "person"]);
+  // Without the hold, the fresh reading (30%, moved while Node-RED was down) is what it decides from.
+  const fresh = transitionComfort({...started.state, hold: null}, {kind: "contact", state: "closed"}, config, at + 60_000);
+  const decided = transitionComfort(fresh.state, {kind: "cover", requestId: "button-10", source: null, position: 100, observedPosition: 30, manual: false}, config, at + 90_000);
+  assert.equal(decided.state.cover?.observedPosition, 30);
+  assert.notEqual(decided.rule, "warming-up");
+});
+
+test("a night restart with the window not yet read leaves a closed blind closed: an unread contact lowers nothing below where the cover is, and raises nothing (#313)", () => {
+  const config: ComfortConfig = {...COMFORT_DEFAULTS, source: "comfort:test", place: LONDON, facing: SOUTH, bedTime: "22:30"};
+  // The window read closed, and night closed the cover; saved, as a file context store keeps it.
+  const evening = simulate({date: "2026-06-21", facing: SOUTH, config: {bedTime: "22:30"}, hours: 24}).state;
+  assert.equal(evening.lastTarget, 0);
+  // Node-RED restarts at 01:00; the cover reads closed, and the contact, reporting only on a change, says nothing.
+  const at = new Date("2026-06-22T01:00:00").getTime();
+  let result = transitionComfort(JSON.parse(JSON.stringify(evening)) as ComfortState, {kind: "start"}, config, at);
+  result = transitionComfort(result.state, {kind: "cover", requestId: "r0", source: "comfort:test", position: 0, observedPosition: 0, manual: false}, config, at + 30_000);
+  // Past the warm-up, every five minutes until morning: nothing asked.
+  for (let minute = 5; minute < 4 * 60; minute += 5) {
+    result = transitionComfort(result.state, {kind: "tick"}, config, at + minute * 60_000);
+    assert.equal(result.request, null, `${minute} minutes after the restart: ${result.reason}`);
+  }
+  // A cover above the safe position at night, window unread: down to the safe position, no lower.
+  let high = transitionComfort(JSON.parse(JSON.stringify(evening)) as ComfortState, {kind: "start"}, config, at);
+  high = transitionComfort(high.state, {kind: "cover", requestId: "r0", source: null, position: 90, observedPosition: 90, manual: false}, config, at + 30_000);
+  high = transitionComfort(high.state, {kind: "tick"}, config, at + 6 * 60_000);
+  assert.deepEqual([high.request?.position, high.reason], [80, "window not read yet: no lower than 80%"]);
+  // Once the contact reports closed, night closes it as usual.
+  const read = transitionComfort(high.state, {kind: "contact", state: "closed"}, config, at + 60 * 60_000);
+  assert.equal(read.target, 0);
+});
+
+test("a window sensor that dies never raises a closed blind, and stops the policy lowering one below where it is (the person, 2026-12-05)", () => {
+  // Closed by the policy at sunset; the sensor goes unavailable at 23:00: the blind stays closed all night.
+  const night = simulate({date: "2026-06-21", facing: SOUTH, contact: (h) => (h >= 23 ? "unavailable" : "closed")});
+  assert.deepEqual(night.moves.filter(({time}) => time >= "23:00"), []);
+  // Dead all day, from a blind open at 100%: shading stops at the safe position, 80%, and night at whatever it is then.
+  const day = simulate({date: "2026-06-21", facing: SOUTH, room: summerRoom, outdoor: summerOutdoor, contact: () => "unavailable",
+    cover: {requestId: "earlier", source: null, position: 100, observedPosition: 100, manual: false}});
+  assert.ok(day.moves.every(({position}) => position >= 80), day.moves.map(({time, position}) => `${time} ${position}`).join(", "));
+  assert.ok(day.decisions.some(({reason}) => reason === "window sensor unavailable: no lower than 80%"));
+  // A window that really opens still raises a closed blind to the safe position.
+  const opened = simulate({date: "2026-06-21", facing: SOUTH, contact: (h) => (h >= 23.5 ? "open" : "closed")});
+  assert.deepEqual(opened.moves.filter(({time}) => time >= "23:00").map(({time, position}) => [time, position]), [["23:30", 80]]);
 });

@@ -97,8 +97,9 @@
   <div class="form-row"><label for="node-input-nightPosition">Night position %</label><input type="number" id="node-input-nightPosition"></div>
   <div class="form-row"><label for="node-input-hasContact">Window contact</label><input type="checkbox" id="node-input-hasContact" style="display:inline-block; width:auto;"></div>
   <div class="form-row"><label for="node-input-safePosition">Safe position %</label><input type="number" id="node-input-safePosition"></div>
-  <div class="form-tips">Positions are 0 closed to 100 open. While the window is open, or its contact unavailable, the policy asks
-    for nothing below the safe position; your own buttons and Home Assistant are not stopped.</div>
+  <div class="form-tips">Positions are 0 closed to 100 open. While the window is open, the policy asks for nothing below the safe
+    position; while its contact is unavailable or not yet read, for nothing below where the cover is, and it raises nothing.
+    Your own buttons and Home Assistant are not stopped.</div>
   <div class="form-row"><label for="node-input-dwellMinutes">Between moves (min)</label><input type="number" id="node-input-dwellMinutes"></div>
   <div class="form-row"><label for="node-input-dailyCap">Moves a day</label><input type="number" id="node-input-dailyCap"></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area" placeholder="needed when publishing"></div>
@@ -122,8 +123,10 @@
     back into it. One policy per cover.</p>
   <h3>What it decides, highest first</h3>
   <ol>
-    <li><b>The window.</b> While its contact reads open, or is unavailable, it asks for nothing below the safe position, and
-      a window opened with the cover lower raises it. A cover you moved stays where you put it while the window is open.</li>
+    <li><b>The window.</b> While its contact reads open, it asks for nothing below the safe position, and a window opened with
+      the cover lower raises it. While the contact is unavailable or not yet read, it asks for nothing below where the cover
+      is (up to the safe position) and raises nothing: a dead sensor never raises a closed blind. A cover you moved stays
+      where you put it while the window is open.</li>
     <li><b>Your move.</b> A button, Home Assistant or a hand on the cover wins until the phase changes (morning, evening,
       bedtime).</li>
     <li><b>Night</b>, from the earlier of sunset and bedtime to the later of sunrise and wake: the night position.</li>
