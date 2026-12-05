@@ -109,6 +109,11 @@ export type ContactState = "open" | "closed" | "unavailable";
 export type ComfortEvent =
   // Decide now (the node ticks every few minutes).
   | {kind: "tick"}
+  // The node has (re)started: a redeploy or a Node-RED restart, which keeps
+  // a saved state with a context store. The warm-up begins again, and the
+  // cover and window readings from before count as unread; a person's hold,
+  // the last move and the day's moves are kept.
+  | {kind: "start"}
   // The cover controller's state output: its current request and the cover's
   // observed position, and whether it latched a person's move.
   | {kind: "cover"; requestId: string | null; source: string | null; position: number | null; observedPosition: number | null; manual: boolean}
@@ -280,6 +285,11 @@ export function transitionComfort(saved: Partial<ComfortState> | undefined, even
   // Take in the event.
   switch (event.kind) {
     case "tick":
+      break;
+    case "start":
+      state.startedAt = now;
+      state.cover = null;
+      state.contact = null;
       break;
     case "cover": {
       const before = state.cover;

@@ -353,3 +353,29 @@ test("switched off it asks nothing and says off; switched on it decides at once.
   assert.ok(dry.decisions.every(({dryRun}) => dryRun));
   assert.ok(dry.decisions.some(({reason}) => /^dry run: would move to 20%, shading: sun on the glass/.test(reason)));
 });
+
+test("a restart with a saved state: the warm-up begins again, the old cover and window readings count as unread, the hold and moves are kept (#313)", () => {
+  const config: ComfortConfig = {...COMFORT_DEFAULTS, source: "comfort:test", place: LONDON, facing: SOUTH};
+  // A day run until 12:30, with a person's move at 12:00: saved, as a file context store keeps it.
+  const before = simulate({date: "2026-06-21", facing: SOUTH, room: summerRoom, outdoor: summerOutdoor, hours: 12.5,
+    events: [["12:00", () => ({kind: "cover", requestId: "button-10", source: null, position: 100, observedPosition: 100, manual: false})]]}).state;
+  const saved = JSON.parse(JSON.stringify(before)) as ComfortState;
+  assert.ok(saved.cover && saved.contact && saved.hold && saved.lastMoveAt !== null);
+  // Node-RED restarts at 13:00 (the cover may have moved meanwhile).
+  const at = new Date("2026-06-21T13:00:00").getTime();
+  const started = transitionComfort(saved, {kind: "start"}, config, at);
+  assert.deepEqual([started.request, started.rule], [null, "warming-up"]);
+  assert.deepEqual([started.state.startedAt, started.state.cover, started.state.contact], [at, null, null]);
+  assert.deepEqual([started.state.hold, started.state.lastMoveAt, started.state.moves], [saved.hold, saved.lastMoveAt, saved.moves]);
+  // A tick before anything is read asks nothing.
+  assert.equal(transitionComfort(started.state, {kind: "tick"}, config, at + 60_000).request, null);
+  // The window and the cover read: the person's hold from before the restart still stands.
+  const shut = transitionComfort(started.state, {kind: "contact", state: "closed"}, config, at + 60_000);
+  const read = transitionComfort(shut.state, {kind: "cover", requestId: "button-10", source: null, position: 100, observedPosition: 30, manual: false}, config, at + 90_000);
+  assert.deepEqual([read.request, read.rule], [null, "person"]);
+  // Without the hold, the fresh reading (30%, moved while Node-RED was down) is what it decides from.
+  const fresh = transitionComfort({...started.state, hold: null}, {kind: "contact", state: "closed"}, config, at + 60_000);
+  const decided = transitionComfort(fresh.state, {kind: "cover", requestId: "button-10", source: null, position: 100, observedPosition: 30, manual: false}, config, at + 90_000);
+  assert.equal(decided.state.cover?.observedPosition, 30);
+  assert.notEqual(decided.rule, "warming-up");
+});
