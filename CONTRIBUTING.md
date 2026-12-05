@@ -53,6 +53,14 @@ privately, as described in [SECURITY.md](SECURITY.md), not in a public issue.
    shot waits out the policy's warm-up on a June afternoon's clock (the
    screenshot's Node-RED only, `scripts/fake-clock.cjs`).
 
+   A node's **Broker** setting uses Node-RED's own MQTT broker config node
+   through the calls its MQTT in and out nodes make, which aren't a documented
+   API (`nodes/mqtt-broker-link.ts`). That is why CI runs the smoke against both
+   ends of the supported range, Node-RED 5.0.0 and the newest 5.x: if a Node-RED
+   release changes those calls, pin the supported range below it and patch the
+   link. Only the core MQTT broker config node is supported; the install guide
+   says so to users.
+
 4. Open a pull request against `main` and fill in the template.
 
 ### Writing a pull request
@@ -72,7 +80,7 @@ The template has the shape; these keep it useful:
 - **Keep it true.** When the change changes, update the description. If a claim
   in it turns out wrong, correct it and say it was wrong.
 - **A release pull request** says which version and which merged pull requests
-  it contains; the README's release notes carry the detail.
+  it contains; the release history page carries the detail.
 
 ### Code origin
 
@@ -157,7 +165,7 @@ and commit both. `npm test` fails when `docs/` doesn't match its build.
 The architecture diagram's source is `docs/images/architecture.mmd`. After
 changing it, run `npm run diagrams` to redraw `architecture.svg` (it runs
 mermaid-cli, which needs a machine where its Chromium starts), and update the
-diagram's alt text in the README.
+diagram's alt text in the README if what it shows has changed.
 
 ## Public reports and dependency updates
 
@@ -216,9 +224,10 @@ with a warning where possible, and is removed in the next major. Cut a release
 when a group of user-noticeable fixes or a feature has merged, not on every
 merge. The version-bump pull request updates every place that names the current
 version: `package.json`, both root entries in `package-lock.json` (`npm version
-<x.y.z> --no-git-tag-version`), the README install line and the version
-placeholder in `.github/ISSUE_TEMPLATE/bug.yml`, and adds the release's notes to
-the README. A major release also adds its section to
+<x.y.z> --no-git-tag-version`) and the version placeholder in
+`.github/ISSUE_TEMPLATE/bug.yml`, and adds the release's notes, newest first, to
+`docs-src/pages/release-history.html`. The README is the project's front page:
+it names no version and carries no release notes. A major release also adds its section to
 `docs-src/pages/releases.html`: what changed and why, what to do when
 upgrading, and what is deprecated for the next major (a test checks each major
 from 5 has one). A release that deprecates something, minor or major, adds it to

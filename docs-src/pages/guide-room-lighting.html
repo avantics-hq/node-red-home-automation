@@ -4,7 +4,7 @@
  "description": "",
  "htmlTitle": "Light your first room · Node-RED Home Automation"
 }-->
-<div class="meta"><span class="tag">Guide</span><span class="tag">Your first room</span><span class="tag">Lights over MQTT</span><a class="tag" href="https://github.com/avantics-hq/node-red-home-automation#room-light-control">README: Room light control →</a></div>
+<div class="meta"><span class="tag">Guide</span><span class="tag">Your first room</span><span class="tag">Lights over MQTT</span><a class="tag" href="node-room-controller.html#control-state">Control states →</a></div>
 <section id="before"><h2>Before you wire it</h2>
 <p>One room lighting controller owns one room’s lights. In the palette it is <strong>room lighting</strong> under <strong>home lighting</strong>; on the canvas it shows as “lighting controller”, or “&lt;area&gt; lighting controller” once you give it an area. It is the only node that sends commands to those lights. The policies in front of it (motion, wall switches, activities) send it requests, called <em>intents</em>, and never command a light themselves.</p>
 <ul>
@@ -17,7 +17,7 @@
 <div class="code-block"><div class="code-label"><span>settings.js · keep node context on disk</span></div><pre><code>contextStorage: {
     default: { module: "localfilesystem" }
 },</code></pre></div>
-<p>The file store writes changes to disk every 30 seconds by default, so a change made just before Node-RED stops can still be lost. The <a href="https://github.com/avantics-hq/node-red-home-automation#recommended-setup-a-file-context-store">README’s recommended setup</a> lists what each node forgets without it.</p>
+<p>The file store writes changes to disk every 30 seconds by default, so a change made just before Node-RED stops can still be lost. The <a href="install.html#context-store">install guide’s context store setup</a> lists what each node forgets without it.</p>
 <aside class="callout neutral"><strong>Home Assistant is optional.</strong><p>The room works with no Home Assistant at all. If you use it, it is a view and a control panel: its switches send MQTT messages the controller acts on, and the controller still commands the lights directly. See <a href="guide-home-assistant.html">Home Assistant</a>.</p></aside>
 </section>
 <section id="wiring"><h2>Wire the room</h2>
@@ -83,7 +83,7 @@ return msg;</code></pre></div>
 return msg;</code></pre></div>
 <p><code>enabled</code> is <code>true</code> or <code>false</code>; anything else is refused with a warning. Sleep mode holds the lights at the sleep settings, whatever the time. To share one wake and bed time across rooms, choose a house schedule as the policy’s <strong>Schedule</strong>; see <a href="guide-house-schedule.html">House schedule</a>.</p>
 <p>A light that only switches on and off can be marked <code>"onOffOnly": true</code> in Targets JSON: it is never sent brightness, colour or a transition, and styles skip it.</p>
-<aside class="callout"><strong>From 5.x: migrate every room.</strong><p>Every room controller saved before 6.0 still has its circadian settings, which moved to the policy, and shows as an invalid configuration until migrated. Add a circadian lighting policy wired into the room, set its fields to the room’s old settings (the room’s edit dialog lists them, field by field), then open the room, click <strong>Done</strong> and deploy both together. A room that should stay unstyled needs only the last step. See the README’s 6.0.0 notes.</p></aside>
+<aside class="callout"><strong>From 5.x: migrate every room.</strong><p>Every room controller saved before 6.0 still has its circadian settings, which moved to the policy, and shows as an invalid configuration until migrated. Add a circadian lighting policy wired into the room, set its fields to the room’s old settings (the room’s edit dialog lists them, field by field), then open the room, click <strong>Done</strong> and deploy both together. A room that should stay unstyled needs only the last step. See the <a href="release-history.html#600">6.0.0 release notes</a>.</p></aside>
 </section>
 <section id="manual"><h2>Leave a person’s change alone</h2>
 <p>Each light has one control state, and a style only touches lights that are <code>in-control</code>:</p>
@@ -128,5 +128,5 @@ return msg;</code></pre></div>
 </tbody></table></div>
 <p>Wire a Debug node to the controller’s light commands output (its first) to see each command as <code>msg.light</code>, naming the target and the source that asked for it. The light’s node publishes to <code>&lt;base&gt;/&lt;name&gt;/set</code> itself, through its Broker, with a payload such as <code>{state: "ON", brightness, color_temp, transition}</code>: watch that topic with an MQTT client.</p>
 <aside class="callout neutral"><strong>After a restart without a context store,</strong><p>the room leaves every light as it is: a style restyles a light only once an intent or release names it, someone switches it on with a bare ON, or circadian lighting is switched on. To bring a light that is on back into step, switch circadian lighting on, or let motion or a wall switch name it.</p></aside>
-<p class="caption">Sources: README Room lighting, Room light control and Recommended setup; room lighting controller editor settings and help; examples/Room lighting.json; observation tagging and status text from the room lighting controller source.</p>
+<p class="caption">Sources: room lighting controller editor settings and help; examples/Room lighting.json; observation tagging and status text from the room lighting controller source.</p>
 </section>

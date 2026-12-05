@@ -24,5 +24,5 @@
 **Checklist**
 
 - [ ] No private details: hosts, IP addresses, coordinates, Home Assistant entity IDs, flow exports or credentials
-- [ ] README, node help text and examples updated where behaviour or messages changed
+- [ ] Docs pages, node help text and examples updated where behaviour or messages changed (the README too, if it describes what changed)
 - [ ] Pages roadmap card updated if this changes a milestone's state
