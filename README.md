@@ -78,7 +78,7 @@ safety timer, a plug's power dropping, a wall switch or the room going vacant.
 
 ## Included nodes
 
-Thirty-seven nodes in six groups of the Node-RED palette. Each links to its
+Thirty-eight nodes in six groups of the Node-RED palette. Each links to its
 reference page; each group has an example flow to import.
 
 **Home lighting**
@@ -128,6 +128,7 @@ reference page; each group has an example flow to import.
 
 - [device health policy](https://avantics-hq.github.io/node-red-home-automation/node-device-health-policy.html): alerts for Zigbee devices offline or low on battery.
 - [alert hub](https://avantics-hq.github.io/node-red-home-automation/node-alert-hub.html): every alert in one place: told once, repeated until acknowledged, quiet at night.
+- [open too long](https://avantics-hq.github.io/node-red-home-automation/node-open-too-long.html): an alert when a door or window stays open too long, or is open at bedtime.
 
 **Home house**
 
