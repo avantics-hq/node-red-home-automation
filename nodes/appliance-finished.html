@@ -18,6 +18,9 @@
         }},
         idleMinutes: {value: 5, required: true, validate: range(0, 720)},
         clearAfterMinutes: {value: 60, required: true, validate: range(0, 10080)},
+        // What it follows: its power (from a power node) or its reported state.
+        // Missing (saved before): power.
+        input: {value: "power", validate: function (v) { return v === undefined || v === "power" || v === "state"; }},
         severity: {value: "info", validate: function (v) { return v === undefined || v === "info" || v === "warning" || v === "urgent"; }}
       },
       inputs: 1,
@@ -26,22 +29,30 @@
       outputLabels: ["alerts raised and cleared (msg.alert)"],
       icon: "font-awesome/fa-check-circle",
       label: function () { return this.name ? this.name + " finished" : "appliance finished"; },
-      paletteLabel: "appliance finished"
+      paletteLabel: "appliance finished",
+      oneditprepare: function () {
+        if (!this.input) $("#node-input-input").val("power");
+        function show() { $(".home-appliance-power").toggle($("#node-input-input").val() !== "state"); }
+        $("#node-input-input").on("change", show);
+        show();
+      }
     });
   })();
 </script>
 
 <script type="text/html" data-template-name="home-alerts-appliance-finished">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name" placeholder="Dishwasher"></div>
-  <div class="form-row"><label for="node-input-startWatts">Running</label>at or above <input type="text" id="node-input-startWatts" style="width: 60px;"> W for
+  <div class="form-row"><label for="node-input-input">Input</label><select id="node-input-input">
+    <option value="power">its power, from a power node</option><option value="state">its reported state: running, finished, idle</option></select></div>
+  <div class="form-row home-appliance-power"><label for="node-input-startWatts">Running</label>at or above <input type="text" id="node-input-startWatts" style="width: 60px;"> W for
     <input type="text" id="node-input-startMinutes" style="width: 50px;"> min</div>
-  <div class="form-row"><label for="node-input-idleWatts">Finished</label>below <input type="text" id="node-input-idleWatts" style="width: 60px;"> W for
+  <div class="form-row home-appliance-power"><label for="node-input-idleWatts">Finished</label>below <input type="text" id="node-input-idleWatts" style="width: 60px;"> W for
     <input type="text" id="node-input-idleMinutes" style="width: 50px;"> min</div>
   <div class="form-row"><label for="node-input-clearAfterMinutes">Clear after</label><input type="text" id="node-input-clearAfterMinutes" style="width: 60px;"> min (0: never)</div>
   <div class="form-row"><label for="node-input-severity">Severity</label><select id="node-input-severity">
     <option value="info">info</option><option value="warning">warning</option><option value="urgent">urgent</option></select></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area" placeholder="optional: a label for its alert"></div>
-  <div class="form-tips">Finished's minutes ride over a dip mid-cycle: make them longer than the appliance's longest pause. A
+  <div class="form-tips home-appliance-power">Finished's minutes ride over a dip mid-cycle: make them longer than the appliance's longest pause. A
     dishwasher draws only a few watts while drying, and a washer pauses to soak: give those 20 to 30 minutes.</div>
 </script>
 
@@ -60,6 +71,12 @@
   </ul>
   <p>Power nodes send only a change, so it judges time on its own minute timer from the last reading. Its state is kept
     in its context, so a run carries on across a restart; that needs a context store set in Node-RED's settings.</p>
+  <h3>Input: its reported state</h3>
+  <p>For an appliance that reports its own state (through its maker's integration), set <b>Input</b> to its reported
+    state and send <code>msg.payload</code> <code>"running"</code>, <code>"finished"</code> or <code>"idle"</code> (or
+    <code>{source: "state", payload}</code>). Finished, after running, raises the same alert with the run time; idle just
+    resets. The watts and minutes aren't used. Power is refused in this mode, and a state in power mode, each said once
+    per deploy.</p>
   <h3>Input</h3>
   <p><code>msg.power = {kind: "observed", watts}</code>, from a power node. To acknowledge: <code>msg.payload =
     "acknowledge"</code>, or <code>msg.alert = {kind: "acknowledge", id}</code> with its id (or <code>all: true</code>), as

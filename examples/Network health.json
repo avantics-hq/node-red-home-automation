@@ -222,7 +222,8 @@
       [
         "example-network-health-hub"
       ]
-    ]
+    ],
+    "input": "power"
   },
   {
     "id": "example-network-health-leak-sensor",
