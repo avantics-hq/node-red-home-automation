@@ -5,7 +5,7 @@
 // (a sensor), plus availability. Opt-in, as every publishing node's (see
 // publishing-node.ts).
 
-import type {TraceEntry} from "./bounded-trace";
+import {refusal, type TraceEntry} from "./bounded-trace";
 import {areaId, homeTopic} from "./topic-names";
 import {
   discoveryEntry,
@@ -89,6 +89,9 @@ export function comfortInbound(
     ({enabled: null, traces: [{event: "enabled-set", outcome: "ignored", reason, details}]});
   if (msg.retain === true) return ignored("retained-message");
   const requested = typeof msg.payload === "string" ? msg.payload.trim().toUpperCase() : "";
-  if (requested !== "ON" && requested !== "OFF") return ignored("not-on-or-off", {payload: msg.payload});
+  if (requested !== "ON" && requested !== "OFF") {
+    return {enabled: null, traces: [refusal("enabled-set", "not-on-or-off", {warning: `${comfortEnabledTopic(config, "set")} takes ON or OFF, not ${JSON.stringify(msg.payload)}: not acted on`,
+      note: "set not ON or OFF"}, {payload: msg.payload})]};
+  }
   return {enabled: requested === "ON", traces: []};
 }

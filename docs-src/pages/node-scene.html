@@ -19,7 +19,7 @@
 <tr><td>Startup</td><td><code>msg.scene = {kind: "startup"}</code></td><td>Announces its switch again, and renews its pause while on.</td></tr>
 <tr><td><code>msg.status</code> from a Status node</td><td>Any</td><td>Not acted on since 7.0: a scene still on renews its pause as the flows start, and it announces as its <strong>Broker</strong> connects. It warns once per deploy and shows <code>Status node not used</code> on its status. Remove the Status node.</td></tr>
 </tbody></table></div>
-<p>Anything else is ignored, with a trace.</p>
+<p>Anything else isn’t acted on, and is said: a warning once per deploy and <code>input not understood</code> on its status. On its Home Assistant set topic, anything but <code>ON</code> or <code>OFF</code> is said the same way (<code>set not ON or OFF</code>).</p>
 </section>
 <section id="outputs"><h2>Outputs</h2><p>Its third output, which sent its MQTT publications to an MQTT out before 7.0, is gone: it publishes through its <strong>Broker</strong>. Delete the MQTT out it fed.</p>
 <div class="table-wrap" role="region" aria-label="Two output ports; scroll horizontally on a phone" tabindex="0"><table><caption>Two output ports</caption><thead><tr><th scope="col">Port</th><th scope="col">Message</th><th scope="col">Connect to</th></tr></thead><tbody>

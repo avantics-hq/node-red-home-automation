@@ -20,6 +20,19 @@ export interface TraceEntry<Details = Record<string, unknown>> {
   outcome: string;
   reason: string | null;
   details: Details;
+  // A refusal the node must show (no silent drops): runReducer says it in a
+  // warning once per deploy and a note on its status. Not stored.
+  notice?: Notice;
+}
+
+export interface Notice {
+  warning: string;
+  note: string;
+}
+
+// A refusal as a trace that is always shown (see runReducer).
+export function refusal<Details extends Record<string, unknown>>(event: string, reason: string, notice: Notice, details: Details = {} as Details): TraceEntry<Details> {
+  return {event, outcome: "ignored", reason, details, notice};
 }
 
 export interface TraceInput {

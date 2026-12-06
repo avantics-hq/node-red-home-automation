@@ -103,8 +103,8 @@
   <h3>Inputs</h3>
   <dl class="message-properties">
     <dt>topic = home/&lt;name&gt;/schedule/wake-time/set or bed-time/set</dt><dd>a time from Home Assistant, read
-      through its Broker; sent by wire, not acted on (see By wire). Retained messages and anything but a time are
-      ignored.</dd>
+      through its Broker; sent by wire, not acted on (see By wire). Retained messages are ignored; anything else that
+      isn't a time is said: a warning once per deploy and <code>set not a time</code> on its status.</dd>
     <dt>lighting</dt><dd><code>{kind: "schedule", wakeTime, bedTime}</code>, each <code>HH:MM</code> and either one
       alone: new times for the schedule.</dd>
     <dt>source = "startup"</dt><dd>announce again, as after the broker reconnects.</dd>

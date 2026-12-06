@@ -10,7 +10,7 @@
 // A room usually has several covers, so each is named in its topics:
 // home/<area>/cover/<name>/..., apart from the device's own topics.
 
-import type {TraceEntry} from "./bounded-trace";
+import {refusal, type TraceEntry} from "./bounded-trace";
 import type {CoverView} from "./cover-models";
 import {
   discoveryEntry,
@@ -132,10 +132,16 @@ export function coverInbound(
   const text = typeof msg.payload === "string" ? msg.payload.trim() : typeof msg.payload === "number" ? String(msg.payload) : "";
   if (command) {
     const requested = text.toUpperCase();
-    if (requested !== "OPEN" && requested !== "CLOSE" && requested !== "STOP") return ignored("not-open-close-or-stop", {payload: text});
+    if (requested !== "OPEN" && requested !== "CLOSE" && requested !== "STOP") {
+      return {request: null, traces: [refusal(event, "not-open-close-or-stop", {warning: `${coverCommandTopic(config)} takes OPEN, CLOSE or STOP, not ${JSON.stringify(text)}: not acted on`,
+        note: "set not OPEN, CLOSE or STOP"}, {payload: text})]};
+    }
     return {request: requested.toLowerCase(), traces: []};
   }
   const value = text === "" ? NaN : Number(text);
-  if (!Number.isFinite(value) || value < 0 || value > 100) return ignored("not-a-position", {payload: text});
+  if (!Number.isFinite(value) || value < 0 || value > 100) {
+    return {request: null, traces: [refusal(event, "not-a-position", {warning: `${coverSetPositionTopic(config)} takes a position, 0 to 100, not ${JSON.stringify(text)}: not acted on`,
+      note: "position set not 0-100"}, {payload: text})]};
+  }
   return {request: Math.round(value), traces: []};
 }

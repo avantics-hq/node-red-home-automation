@@ -27,7 +27,16 @@ export const NOT_PUBLISHING_WARNING = "Publish is on but this node has no Broker
 export const STATUS_NODE_REFUSED = "a Status node's message isn't used: since 7.0 a node runs its startup as its Broker " +
   "connects. Remove the Status node";
 
-export function inputNotice(node: Node, trace: TraceMetadata) {
+export type Tell = (reason: string, warning: string, note: string, details?: Record<string, unknown>, traced?: boolean, untilStatus?: boolean) => void;
+
+// One notice per node, whoever asks for it (the node itself, or runReducer
+// showing a reducer's refusal): one set of notes on its status, and one
+// warning per reason per deploy.
+const notices = new WeakMap<Node, Tell>();
+
+export function inputNotice(node: Node, trace: TraceMetadata): Tell {
+  const existing = notices.get(node);
+  if (existing) return existing;
   const warned = new Set<string>();
   // The notes in order of first appearance, and the node's own last status.
   const notes: string[] = [];
@@ -54,7 +63,7 @@ export function inputNotice(node: Node, trace: TraceMetadata) {
   // untilStatus: said when the node starts, before it may have a status the
   // notice has seen: the note waits for the node's next status rather than
   // hiding the one it set first.
-  return function tell(reason: string, warning: string, note: string, details: Record<string, unknown> = {}, traced = true, untilStatus = false) {
+  const tell: Tell = (reason, warning, note, details = {}, traced = true, untilStatus = false) => {
     if (traced) appendTrace(node.context(), trace, [{event: "input", outcome: "ignored", reason, details}]);
     if (warned.has(reason)) return;
     warned.add(reason);
@@ -67,4 +76,6 @@ export function inputNotice(node: Node, trace: TraceMetadata) {
     // node's next status carries them after it.
     own!(last ? withNotes(last) : {fill: "yellow", shape: "ring", text: notes.join(" · ").replace(/^./, (first) => first.toUpperCase())});
   };
+  notices.set(node, tell);
+  return tell;
 }
