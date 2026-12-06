@@ -26,7 +26,8 @@ on your own Node-RED, over your own MQTT broker: no cloud, no extra service.
   move stand until the next morning or evening, and spares battery motors.
 - **Scenes that tidy up after themselves.** "Exercise mode" or "Bath" from Home
   Assistant: when it ends (by request, a timer, or a plug's power dropping) every
-  light goes back to how it was, and motion lighting carries on.
+  light goes back to how it was, and motion lighting carries on. A time window
+  can run one on a timer: Christmas lights from 16:00 to 01:00, 1 Dec to 6 Jan.
 - **A home theatre in one tap.** TV, projector warm-up and cool-down, the motorised
   screen, receiver input and volume, the source and the backlight, brought to an
   activity together and confirmed, not just sent.
@@ -77,7 +78,7 @@ safety timer, a plug's power dropping, a wall switch or the room going vacant.
 
 ## Included nodes
 
-Thirty-three nodes in five groups of the Node-RED palette. Each links to its
+Thirty-four nodes in five groups of the Node-RED palette. Each links to its
 reference page; each group has an example flow to import.
 
 **Home lighting**
@@ -127,6 +128,7 @@ reference page; each group has an example flow to import.
 - [house schedule](https://avantics-hq.github.io/node-red-home-automation/node-house-schedule.html): one wake and bed time for the whole house (a configuration node).
 - [house schedule mqtt](https://avantics-hq.github.io/node-red-home-automation/node-house-schedule-mqtt.html): the house schedule in Home Assistant.
 - [home location](https://avantics-hq.github.io/node-red-home-automation/node-home-location.html): where the home is, for the sun (a configuration node).
+- [time window](https://avantics-hq.github.io/node-red-home-automation/node-time-window.html): on and off at fixed clock times, on chosen days and dates: Christmas lights, garden lighting.
 ## Works with
 
 [Zigbee2MQTT](https://www.zigbee2mqtt.io) lights, covers, buttons, sensors and

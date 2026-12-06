@@ -1,0 +1,115 @@
+<script type="text/javascript">
+  (function () {
+    var DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+    var MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+    var MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    function clock(v) { return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || "").trim()); }
+    function date(v) {
+      var match = /^(\d{1,2})\s+([a-z]{3})[a-z]*$/i.exec(String(v || "").trim());
+      var month = match ? MONTHS.indexOf(match[2].toLowerCase()) : -1;
+      return month >= 0 && Number(match[1]) >= 1 && Number(match[1]) <= MONTH_DAYS[month];
+    }
+    // Both dates, or neither for all year.
+    function dates(other) {
+      return function (v) {
+        var mine = String(v || "").trim();
+        var theirs = String($("#node-input-" + other).length ? $("#node-input-" + other).val() : this[other] || "").trim();
+        return mine === "" ? theirs === "" : date(mine);
+      };
+    }
+    RED.nodes.registerType("home-house-time-window", {
+      category: "home house",
+      color: "#ffd27f",
+      defaults: {
+        name: {value: ""},
+        // No default times: they're the user's own.
+        onTime: {value: "", required: true, validate: clock},
+        offTime: {value: "", required: true, validate: function (v) {
+          var on = String($("#node-input-onTime").length ? $("#node-input-onTime").val() : this.onTime || "").trim();
+          return clock(v) && String(v).trim() !== on;
+        }},
+        days: {value: "mon,tue,wed,thu,fri,sat,sun", validate: function (v) {
+          var names = String(v || "").split(",").filter(Boolean);
+          return names.length > 0 && names.every(function (day) { return DAYS.indexOf(day) >= 0; });
+        }},
+        fromDate: {value: "", validate: dates("toDate")},
+        toDate: {value: "", validate: dates("fromDate")},
+        send: {value: "boolean", validate: function (v) { return v === "boolean" || v === "scene"; }}
+      },
+      inputs: 1,
+      outputs: 1,
+      outputLabels: function () { return this.send === "scene" ? "msg.scene start and end, to a scene" : "msg.payload true or false"; },
+      icon: "font-awesome/fa-clock-o",
+      label: function () { return this.name || (this.onTime && this.offTime ? this.onTime + "–" + this.offTime : "time window"); },
+      paletteLabel: "time window",
+      oneditprepare: function () {
+        var days = String(this.days || "").split(",");
+        DAYS.forEach(function (day) { $("#node-input-day-" + day).prop("checked", days.indexOf(day) >= 0); });
+        $(".home-time-window-day").on("change", function () {
+          $("#node-input-days").val(DAYS.filter(function (day) { return $("#node-input-day-" + day).prop("checked"); }).join(",")).trigger("change");
+        });
+      }
+    });
+  })();
+</script>
+
+<script type="text/html" data-template-name="home-house-time-window">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name" placeholder="time window"></div>
+  <div class="form-row"><label for="node-input-onTime">On time</label><input type="text" id="node-input-onTime" placeholder="16:00" style="width: 80px;">
+    <label for="node-input-offTime" style="margin-left: 20px; width: auto;">Off time</label> <input type="text" id="node-input-offTime" placeholder="23:30" style="width: 80px;"></div>
+  <div class="form-row"><label>Days</label><input type="hidden" id="node-input-days">
+    <span style="display: inline-flex; gap: 8px; flex-wrap: wrap;">
+      <label style="width: auto;"><input type="checkbox" class="home-time-window-day" id="node-input-day-mon" style="width: auto;"> Mon</label>
+      <label style="width: auto;"><input type="checkbox" class="home-time-window-day" id="node-input-day-tue" style="width: auto;"> Tue</label>
+      <label style="width: auto;"><input type="checkbox" class="home-time-window-day" id="node-input-day-wed" style="width: auto;"> Wed</label>
+      <label style="width: auto;"><input type="checkbox" class="home-time-window-day" id="node-input-day-thu" style="width: auto;"> Thu</label>
+      <label style="width: auto;"><input type="checkbox" class="home-time-window-day" id="node-input-day-fri" style="width: auto;"> Fri</label>
+      <label style="width: auto;"><input type="checkbox" class="home-time-window-day" id="node-input-day-sat" style="width: auto;"> Sat</label>
+      <label style="width: auto;"><input type="checkbox" class="home-time-window-day" id="node-input-day-sun" style="width: auto;"> Sun</label>
+    </span></div>
+  <div class="form-row"><label for="node-input-fromDate">From</label><input type="text" id="node-input-fromDate" placeholder="1 Dec" style="width: 80px;">
+    <label for="node-input-toDate" style="margin-left: 20px; width: auto;">To</label> <input type="text" id="node-input-toDate" placeholder="6 Jan" style="width: 80px;"></div>
+  <div class="form-row"><label for="node-input-send">Send</label><select id="node-input-send">
+    <option value="boolean">true or false (msg.payload)</option>
+    <option value="scene">a scene's start and end (msg.scene)</option>
+  </select></div>
+  <div class="form-tips">Local clock times. An Off time earlier than the On time closes the next morning. Leave From and To
+    empty for all year; To before From runs across the year end.</div>
+</script>
+
+<script type="text/html" data-help-name="home-house-time-window">
+  <p>A daily window of fixed clock times: it sends as the window opens and as it closes. Christmas lights from 16:00 to
+    01:00 between 1 Dec and 6 Jan, say, or garden lighting every evening.</p>
+  <h3>Settings</h3>
+  <dl class="message-properties">
+    <dt>On time, Off time <span class="property-type">HH:MM</span></dt>
+    <dd>Local clock times, 24-hour. An Off time earlier than the On time closes the next day.</dd>
+    <dt>Days</dt>
+    <dd>The days it opens on; every day by default. An overnight window that opens on Saturday closes on Sunday.</dd>
+    <dt>From, To <span class="property-type">day and month</span></dt>
+    <dd>Optional: the dates it opens on each year, inclusive, such as <code>1 Dec</code> and <code>6 Jan</code>. To before
+      From runs across the year end. Both empty: all year.</dd>
+    <dt>Send</dt>
+    <dd><b>true or false</b>: <code>msg.payload</code> <code>true</code> as it opens, <code>false</code> as it closes.
+      <b>a scene's start and end</b>: <code>msg.scene</code> <code>{kind: "start", by: "time window"}</code> as it opens
+      and <code>{kind: "end", by: "time window"}</code> as it closes, to wire straight to a scene.</dd>
+  </dl>
+  <h3>Outputs</h3>
+  <p>Either way, <code>msg.topic</code> is its name and <code>msg.window</code> is <code>{open, at, next}</code>: whether
+    it's open, when it was sent, and its next change (ISO times; <code>next</code> null if it never changes).</p>
+  <p>As the flows start, it sends its state once: true or false, or a scene's start if it's open. A closed window sends no
+    scene end as the flows start, so a deploy never ends a scene someone started by hand; but a scene it started
+    itself is ended then, if its off time passed while Node-RED was down. It remembers that in its context, which a
+    restart keeps only with a context store set in Node-RED's settings, as the scene's own state does. If someone ends the scene while
+    the window is open, it stays ended until the window next opens.</p>
+  <h3>Input</h3>
+  <p><code>msg.payload</code> <code>"refresh"</code> sends its state again, as at the start. Anything else isn't used: its
+    status says <code>input not understood</code>, with a warning once per deploy.</p>
+  <h3>Details</h3>
+  <p>Its times are worked out for each local date, so a clock change never moves them. A time in the hour skipped in
+    spring happens an hour later; one in the hour repeated in autumn, at its first occurrence. Each happens once. It
+    waits for its next change on one timer, worked out again at each, so it never drifts. Its status says what's next:
+    <code>open until 01:00</code>, <code>closed until 16:00 Fri</code>, <code>closed until 1 Dec</code>.</p>
+  <p>A scene ends itself after its <b>Safety timer</b>: set it longer than the window, or to 0, when a time window
+    starts it.</p>
+</script>

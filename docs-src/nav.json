@@ -75,7 +75,8 @@
     "items": [
       {"label": "House schedule node", "href": "node-house-schedule.html"},
       {"label": "House schedule MQTT", "href": "node-house-schedule-mqtt.html"},
-      {"label": "Home location node", "href": "node-home-location.html"}
+      {"label": "Home location node", "href": "node-home-location.html"},
+      {"label": "Time window node", "href": "node-time-window.html"}
     ]
   },
   {
