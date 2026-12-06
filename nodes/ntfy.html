@@ -1,0 +1,53 @@
+<script type="text/javascript">
+  RED.nodes.registerType("home-alerts-ntfy", {
+    category: "home alerts",
+    color: "#f3b567",
+    defaults: {
+      name: {value: ""},
+      // ntfy.sh, or a self-hosted server.
+      url: {value: "https://ntfy.sh", required: true, validate: function (v) { return /^https?:\/\/[^\s/@]+(\/[^\s]*)?$/.test(String(v || "").trim()); }},
+      // No default: the user's own.
+      topic: {value: "", required: true, validate: function (v) { return /^[A-Za-z0-9_-]{1,64}$/.test(String(v || "").trim()); }}
+    },
+    credentials: {token: {type: "password"}},
+    inputs: 1,
+    outputs: 0,
+    inputLabels: "the alert hub's notifications (its first output)",
+    icon: "font-awesome/fa-paper-plane",
+    label: function () { return this.name || (this.topic ? "ntfy · " + this.topic : "ntfy"); },
+    paletteLabel: "ntfy"
+  });
+</script>
+
+<script type="text/html" data-template-name="home-alerts-ntfy">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
+  <div class="form-row"><label for="node-input-url">Server</label><input type="text" id="node-input-url" placeholder="https://ntfy.sh"></div>
+  <div class="form-row"><label for="node-input-topic">Topic</label><input type="text" id="node-input-topic" placeholder="a long, hard-to-guess name"></div>
+  <div class="form-row"><label for="node-input-token">Token</label><input type="password" id="node-input-token" placeholder="optional: an access token"></div>
+  <div class="form-tips">On ntfy.sh, anyone who knows a topic's name can read it: pick one nobody would guess, or use a token
+    with a reserved topic or your own server.</div>
+</script>
+
+<script type="text/html" data-help-name="home-alerts-ntfy">
+  <p>Pushes the <b>alert hub</b>'s notifications to phones through <a href="https://ntfy.sh" target="_blank">ntfy</a>,
+    on ntfy.sh or your own server. Wire the hub's first output into it.</p>
+  <h3>Settings</h3>
+  <dl class="message-properties">
+    <dt>Server</dt><dd>ntfy's address: <code>https://ntfy.sh</code>, or your own server's.</dd>
+    <dt>Topic</dt><dd>The topic your phone's ntfy app subscribes to: letters, digits, <code>-</code> and <code>_</code>, up to
+      64. On ntfy.sh anyone who knows its name can read it, so pick one nobody would guess.</dd>
+    <dt>Token</dt><dd>Optional: an access token, for a reserved topic or a server that needs one. Kept in Node-RED's
+      credentials, not in your flows.</dd>
+  </dl>
+  <h3>What it sends</h3>
+  <p>Each notification as ntfy's JSON message: its title and message, a priority from its severity (info 3, warning 4,
+    urgent 5, which rings through Do Not Disturb on most phones; a clear 2, quietly), and a tag (an emoji in the app).</p>
+  <h3>When a send fails</h3>
+  <p>A network error, a timeout, or ntfy busy or failing is tried once more after 5 seconds, never more. A refusal (a
+    wrong token or topic) isn't retried. A failed send shows on its status (<code>send failed 21:04: http_401</code>), with
+    a warning once per deploy: nothing fails silently.</p>
+  <p>Tested with ntfy server 2.38.3; the phone apps aren't part of that test.</p>
+  <h3>Input</h3>
+  <p><code>msg.alert</code> with <code>kind: "notify"</code>, from the hub. Anything else is refused: its status says
+    <code>input not understood</code>, with a warning once per deploy.</p>
+</script>

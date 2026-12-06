@@ -67,7 +67,7 @@ test("every example is on 7.0's shapes: a Broker on every node that talks MQTT, 
 // So every example node passes its editor definition's checks that way, the
 // device hosts the theatre examples leave for you to fill in (and the
 // theatre contract's area) aside.
-const LEFT_FOR_YOU = new Set(["home-device-broadlink-ir host", "home-device-sony-bravia host", "home-device-denon-avr host", "home-theatre-state-contract area"]);
+const LEFT_FOR_YOU = new Set(["home-device-broadlink-ir host", "home-device-sony-bravia host", "home-device-denon-avr host", "home-theatre-state-contract area", "home-alerts-ntfy topic"]);
 
 test("every example node passes its editor's checks as it imports, so it shows no warning", () => {
   const manifest = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")) as {"node-red": {nodes: Record<string, string>}};

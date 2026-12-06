@@ -3,7 +3,7 @@
     "id": "example-network-health-comment",
     "type": "comment",
     "name": "Network health example",
-    "info": "Every device on your Zigbee2MQTT network, online or not and its battery. Choose your broker; turn on Zigbee2MQTT's availability. It only listens: it publishes nothing. The device health policy raises an alert for each device offline or low on battery, once, and clears it when put right. The alert hub tells each once, repeats until acknowledged, and keeps quiet overnight: wire its first output to your notifier. The injects stand in for a fridge door's contact: open for 10 minutes raises an alert. The dishwasher's plug feeds an appliance finished policy: an alert when it has finished. A leak sensor raises an urgent alert at once, until it reads dry and you press clear.",
+    "info": "Every device on your Zigbee2MQTT network, online or not and its battery. Choose your broker; turn on Zigbee2MQTT's availability. It only listens: it publishes nothing. The device health policy raises an alert for each device offline or low on battery, once, and clears it when put right. The alert hub tells each once, repeats until acknowledged, and keeps quiet overnight: wire its first output to your notifier. The injects stand in for a fridge door's contact: open for 10 minutes raises an alert. The dishwasher's plug feeds an appliance finished policy: an alert when it has finished. A leak sensor raises an urgent alert at once, until it reads dry and you press clear. The ntfy node pushes them to your phone: set its topic, and subscribe to it in the ntfy app.",
     "x": 180,
     "y": 40,
     "wires": []
@@ -84,7 +84,8 @@
     "y": 280,
     "wires": [
       [
-        "example-network-health-notify"
+        "example-network-health-notify",
+        "example-network-health-ntfy"
       ],
       [
         "example-network-health-active"
@@ -280,6 +281,16 @@
         "example-network-health-hub"
       ]
     ]
+  },
+  {
+    "id": "example-network-health-ntfy",
+    "type": "home-alerts-ntfy",
+    "name": "",
+    "url": "https://ntfy.sh",
+    "topic": "",
+    "x": 1000,
+    "y": 220,
+    "wires": []
   },
   {
     "id": "example-mqtt-broker",
