@@ -18,10 +18,9 @@
 //   interval from now. Except alerts held for a wake that passed while it was
 //   down: their summary goes out then, so none is lost.
 
+import {SEVERITIES, severityOf, type AlertSeverity} from "./alert";
 import type {TraceEntry} from "./bounded-trace";
-
-export type Severity = "info" | "warning" | "urgent";
-export const SEVERITIES: readonly Severity[] = ["info", "warning", "urgent"];
+import {isQuiet, type QuietHours} from "./wall-clock";
 
 export interface RepeatRule {
   // Minutes between repeats; 0: never.
@@ -32,18 +31,13 @@ export interface RepeatRule {
 
 export interface AlertHubConfig {
   flapMinutes: number;
-  repeat: Record<Severity, RepeatRule>;
+  repeat: Record<AlertSeverity, RepeatRule>;
 }
 
-// The house schedule's times, HH:MM, or null: no quiet hours.
-export interface QuietHours {
-  bedTime: string;
-  wakeTime: string;
-}
 
 export interface ActiveAlert {
   id: string;
-  severity: Severity;
+  severity: AlertSeverity;
   title: string;
   message: string;
   area: string | null;
@@ -65,20 +59,20 @@ export interface HubState {
   // Whether it was quiet hours at the last event.
   quiet: boolean;
   // The last notification, for Home Assistant's Last alert.
-  last: {text: string; id: string | null; severity: Severity; reason: Notification["reason"]; at: string} | null;
+  last: {text: string; id: string | null; severity: AlertSeverity; reason: Notification["reason"]; at: string} | null;
 }
 
 export interface Notification {
   kind: "notify";
   reason: "raised" | "repeat" | "cleared" | "summary";
   id: string | null;
-  severity: Severity;
+  severity: AlertSeverity;
   title: string;
   message: string;
   area: string | null;
   since: string | null;
   // For a summary: what's active.
-  alerts?: Array<{id: string; severity: Severity; title: string}>;
+  alerts?: Array<{id: string; severity: AlertSeverity; title: string}>;
 }
 
 export type HubEvent =
@@ -86,7 +80,7 @@ export type HubEvent =
   | {kind: "tick"}
   | {kind: "start"};
 
-export const DEFAULT_REPEAT: Record<Severity, RepeatRule> = {
+export const DEFAULT_REPEAT: Record<AlertSeverity, RepeatRule> = {
   urgent: {everyMinutes: 60, times: 3},
   warning: {everyMinutes: 24 * 60, times: 2},
   info: {everyMinutes: 0, times: 0}
@@ -101,7 +95,7 @@ function count(value: unknown, fallback: number, label: string, max: number): nu
 }
 
 export function normaliseAlertHubConfig(raw: Record<string, unknown>): AlertHubConfig {
-  const repeat = {} as Record<Severity, RepeatRule>;
+  const repeat = {} as Record<AlertSeverity, RepeatRule>;
   for (const severity of SEVERITIES) {
     repeat[severity] = {
       everyMinutes: count(raw[`${severity}EveryMinutes`], DEFAULT_REPEAT[severity].everyMinutes, `${severity} repeat minutes`, 7 * 24 * 60),
@@ -111,22 +105,6 @@ export function normaliseAlertHubConfig(raw: Record<string, unknown>): AlertHubC
   return {flapMinutes: count(raw.flapMinutes, 10, "the flap hold", 24 * 60), repeat};
 }
 
-const clockMinutes = (text: string) => {
-  const match = /^(\d\d):(\d\d)$/.exec(text);
-  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
-};
-
-// Whether a local time is within bed to wake (across midnight when bed is later).
-export function isQuiet(hours: QuietHours | null, now: Date): boolean {
-  if (!hours) return false;
-  const bed = clockMinutes(hours.bedTime);
-  const wake = clockMinutes(hours.wakeTime);
-  if (bed === null || wake === null || bed === wake) return false;
-  const minute = now.getHours() * 60 + now.getMinutes();
-  return bed > wake ? minute >= bed || minute < wake : minute >= bed && minute < wake;
-}
-
-const severityOf = (value: unknown): Severity => (SEVERITIES as readonly unknown[]).includes(value) ? value as Severity : "warning";
 const plain = (value: unknown, fallback: string) => typeof value === "string" && value.trim() ? value.trim().slice(0, 250) : fallback;
 
 export function emptyHubState(): HubState {

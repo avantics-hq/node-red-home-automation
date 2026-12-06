@@ -33,10 +33,6 @@ const registerLeak: NodeInitializer = (RED) => {
       const result = runReducer(node, trace, (state: Partial<LeakState> | undefined, now) => transitionLeak(state, event, leak, now));
       if (result.alerts.length) send([result.alerts.map((alert) => ({topic: alert.id, payload: alert.kind, alert}))]);
       show(result.state);
-      if (result.refused) {
-        tell("clear-refused", `${leak.name}: the leak alert can't be cleared while the sensor is ${result.refused}; clear it once it reads dry`,
-          `clear refused: ${result.refused}`, {}, false);
-      }
     }
 
     onInput(node, (msg: InputMessage, send) => {
