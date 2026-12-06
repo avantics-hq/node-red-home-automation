@@ -16,9 +16,9 @@
 //   a restart neither forgets an open door nor raises it again.
 
 import type {TraceEntry} from "./bounded-trace";
-import {isQuiet, type QuietHours} from "./alert-hub";
 import type {ContactReading} from "./contact";
-import type {Alert, AlertSeverity} from "./device-health-policy";
+import {cleared, raised, severitySetting, type Alert, type AlertSeverity, type AlertSubject} from "./alert";
+import {isQuiet, type QuietHours} from "./wall-clock";
 
 export interface OpenTooLongConfig {
   id: string;
@@ -47,8 +47,7 @@ export function normaliseOpenTooLongConfig(raw: {name?: unknown; area?: unknown;
   const text = String(raw.minutes ?? "").trim();
   const minutes = text === "" ? 10 : Number(text);
   if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 7 * 24 * 60) throw new Error("Minutes open must be more than 0, up to a week");
-  const severity = raw.severity === undefined || raw.severity === "" ? "warning" : raw.severity;
-  if (severity !== "info" && severity !== "warning" && severity !== "urgent") throw new Error("Severity must be info, warning or urgent");
+  const severity = severitySetting(raw.severity, "warning");
   const before = String(raw.beforeBedtime ?? "").trim();
   const beforeBedtime = before === "" ? 15 : Number(before);
   if (!Number.isInteger(beforeBedtime) || beforeBedtime < 0 || beforeBedtime > 720) throw new Error("Check before bedtime must be whole minutes, 0 to 720");
@@ -77,6 +76,7 @@ export function transitionOpenTooLong(saved: Partial<OpenTooLongState> | undefin
     traces.push({event: kind, outcome, reason, details});
   const area = config.area || null;
   const title = `${config.name} open`;
+  const subject: AlertSubject = {id: config.id, severity: config.severity, title, area, source: "open-too-long"};
 
   if (event.kind === "contact") {
     if (event.state === "open") {
@@ -88,8 +88,7 @@ export function transitionOpenTooLong(saved: Partial<OpenTooLongState> | undefin
     state.contact = event.state;
     trace("contact", event.state);
     if (event.state === "closed" && state.raised) {
-      alerts.push({kind: "cleared", id: config.id, severity: config.severity, title: state.raised.title, message: `${config.name} is closed`,
-        area, since: state.raised.since, source: "open-too-long"});
+      alerts.push(cleared({...subject, title: state.raised.title}, `${config.name} is closed`, state.raised.since));
       state.raised = null;
       trace("alert", "cleared", null, {id: config.id});
     }
@@ -103,7 +102,7 @@ export function transitionOpenTooLong(saved: Partial<OpenTooLongState> | undefin
         ? `${config.name} has been open for ${Math.round(minutesOpen)} minute${Math.round(minutesOpen) === 1 ? "" : "s"}`
         : `${config.name} is open at bedtime`;
       state.raised = {since: now.toISOString(), title};
-      alerts.push({kind: "raised", id: config.id, severity: config.severity, title, message, area, since: state.raised.since, source: "open-too-long"});
+      alerts.push(raised(subject, message, state.raised.since));
       trace("alert", "raised", minutesOpen >= config.minutes ? "minutes" : "bedtime", {id: config.id});
     }
   }

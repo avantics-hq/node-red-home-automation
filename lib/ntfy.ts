@@ -7,6 +7,7 @@
 // access token as "Authorization: Bearer <token>". Priorities are 1 (min) to
 // 5 (max), 3 the default; tags that match an emoji short code show as one.
 
+import {severityOf, type AlertSeverity} from "./alert";
 import {codedError} from "./transports/http-json";
 
 export interface NtfyConfig {
@@ -50,12 +51,12 @@ export function normaliseNtfyConfig(raw: {url?: unknown; topic?: unknown}, token
   return {url: text, topic, token: secret};
 }
 
-const PRIORITY: Record<string, number> = {info: 3, warning: 4, urgent: 5};
-const TAGS: Record<string, string> = {info: "information_source", warning: "warning", urgent: "rotating_light"};
+const PRIORITY: Record<AlertSeverity, number> = {info: 3, warning: 4, urgent: 5};
+const TAGS: Record<AlertSeverity, string> = {info: "information_source", warning: "warning", urgent: "rotating_light"};
 
 // A hub notification as ntfy's message.
 export function ntfyMessage(config: NtfyConfig, notification: NtfyNotification): NtfyMessage {
-  const severity = typeof notification.severity === "string" && PRIORITY[notification.severity] ? notification.severity : "warning";
+  const severity = severityOf(notification.severity);
   const cleared = notification.reason === "cleared";
   const title = typeof notification.title === "string" && notification.title.trim() ? notification.title.trim() : "Alert";
   const message = typeof notification.message === "string" && notification.message.trim() ? notification.message.trim() : title;

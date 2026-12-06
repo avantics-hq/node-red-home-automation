@@ -19,7 +19,7 @@
 //   the same clear rules apply.
 
 import type {TraceEntry} from "./bounded-trace";
-import type {Alert, AlertSeverity} from "./device-health-policy";
+import {cleared, raised, severitySetting, type Alert, type AlertSeverity, type AlertSubject} from "./alert";
 
 export type ApplianceInput = "power" | "state";
 export type ApplianceReported = "running" | "finished" | "idle";
@@ -74,8 +74,7 @@ export function normaliseApplianceConfig(raw: Record<string, unknown>, nodeId: s
   if (idleWatts > startWatts) throw new Error("Idle watts must be at most the Start watts");
   const input = raw.input === undefined || raw.input === null || raw.input === "" ? "power" : raw.input;
   if (input !== "power" && input !== "state") throw new Error("Input must be power or state");
-  const severity = raw.severity === undefined || raw.severity === "" ? "info" : raw.severity;
-  if (severity !== "info" && severity !== "warning" && severity !== "urgent") throw new Error("Severity must be info, warning or urgent");
+  const severity = severitySetting(raw.severity, "info");
   return {
     id: `appliance-finished:${nodeId}`,
     input,
@@ -106,6 +105,7 @@ export function transitionAppliance(saved: Partial<ApplianceState> | undefined, 
     traces.push({event: kind, outcome, reason, details});
   const area = config.area || null;
   const title = `${config.name} finished`;
+  const subject: AlertSubject = {id: config.id, severity: config.severity, title, area, source: "appliance-finished"};
   const enter = (phase: AppliancePhase) => {
     state.phase = phase;
     state.since = at;
@@ -113,7 +113,7 @@ export function transitionAppliance(saved: Partial<ApplianceState> | undefined, 
   };
   const clear = (why: string) => {
     if (!state.raised) return;
-    alerts.push({kind: "cleared", id: config.id, severity: config.severity, title, message: why, area, since: state.raised.since, source: "appliance-finished"});
+    alerts.push(cleared(subject, why, state.raised.since));
     state.raised = null;
     trace("alert", "cleared", why);
   };
@@ -122,9 +122,8 @@ export function transitionAppliance(saved: Partial<ApplianceState> | undefined, 
   if (event.kind === "acknowledge") clear(`${config.name}: acknowledged`);
   const finished = (minutes: number | null) => {
     state.raised = {since: now.toISOString(), at};
-    alerts.push({kind: "raised", id: config.id, severity: config.severity, title,
-      message: minutes !== null ? `${config.name} has finished, after ${minutes} minute${minutes === 1 ? "" : "s"}` : `${config.name} has finished`,
-      area, since: state.raised.since, source: "appliance-finished"});
+    alerts.push(raised(subject, minutes !== null ? `${config.name} has finished, after ${minutes} minute${minutes === 1 ? "" : "s"}` : `${config.name} has finished`,
+      state.raised.since));
     trace("alert", "raised", null, {minutes});
     state.runStarted = null;
   };

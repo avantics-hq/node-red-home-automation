@@ -6,7 +6,8 @@ process.env.TZ = "Europe/London";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {alertHubInbound, alertHubStateOutputs} from "../lib/alert-hub-publishing";
-import {activeList, normaliseAlertHubConfig, notificationText, transitionAlertHub, type HubEvent, type HubState, type QuietHours} from "../lib/alert-hub";
+import {activeList, normaliseAlertHubConfig, notificationText, transitionAlertHub, type HubEvent, type HubState} from "../lib/alert-hub";
+import type {QuietHours} from "../lib/wall-clock";
 
 const config = normaliseAlertHubConfig({});
 const night: QuietHours = {bedTime: "23:00", wakeTime: "07:00"};

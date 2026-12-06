@@ -31,7 +31,7 @@ test("wet raises at once, urgent; latched until dry and a person's clear; a clea
     area: "Kitchen", since: at(1).toISOString(), source: "leak"}]);
   assert.deepEqual(run(2, reading("wet")).alerts, [], "once");
   const early = run(3, clear);
-  assert.deepEqual([early.alerts, early.refused], [[], "still wet"]);
+  assert.deepEqual([early.alerts, early.traces.map(({reason, details, notice}) => [reason, details, notice?.note])], [[], [["clear-refused", {why: "still wet"}, "clear refused: still wet"]]]);
   // Dry by itself doesn't clear it.
   assert.deepEqual(run(10, reading("dry")).alerts, []);
   assert.deepEqual(leakStatus(run(10, reading("dry")).state), {fill: "yellow", text: "dry: clear the alert when it's dealt with"});
@@ -45,9 +45,9 @@ test("unavailable raises nothing and clears nothing; a clear after unavailable i
   assert.deepEqual(run(0, reading("unavailable")).alerts, []);
   run(1, reading("wet"));
   run(2, reading("unavailable"));
-  assert.equal(run(3, clear).refused, "not read dry yet");
+  assert.equal(run(3, clear).traces[0]?.notice?.note, "clear refused: not read dry yet");
   run(4, reading("dry"));
   assert.equal(run(5, clear).alerts[0]?.kind, "cleared");
   // A clear with nothing raised: nothing, and nothing refused.
-  assert.deepEqual([run(6, clear).alerts, run(6, clear).refused], [[], null]);
+  assert.deepEqual([run(6, clear).alerts, run(6, clear).traces.filter(({notice}) => notice)], [[], []]);
 });

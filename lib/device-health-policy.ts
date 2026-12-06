@@ -18,14 +18,11 @@
 // - An alert is keyed on the device's IEEE address (zigbee:<ieee>/offline),
 //   so a rename in Zigbee2MQTT only changes its title.
 
+import {alertText, cleared, raised, severitySetting, type Alert, type AlertSeverity, type AlertSubject} from "./alert";
 import type {TraceEntry} from "./bounded-trace";
 
 export const BATTERY_LOW_BELOW = 15;
 export const BATTERY_CLEAR_AT = 20;
-// Home Assistant keeps a state up to 255 characters.
-const MESSAGE_MAX = 250;
-
-export type AlertSeverity = "info" | "warning" | "urgent";
 
 export interface DeviceHealthConfig {
   area: string;
@@ -34,18 +31,6 @@ export interface DeviceHealthConfig {
   // Friendly names or IEEE addresses; * matches any run of characters.
   devices: string[];
   severity: AlertSeverity;
-}
-
-export interface Alert {
-  kind: "raised" | "cleared";
-  id: string;
-  severity: AlertSeverity;
-  title: string;
-  message: string;
-  area: string | null;
-  since: string;
-  // The policy that raised it, such as device-health.
-  source: string;
 }
 
 interface Raised {
@@ -64,8 +49,7 @@ export function normaliseDeviceHealthConfig(raw: {area?: unknown; filter?: unkno
   if (filter !== "all" && filter !== "include" && filter !== "exclude") throw new Error("Devices must be all, include or exclude");
   const devices = String(raw.devices ?? "").split(/[\n,]/).map((name) => name.trim()).filter(Boolean);
   if (filter !== "all" && !devices.length) throw new Error(`list the devices to ${filter}: friendly names or IEEE addresses, one per line`);
-  const severity = raw.severity === undefined || raw.severity === "" ? "warning" : raw.severity;
-  if (severity !== "info" && severity !== "warning" && severity !== "urgent") throw new Error("Severity must be info, warning or urgent");
+  const severity = severitySetting(raw.severity, "warning");
   return {area: typeof raw.area === "string" ? raw.area.trim() : "", filter, devices, severity};
 }
 
@@ -80,7 +64,6 @@ export function judged(config: DeviceHealthConfig, name: string, ieee: string): 
   return config.filter === "include" ? listed : !listed;
 }
 
-const text = (message: string) => message.length > MESSAGE_MAX ? message.slice(0, MESSAGE_MAX - 1) + "…" : message;
 
 export interface HealthInput {
   kind?: unknown;
@@ -106,22 +89,23 @@ export function transitionDeviceHealth(saved: Partial<DeviceHealthState> | undef
   const name = health.name;
   const ieee = typeof health.ieee === "string" ? health.ieee : "";
   const area = config.area || null;
+  const subject = (alertId: string, title: string): AlertSubject => ({id: alertId, severity: config.severity, title, area, source: "device-health"});
   const raise = (alertId: string, title: string, message: string) => {
     const before = state.raised[alertId];
     const since = before?.since ?? now.toISOString();
-    const body = text(message);
+    const body = alertText(message);
     // Already raised: nothing new, however the battery drifts. Under a new
     // name (a rename), raised again with the same id: an update.
     if (before && before.title === title) return;
     state.raised[alertId] = {title, message: body, since};
-    alerts.push({kind: "raised", id: alertId, severity: config.severity, title, message: body, area, since, source: "device-health"});
+    alerts.push(raised(subject(alertId, title), body, since));
     trace("alert", before ? "updated" : "raised", null, {id: alertId});
   };
   const clear = (alertId: string, why: string) => {
     const before = state.raised[alertId];
     if (!before) return;
     delete state.raised[alertId];
-    alerts.push({kind: "cleared", id: alertId, severity: config.severity, title: before.title, message: text(why), area, since: before.since, source: "device-health"});
+    alerts.push(cleared(subject(alertId, before.title), why, before.since));
     trace("alert", "cleared", null, {id: alertId});
   };
   const offlineId = `${id}/offline`;

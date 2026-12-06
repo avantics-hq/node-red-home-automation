@@ -12,8 +12,8 @@
 //   and said.
 // - Its state is kept in its context, so a restart keeps the alert latched.
 
-import type {TraceEntry} from "./bounded-trace";
-import type {Alert, AlertSeverity} from "./device-health-policy";
+import {refusal, type TraceEntry} from "./bounded-trace";
+import {cleared, raised, severitySetting, type Alert, type AlertSeverity, type AlertSubject} from "./alert";
 import type {LeakReading} from "./z2m-sensor";
 
 export interface LeakConfig {
@@ -40,8 +40,7 @@ export function leakReading(payload: unknown): LeakReading | null {
 export function normaliseLeakConfig(raw: {name?: unknown; area?: unknown; severity?: unknown}, nodeId: string): LeakConfig {
   const name = typeof raw.name === "string" ? raw.name.trim() : "";
   if (!name) throw new Error("give it a Name, such as Under the sink: it titles its alert");
-  const severity = raw.severity === undefined || raw.severity === "" ? "urgent" : raw.severity;
-  if (severity !== "info" && severity !== "warning" && severity !== "urgent") throw new Error("Severity must be info, warning or urgent");
+  const severity = severitySetting(raw.severity, "urgent");
   return {id: `leak:${nodeId}`, name, area: typeof raw.area === "string" ? raw.area.trim() : "", severity};
 }
 
@@ -55,30 +54,31 @@ export function transitionLeak(saved: Partial<LeakState> | undefined, event: Lea
   const trace = (kind: string, outcome: string, reason: string | null = null) => traces.push({event: kind, outcome, reason, details: {}});
   const area = config.area || null;
   const title = `${config.name} leak`;
-  // Why a clear was refused, for the node to say.
-  let refused: string | null = null;
+  const subject: AlertSubject = {id: config.id, severity: config.severity, title, area, source: "leak"};
 
   if (event.kind === "reading") {
     state.reading = event.reading;
     trace("reading", event.reading);
     if (event.reading === "wet" && !state.raised) {
       state.raised = {since: now.toISOString()};
-      alerts.push({kind: "raised", id: config.id, severity: config.severity, title, message: `Water detected: ${config.name} is wet`, area,
-        since: state.raised.since, source: "leak"});
+      alerts.push(raised(subject, `Water detected: ${config.name} is wet`, state.raised.since));
       trace("alert", "raised");
     }
   } else if (!state.raised) {
     trace("clear", "ignored", "not-raised");
   } else if (state.reading !== "dry") {
-    refused = state.reading === "wet" ? "still wet" : "not read dry yet";
-    trace("clear", "refused", refused);
+    // Refused, and said (runReducer shows it).
+    const why = state.reading === "wet" ? "still wet" : "not read dry yet";
+    traces.push(refusal("clear", "clear-refused", {
+      warning: `${config.name}: the leak alert can't be cleared while the sensor is ${why}; clear it once it reads dry`,
+      note: `clear refused: ${why}`
+    }, {why}));
   } else {
-    alerts.push({kind: "cleared", id: config.id, severity: config.severity, title, message: `${config.name}: dry, and cleared`, area,
-      since: state.raised.since, source: "leak"});
+    alerts.push(cleared(subject, `${config.name}: dry, and cleared`, state.raised.since));
     state.raised = null;
     trace("alert", "cleared");
   }
-  return {state, alerts, refused, traces};
+  return {state, alerts, traces};
 }
 
 export function leakStatus(state: LeakState): {fill: "red" | "green" | "grey" | "yellow"; text: string} {
