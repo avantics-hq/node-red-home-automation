@@ -74,7 +74,8 @@
   {
     "label": "Alert nodes",
     "items": [
-      {"label": "Device health policy", "href": "node-device-health-policy.html"}
+      {"label": "Device health policy", "href": "node-device-health-policy.html"},
+      {"label": "Alert hub", "href": "node-alert-hub.html"}
     ]
   },
   {

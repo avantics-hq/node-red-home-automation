@@ -36,6 +36,7 @@
 <h3>7.3</h3>
 <p><strong>In progress, not yet released.</strong> Nothing to migrate from 7.2.</p>
 <ul>
+<li><strong>Alert hub:</strong> one place for every alert: deduplicated, held through flapping, repeated per severity until acknowledged, and quiet from the house schedule’s bed time to its wake time, with one summary at wake. Its notifications carry ready-made text for any notifier.</li>
 <li><strong>Device health policy:</strong> a new node, in a new <strong>home alerts</strong> palette group, that raises and clears alerts (<code>msg.alert</code>) for Zigbee devices offline or low on battery, from the network health node’s readings. What’s already wrong is raised once at first start, and remembered across restarts.</li>
 <li><strong>zigbee2mqtt network health:</strong> a new node that reads every device on a Zigbee2MQTT network, whether it’s online and its battery, and says so as neutral health readings, by listening only: it publishes nothing. The first part of alerts.</li>
 </ul>
