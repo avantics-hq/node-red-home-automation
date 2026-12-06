@@ -5,9 +5,10 @@
 // One timer to its next change, worked out again at each, so it never drifts.
 
 import type {Node, NodeDef, NodeInitializer} from "node-red";
-import {normaliseTimeWindowConfig, startMessage, sunNote, windowAt, windowMessage, windowStatus, type TimeWindowConfig, type WindowState} from "../lib/time-window";
+import {LATE_START_MS, lateStart, normaliseTimeWindowConfig, startMessage, sunNote, windowAt, windowMessage, windowStatus, type TimeWindowConfig, type WindowState} from "../lib/time-window";
 import type {HomeLocation} from "./home-location";
-import {guarded, invalidConfig, onInput, whenFlowsStarted, type InputMessage, type Send} from "./adapter";
+import {invalidConfig, onInput, whenFlowsStarted, type InputMessage, type Send} from "./adapter";
+import {deadlineTimer} from "./deadline-timer";
 import {inputNotice} from "./input-notice";
 
 interface TimeWindowNodeConfig extends NodeDef {
@@ -32,13 +33,6 @@ interface TimeWindowNodeConfig extends NodeDef {
   send?: string;
 }
 
-// A start whose timer fires later than this (the host asleep, the event loop
-// stalled) is skipped, as a start missed while Node-RED was down is.
-const LATE_START_MS = 5 * 60_000;
-
-// setTimeout's longest wait, about 24.8 days: a later change is waited for in steps.
-const MAX_WAIT_MS = 2_147_483_647;
-
 const registerTimeWindow: NodeInitializer = (RED) => {
   function HomeTimeWindow(this: Node, config: TimeWindowNodeConfig) {
     RED.nodes.createNode(this, config);
@@ -54,7 +48,8 @@ const registerTimeWindow: NodeInitializer = (RED) => {
     }
     const name = String(config.name ?? "").trim() || "time window";
     const tell = inputNotice(node, {area: "", component: "time-window"});
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    // One timer to its next change, worked out again at each.
+    const timer = deadlineTimer(node, () => check(node.send.bind(node), false));
     // What it last sent: it sends only when that changes.
     let last: boolean | null = null;
 
@@ -77,15 +72,10 @@ const registerTimeWindow: NodeInitializer = (RED) => {
         // Its moment has come: one start. Never as the flows start, so a
         // restart never starts anything again.
         if (!deploy && due && now >= due) {
-          const late = now.getTime() - due.getTime();
-          if (late <= LATE_START_MS) {
-            send(startMessage(window, state.next, now, name));
-            skipped = null;
-          } else {
-            const at = `${String(due.getHours()).padStart(2, "0")}:${String(due.getMinutes()).padStart(2, "0")}`;
-            skipped = `skipped the ${at} start: ${Math.round(late / 60_000)} min late`;
-            node.warn(`${skipped} (the host asleep or busy?): a start isn't sent more than ${LATE_START_MS / 60_000} minutes late`);
-          }
+          const late = lateStart(due, now);
+          if (!late) send(startMessage(window, state.next, now, name));
+          else node.warn(`${late} (the host asleep or busy?): a start isn't sent more than ${LATE_START_MS / 60_000} minutes late`);
+          skipped = late;
         }
         due = state.next;
       } else if (deploy || again || state.open !== last) {
@@ -104,10 +94,7 @@ const registerTimeWindow: NodeInitializer = (RED) => {
         last = state.open;
       }
       show(state, now);
-      clearTimeout(timer);
-      if (state.next) {
-        timer = setTimeout(guarded(node, () => check(node.send.bind(node), false)), Math.min(Math.max(state.next.getTime() - now.getTime(), 0), MAX_WAIT_MS));
-      }
+      timer.at(state.next ? state.next.getTime() : null);
     }
 
     whenFlowsStarted(RED, node, () => check(node.send.bind(node), true));
@@ -117,10 +104,6 @@ const registerTimeWindow: NodeInitializer = (RED) => {
         tell("refresh-start-only", "a start-only time window has no state to send again: it sends only at its On time", "refresh not used: start only");
       } else if (msg.payload === "refresh") check(send, true, true);
       else tell("input-not-understood", `a time window takes only msg.payload "refresh", which sends its state again; not ${JSON.stringify(msg.payload)}`, "input not understood");
-    });
-    node.on("close", (_removed: boolean, done: () => void) => {
-      clearTimeout(timer);
-      done();
     });
   }
 

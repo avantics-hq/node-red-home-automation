@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {scheduledLighting} from "../lib/circadian";
 import {alreadyStyled, lightCommand} from "../lib/z2m-light";
-import {DEFAULT_BED_TIME, DEFAULT_WAKE_TIME, clockMinutes, resolveSchedule, scheduleLevel} from "../lib/circadian-schedule";
+import {DEFAULT_BED_TIME, DEFAULT_WAKE_TIME, resolveSchedule, scheduleLevel} from "../lib/circadian-schedule";
+import {clockMinutes} from "../lib/wall-clock";
 import {styleAtLevel, type LightLevels} from "../lib/light-styling";
 import {publishRoom, type TopicRoomConfig} from "./helpers/room-with-lights";
 

@@ -27,7 +27,7 @@
 // local date, as the circadian policy's are, so a clock change moves them
 // with the clocks and the sun not at all.
 
-import {clockMinutes} from "./circadian-schedule";
+import {NOON, clockMinutes, localDate, localInstant, type LocalDate} from "./wall-clock";
 import {sunDay, sunPosition, type Place} from "./sun-position";
 
 export interface ComfortConfig {
@@ -211,21 +211,14 @@ function restore(saved: Partial<ComfortState> | undefined): ComfortState {
 }
 
 const angleBetween = (a: number, b: number) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
-const localDay = (at: number) => {
-  const date = new Date(at);
-  return {year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate()};
-};
 const dayKey = (at: number) => {
-  const {year, month, day} = localDay(at);
+  const {year, month, day} = localDate(at);
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 };
 // A local wall-clock time on a local date, as an instant. A time in the hour a
 // clock change skips comes out an hour later; one in the repeated hour, at its
 // first occurrence: once each.
-const localInstant = (date: {year: number; month: number; day: number}, clock: string, nextDay = false) => {
-  const minutes = clockMinutes(clock) ?? 0;
-  return new Date(date.year, date.month - 1, date.day + (nextDay ? 1 : 0), Math.floor(minutes / 60), minutes % 60).getTime();
-};
+const clockOn = (date: LocalDate, clock: string, nextDay = false) => localInstant(date, clockMinutes(clock) ?? 0, nextDay ? 1 : 0).getTime();
 
 // Where the phase changes: morning (the later of sunrise and wake), evening
 // (the earlier of sunset and bedtime), and bedtime itself. A sunrise, sunset
@@ -240,9 +233,9 @@ interface Boundary {
 // evening (the earlier of sunset and bedtime), and its phase boundaries.
 function dayOf(config: ComfortConfig, schedule: {wakeTime: string; bedTime: string}, date: {year: number; month: number; day: number}) {
   const sun = sunDay(config.place, date);
-  const wake = localInstant(date, schedule.wakeTime);
+  const wake = clockOn(date, schedule.wakeTime);
   // A bedtime before noon is after midnight: the next date's.
-  const bed = localInstant(date, schedule.bedTime, (clockMinutes(schedule.bedTime) ?? 0) < 12 * 60);
+  const bed = clockOn(date, schedule.bedTime, (clockMinutes(schedule.bedTime) ?? 0) < NOON);
   // In a polar night the sun brings no morning; in a polar day, no evening.
   const morning = Math.max(sun.sunrise ?? wake, wake);
   const evening = Math.min(sun.sunset ?? bed, bed);
@@ -253,7 +246,7 @@ function dayOf(config: ComfortConfig, schedule: {wakeTime: string; bedTime: stri
 
 // The phase at an instant, and the boundaries around it.
 function phaseAt(config: ComfortConfig, schedule: {wakeTime: string; bedTime: string}, now: number) {
-  const today = localDay(now);
+  const today = localDate(now);
   const days = [-1, 0, 1].map((offset) => {
     const date = new Date(today.year, today.month - 1, today.day + offset);
     return dayOf(config, schedule, {year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate()});
