@@ -7,6 +7,7 @@ import type {Node, NodeAPI, NodeMessage} from "node-red";
 import {appendTrace, type TraceInput, type TraceMetadata} from "../lib/bounded-trace";
 import {staleRetainedTopics, type RetainedClear} from "../lib/retained-topics";
 import {onFlowsStarted} from "./flows-started";
+import {inputNotice} from "./input-notice";
 
 export type Send = (msg: NodeMessage | Array<NodeMessage | NodeMessage[] | null>) => void;
 export type InputMessage = NodeMessage & Record<string, unknown>;
@@ -61,6 +62,12 @@ export function runReducer<Saved, Result extends {state: unknown; traces: TraceI
   const result = reduce(context.get("state") as Saved | undefined, now);
   context.set("state", result.state);
   appendTrace(context, trace, result.traces, now);
+  // A refusal is never silent: whatever the node does with the result, each
+  // one a reducer marks is shown (a warning once per deploy, a status note).
+  for (const entry of result.traces) {
+    const notice = (entry as {notice?: {warning: string; note: string}}).notice;
+    if (notice) inputNotice(node, trace)(String(entry.reason ?? entry.event), notice.warning, notice.note, {}, false);
+  }
   return result;
 }
 

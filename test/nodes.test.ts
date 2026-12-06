@@ -5,7 +5,9 @@ import {EventEmitter} from "node:events";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import test from "node:test";
-import type {NodeInitializer} from "node-red";
+import type {Node, NodeDef, NodeInitializer} from "node-red";
+import {onInput, runReducer} from "../nodes/adapter";
+import {inputNotice} from "../nodes/input-notice";
 import registerActivityLighting from "../nodes/activity-lighting-controller";
 import registerBacklighting from "../nodes/backlighting-controller";
 import registerTheatreActivity from "../nodes/theatre-activity-controller";
@@ -41,6 +43,7 @@ import registerNtfy from "../nodes/ntfy";
 import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
 import registerEverythingPresenceOne from "../nodes/everything-presence-one";
 import registerScene from "../nodes/scene";
+import {refusal} from "../lib/bounded-trace";
 import registerTimeWindow from "../nodes/time-window";
 import registerDenonAvr from "../nodes/denon-avr";
 import {denonCommand, denonReading, normaliseDenonAvrConfig, type NeutralAvrCommand} from "../lib/denon-avr";
@@ -4693,15 +4696,96 @@ test("scene node: on and off from a flow and from Home Assistant, its switch, it
   assert.deepEqual(port(gone, 1), [{source: "pause", payload: false, owner: "scene:Exercise mode"}]);
 });
 
-test("scene node: an end trigger from the flow names what ended it; anything else is ignored with a trace", async (t) => {
+test("a reducer's refusal is always shown, whatever the node does with the result: a warning once per deploy and a note on its status (#331)", async (t) => {
+  // A node that only runs its reducer and does nothing with the result.
+  const quiet: NodeInitializer = (RED) => {
+    RED.nodes.registerType("test-quiet-refuser", function (this: Node, config: NodeDef) {
+      RED.nodes.createNode(this, config);
+      const node = this;
+      node.status({fill: "green", shape: "dot", text: "ready"});
+      onInput(node, () => {
+        runReducer(node, {area: "", component: "test"}, (state: unknown) => ({state, traces: [refusal("input", "not-mine", {warning: "not mine to act on", note: "refused"})]}));
+      });
+    });
+  };
+  const node = new (runtime(quiet).Constructor)({id: "quiet-refuser"});
+  t.after(() => close(node));
+  for (let i = 0; i < 3; i += 1) await receive(node, {payload: i});
+  assert.deepEqual(node.warnings, ["not mine to act on"]);
+  // Its notice came after its first status: the note alone, until its next status.
+  assert.deepEqual(node.statuses.at(-1), {fill: "yellow", shape: "ring", text: "Refused"});
+  assert.equal(traces(node).filter(({reason}) => reason === "not-mine").length, 3, "each one traced");
+  // A node whose notice is in place before its status (inputNotice first): the note joins it.
+  const early: NodeInitializer = (RED) => {
+    RED.nodes.registerType("test-early-refuser", function (this: Node, config: NodeDef) {
+      RED.nodes.createNode(this, config);
+      const node = this;
+      inputNotice(node, {area: "", component: "test"});
+      node.status({fill: "green", shape: "dot", text: "ready"});
+      onInput(node, () => {
+        runReducer(node, {area: "", component: "test"}, (state: unknown) => ({state, traces: [refusal("input", "not-mine", {warning: "not mine to act on", note: "refused"})]}));
+      });
+    });
+  };
+  const second = new (runtime(early).Constructor)({id: "early-refuser"});
+  t.after(() => close(second));
+  await receive(second, {payload: 1});
+  assert.deepEqual(second.statuses.at(-1), {fill: "green", shape: "dot", text: "ready · refused"});
+});
+
+test("Home Assistant sets a node can't use are said, not dropped: cover comfort, scene, alert hub, house schedule MQTT, cover controller (#331)", async (t) => {
+  const house = new (runtime(registerHouse).Constructor)({id: "house-331", name: "house331", wakeTime: "07:00", bedTime: "23:00"});
+  // Its close takes no callback (Node-RED then finishes it at once), which this harness's close() waits for: not closed here, as elsewhere.
+  assert.deepEqual(house.errors, []);
+  const cases: Array<[string, RuntimeNode, ReturnType<typeof fakeBroker>, string, string, RegExp]> = [];
+  const add = (name: string, register: NodeInitializer, settings: Record<string, unknown>, topic: string, payload: string, warning: RegExp) => {
+    const {config, broker} = withBroker({id: `ha-${name}`, homeAssistant: "state", ...settings});
+    const node = new (runtime(register).Constructor)(config);
+    t.after(() => close(node));
+    assert.deepEqual(node.errors, [], name);
+    cases.push([name, node, broker, topic, payload, warning]);
+  };
+  add("comfort", registerCoverComfort, {location: londonLocation("location-331"), facing: "180", area: "Bedroom", coverName: "Blind"},
+    "home/bedroom/cover-comfort/blind/enabled/set", "MAYBE", /enabled\/set takes ON or OFF, not "MAYBE"/);
+  add("scene", registerScene, {name: "Bath", area: "Bathroom", lights: "[]", safetyHours: 0}, "home/bathroom/scene/bath/set", "SOON", /scene\/bath\/set takes ON or OFF, not "SOON"/);
+  add("hub", registerAlertHub, {area: "House"}, "home/house/alerts/acknowledge/set", " ", /takes "all" or an alert's id, not an empty message/);
+  add("house", registerHouseMqtt, {schedule: "house-331"}, "home/house331/schedule/wake-time/set", "breakfast", /wake-time\/set takes a time/);
+  add("cover", registerCover, {area: "Lounge", topicName: "Blind"}, "home/lounge/cover/blind/set", "WIGGLE", /cover\/blind\/set takes OPEN, CLOSE or STOP, not "WIGGLE"/);
+  for (const [name, node, broker, topic, payload, warning] of cases) {
+    broker.connect();
+    await settle();
+    assert.ok(broker.subscriptions.has(topic), `${name} subscribes to ${topic}`);
+    for (let i = 0; i < 2; i += 1) broker.deliver(topic, payload);
+    await settle();
+    assert.equal(node.warnings.filter((text) => warning.test(String(text))).length, 1, `${name}: said once`);
+    assert.match((node.statuses.at(-1) as {text: string}).text, /set not|empty acknowledge|position set/i, `${name}: noted on its status`);
+  }
+});
+
+test("the theatre activity controller passes over its targets' own events, and says so of anything else (#331)", async (t) => {
+  const node = new (runtime(registerTheatreActivity).Constructor)({id: "theatre-331", area: "lounge", activityProfiles: JSON.stringify({
+    off: {display: {mode: "off"}, avr: {power: "standby"}, source: {action: "deactivate", readiness: "optional"}, lighting: {profile: "off"}, backlighting: {power: "off"}}
+  })});
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, []);
+  for (const event of [{avr: {kind: "state"}}, {display: {kind: "state"}}, {cover: {kind: "state"}}]) await receive(node, event);
+  assert.deepEqual(node.warnings, [], "a target's own events: not for it, not refused");
+  for (let i = 0; i < 2; i += 1) await receive(node, {payload: "movie"});
+  assert.equal(node.warnings.filter((text) => /takes msg\.theatre/.test(String(text))).length, 1);
+  assert.match((node.statuses.at(-1) as {text: string}).text, /input not understood/i);
+});
+
+test("scene node: an end trigger from the flow names what ended it; anything else is refused, traced and said (#331)", async (t) => {
   const node = new (runtime(registerScene).Constructor)({id: "scene-bath", name: "Bath", safetyHours: 0, lights: "[{\"area\":\"bathroom\",\"target\":\"main\",\"state\":\"ON\",\"brightnessPct\":30}]"});
   t.after(() => close(node));
   await receive(node, {scene: {kind: "start"}});
   assert.equal((node.statuses.at(-1) as {text: string}).text, "on");
   assert.deepEqual(await receive(node, {payload: "ON"}), [], "not a scene message");
   assert.equal(traces(node).at(-1)?.reason, "not-a-scene-message");
+  await receive(node, {payload: "ON"});
+  assert.equal(node.warnings.filter((warning) => /a scene takes msg\.scene/.test(String(warning))).length, 1, "said once per deploy");
   await receive(node, {scene: {kind: "end", by: "lights switched off"}});
-  assert.equal((node.statuses.at(-1) as {text: string}).text, "off · ended by lights switched off");
+  assert.equal((node.statuses.at(-1) as {text: string}).text, "off · ended by lights switched off · input not understood");
 });
 
 test("scene node: settings it can't use are an invalid configuration naming them", () => {

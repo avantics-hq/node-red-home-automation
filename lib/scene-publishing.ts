@@ -9,7 +9,7 @@
 // An area may have several scenes, so each is named in its topics:
 // home/<area>/scene/<name>/...
 
-import type {TraceEntry} from "./bounded-trace";
+import {refusal, type TraceEntry} from "./bounded-trace";
 import {discoveryEntry, publishesState, publishingNode, retainedText, type OptInPublishingConfig, type RetainedText} from "./publishing-node";
 import {areaId, homeTopic, type TopicPlace} from "./topic-names";
 
@@ -74,5 +74,6 @@ export function sceneInbound(
   const text = typeof msg.payload === "string" ? msg.payload.trim().toUpperCase() : "";
   if (text === "ON") return {kind: "start", traces: []};
   if (text === "OFF") return {kind: "end", traces: []};
-  return ignored("not-on-or-off", {payload: typeof msg.payload === "string" ? msg.payload : typeof msg.payload});
+  return {kind: null, traces: [refusal("command-set", "not-on-or-off", {warning: `${sceneCommandTopic(config)} takes ON or OFF, not ${JSON.stringify(msg.payload)}: not acted on`,
+    note: "set not ON or OFF"}, {payload: typeof msg.payload === "string" ? msg.payload : typeof msg.payload})]};
 }

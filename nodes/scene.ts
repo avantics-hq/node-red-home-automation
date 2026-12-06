@@ -15,6 +15,7 @@ import {
   type ScenePublishingConfig
 } from "../lib/scene-publishing";
 import {optionalChoiceSetting, textSetting} from "../lib/settings";
+import {refusal} from "../lib/bounded-trace";
 import {areaId, publishingArea} from "../lib/topic-names";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, wasDeleted, whenFlowsStarted, type InputMessage, type Send} from "./adapter";
 import {brokerSetting, publishingSide} from "./publishing-side";
@@ -140,7 +141,9 @@ const registerScene: NodeInitializer = (RED) => {
       } else if (inbound) {
         runReducer(node, trace, (state: unknown) => ({state, traces: inbound.traces}));
       } else {
-        runReducer(node, trace, (state: unknown) => ({state, traces: [{event: "input", outcome: "ignored", reason: "not-a-scene-message", details: {}}]}));
+        runReducer(node, trace, (state: unknown) => ({state, traces: [refusal("input", "not-a-scene-message", {
+          warning: "a scene takes msg.scene ({kind: \"start\"} or {kind: \"end\"}) or a power reading (msg.power); this message is neither, and isn't acted on",
+          note: "input not understood"})]}));
       }
     }
     onInput(node, (msg, send) => {

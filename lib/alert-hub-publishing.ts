@@ -7,7 +7,7 @@
 // alerts coming and going never create or delete entities. Opt-in, as every
 // publishing node's (see publishing-node.ts).
 
-import type {TraceEntry} from "./bounded-trace";
+import {refusal, type TraceEntry} from "./bounded-trace";
 import {homeTopic} from "./topic-names";
 import {
   discoveryEntry,
@@ -92,6 +92,9 @@ export function alertHubInbound(
   const ignored = (reason: string) => ({acknowledge: null, traces: [{event: "acknowledge-set", outcome: "ignored", reason, details: {}}]});
   if (msg.retain === true) return ignored("retained-message");
   const text = (Buffer.isBuffer(msg.payload) ? msg.payload.toString("utf8") : typeof msg.payload === "string" ? msg.payload : "").trim();
-  if (!text) return ignored("empty");
+  if (!text) {
+    return {acknowledge: null, traces: [refusal("acknowledge-set", "empty", {warning: `${alertsAcknowledgeTopic(config)} takes "all" or an alert's id, not an empty message: nothing acknowledged`,
+      note: "empty acknowledge"})]};
+  }
   return {acknowledge: text.toLowerCase() === ACKNOWLEDGE_ALL ? {kind: "acknowledge", all: true} : {kind: "acknowledge", id: text}, traces: []};
 }

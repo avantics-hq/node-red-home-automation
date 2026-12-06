@@ -15,6 +15,7 @@ import {
   type TheatreState
 } from "../lib/theatre-activity-controller";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
+import {inputNotice} from "./input-notice";
 import {jsonSetting, numberSetting} from "../lib/settings";
 
 interface TheatreActivityNodeConfig extends NodeDef {
@@ -27,6 +28,9 @@ interface TheatreActivityNode extends Node {}
 type TheatreStatus = ReturnType<typeof transitionTheatre>["status"];
 
 const registerTheatreActivityController: NodeInitializer = (RED) => {
+  // Other events their output 2 carries beside msg.theatre: passed over.
+  const TARGET_EVENTS = ["avr", "display", "backlighting", "sourceCapability", "activityLighting", "cover", "lighting"];
+
   function HomeTheatreActivityController(this: TheatreActivityNode, config: TheatreActivityNodeConfig) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -44,6 +48,8 @@ const registerTheatreActivityController: NodeInitializer = (RED) => {
       invalidConfig(node, error);
       return;
     }
+    // Its notice before its first status, so a note joins the status it has.
+    const tell = inputNotice(node, {area: controllerConfig.area, component: "theatre-activity-controller"});
 
     function updateStatus(status: TheatreStatus) {
       const appearances: Record<string, {fill: NodeStatusFill; shape: NodeStatusShape}> = {
@@ -79,8 +85,13 @@ const registerTheatreActivityController: NodeInitializer = (RED) => {
     onInput(node, (msg, send) => {
       // Target controllers' output 2 also carries their own events (such as
       // msg.avr and msg.display) beside target state; only msg.theatre is
-      // for this controller.
+      // for this controller, and those are passed over. Anything else is
+      // refused, and said (#331).
       if (!msg.theatre || typeof msg.theatre !== "object") {
+        if (!TARGET_EVENTS.some((key) => objectField(msg, key))) {
+          tell("not-theatre", "a theatre activity controller takes msg.theatre " +
+            "(an activity intent, or target state from its target controllers' output 2); this message has none, and isn't acted on", "input not understood");
+        }
         return;
       }
       process({

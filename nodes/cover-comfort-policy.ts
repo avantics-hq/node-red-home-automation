@@ -241,6 +241,8 @@ const registerCoverComfortPolicy: NodeInitializer = (RED) => {
       const inbound = comfortInbound(msg, publishing);
       if (inbound) {
         if (inbound.enabled !== null) process({kind: "enable", enabled: inbound.enabled}, send);
+        // Its refusals are shown, never dropped (#331).
+        else runReducer(node, trace, (state: unknown) => ({state, traces: inbound.traces}));
         return;
       }
       const kind = typeof msg.source === "string" ? msg.source : "";

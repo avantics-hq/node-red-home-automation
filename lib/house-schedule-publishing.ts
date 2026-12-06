@@ -6,7 +6,7 @@
 // with set topics Home Assistant commands and two time entities. Opt-in (see
 // publishing-node.ts).
 
-import type {TraceEntry} from "./bounded-trace";
+import {refusal, type TraceEntry} from "./bounded-trace";
 import type {DaySchedule} from "./circadian-schedule";
 import {timeEntityValue} from "./ha-discovery";
 import type {HouseScheduleEvent} from "./house-schedule";
@@ -89,7 +89,8 @@ export function houseInbound(
   if (msg.retain === true) return {event: null, traces: [{event: name, outcome: "ignored", reason: "retained-message", details: {}}]};
   const time = timeEntityValue(msg.payload);
   if (time === null) {
-    return {event: null, traces: [{event: name, outcome: "ignored", reason: "not-a-time", details: {payload: typeof msg.payload === "string" ? msg.payload : null}}]};
+    return {event: null, traces: [refusal(name, "not-a-time", {warning: `${houseCommandTopic(config, which)} takes a time, HH:MM or HH:MM:SS, not ${JSON.stringify(msg.payload)}: not acted on`,
+      note: "set not a time"}, {payload: typeof msg.payload === "string" ? msg.payload : null})]};
   }
   return {event: which === "wake-time" ? {kind: "schedule", wakeTime: time} : {kind: "schedule", bedTime: time}, traces: []};
 }

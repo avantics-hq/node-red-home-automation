@@ -52,7 +52,7 @@ return msg;</code></pre></div>
 <div class="code-block"><div class="code-label"><span>Function → house schedule MQTT · set both times</span></div><pre><code>msg.lighting = {kind: "schedule", wakeTime: "06:30", bedTime: "22:30"};
 return msg;</code></pre></div>
 <p>Times that are not valid <code>HH:MM</code>, or a wake time equal to the bed time, are ignored.</p>
-<p>From MQTT, a time on a set topic does the same. A message is read as <code>HH:MM</code> or <code>HH:MM:SS</code>; retained messages and anything but a time are ignored.</p>
+<p>From MQTT, a time on a set topic does the same. A message is read as <code>HH:MM</code> or <code>HH:MM:SS</code>; retained messages are ignored; anything else that isn’t a time is said, in a warning once per deploy and <code>set not a time</code> on the node’s status.</p>
 <div class="table-wrap" role="region" aria-label="House schedule topics; scroll horizontally on a phone" tabindex="0"><table><caption>House schedule topics (default name <code>house</code>)</caption><thead><tr><th scope="col">Topic</th><th scope="col">Direction</th><th scope="col">Payload</th></tr></thead><tbody>
 <tr><td><code>home/house/schedule/wake-time/set</code></td><td>In</td><td>A new wake time</td></tr>
 <tr><td><code>home/house/schedule/bed-time/set</code></td><td>In</td><td>A new bed time</td></tr>

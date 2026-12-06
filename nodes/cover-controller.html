@@ -214,7 +214,8 @@
     on <code>…/availability</code>. It takes <code>OPEN</code>, <code>CLOSE</code> or <code>STOP</code> on
     <code>…/set</code>, and a position on <code>…/position/set</code>, as requests like any other, carried out and
     confirmed as above. It reads them itself, through its <b>Broker</b>, which publishing needs; sent by wire, they
-    aren't acted on (see By wire). Anything else on its own topics, and any other cover's topics
+    aren't acted on (see By wire). A set that isn't one (not OPEN, CLOSE or STOP, or a position outside 0 to 100) is
+    said: a warning once per deploy and a note on its status. Anything else on its own topics, and any other cover's topics
     (<code>home/&lt;area&gt;/cover/&lt;name&gt;/…</code>), such as their state coming back through a wildcard
     subscription, is ignored, with a trace. Nothing commands the device through Home Assistant. With
     <i>MQTT state and Home Assistant discovery</i>, a cover entity named by <b>Name in topics</b>, with open, close and stop, and
