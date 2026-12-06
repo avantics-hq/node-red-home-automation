@@ -4,7 +4,7 @@
 //   npm run build && node scripts/ntfy-e2e.mjs
 //
 // It downloads the pinned ntfy release from GitHub, checks it against the
-// release's checksums.txt, runs it on 127.0.0.1 with a temporary config
+// SHA-256 pinned here (from the release's checksums.txt), runs it on 127.0.0.1 with a temporary config
 // (access denied by default, one user with a token), sends through the
 // package's own ntfy code (dist/lib/ntfy.js), reads back what the server
 // stored, then stops the server and removes everything it made.
@@ -18,6 +18,11 @@ import {dirname, join, resolve} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 
 const VERSION = "2.38.3";
+// From the v2.38.3 release's checksums.txt, pinned so a changed download fails.
+const SHA256 = {
+  amd64: "b47bbfb7f93f0993aa19fc0412a686f11ea350644fcea598b8c37bcae3ced9e8",
+  arm64: "43b9e0b7a841210d09cefdc75dd25f5419529cdfe2677c551c2e5b6420e03ed1"
+};
 const ARCH = {x64: "amd64", arm64: "arm64"}[process.arch];
 if (process.platform !== "linux" || !ARCH) {
   console.error(`ntfy e2e: runs on Linux x64 or arm64, not ${process.platform} ${process.arch}`);
@@ -50,14 +55,12 @@ function freePort() {
 }
 
 try {
-  // The release, checked against its own checksums.
+  // The release, checked against the pinned checksum.
   const name = `ntfy_${VERSION}_linux_${ARCH}`;
-  const base = `https://github.com/binwiederhier/ntfy/releases/download/v${VERSION}`;
-  const tarball = await download(`${base}/${name}.tar.gz`);
-  const sums = (await download(`${base}/checksums.txt`)).toString("utf8");
-  const expected = sums.split("\n").map((line) => line.trim().split(/\s+/)).find(([, file]) => file === `${name}.tar.gz`)?.[0];
+  const tarball = await download(`https://github.com/binwiederhier/ntfy/releases/download/v${VERSION}/${name}.tar.gz`);
+  const expected = SHA256[ARCH];
   const actual = createHash("sha256").update(tarball).digest("hex");
-  if (!expected || expected !== actual) throw new Error(`checksum mismatch for ${name}.tar.gz: expected ${expected}, got ${actual}`);
+  if (expected !== actual) throw new Error(`checksum mismatch for ${name}.tar.gz: expected ${expected}, got ${actual}`);
   writeFileSync(join(work, `${name}.tar.gz`), tarball);
   execFileSync("tar", ["-xzf", `${name}.tar.gz`], {cwd: work});
   const binary = join(work, name, "ntfy");

@@ -55,11 +55,12 @@ privately, as described in [SECURITY.md](SECURITY.md), not in a public issue.
 
    When the ntfy sender changes, check it against a real ntfy server with
    `npm run build && node scripts/ntfy-e2e.mjs` (Linux). It downloads the
-   pinned ntfy release, checks it against the release's checksums, runs it on
+   pinned ntfy release, checks it against the SHA-256 pinned in the script, runs it on
    127.0.0.1 with a deny-all config and a token, sends through
    `dist/lib/ntfy.js`, reads back what was stored, and removes it all. It isn't
    part of `npm test` or CI, as it downloads the server; when you raise its
-   pinned version, say so in the ntfy reference's "tested with" line.
+   pinned version, pin the new checksums from that release's `checksums.txt`
+   and say so in the ntfy reference's "tested with" line.
 
    A node's **Broker** setting uses Node-RED's own MQTT broker config node
    through the calls its MQTT in and out nodes make, which aren't a documented
