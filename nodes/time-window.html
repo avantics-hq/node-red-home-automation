@@ -127,7 +127,7 @@
     <option value="scene">a scene's start and end (msg.scene)</option>
   </select></div>
   <div class="form-tips">Local clock times, or sunrise or sunset with minutes after (or, negative, before) at its
-    Location. An Off earlier than the On closes the next morning. Leave From and To
+    Location. An Off earlier than the On closes the next morning; with the sun, a clock Off before 12:00 does. Leave From and To
     empty for all year; To before From runs across the year end.</div>
 </script>
 
@@ -138,8 +138,10 @@
   <dl class="message-properties">
     <dt>On, Off</dt>
     <dd>Each a local clock time, 24-hour (<code>HH:MM</code>), or sunrise or sunset with an offset in minutes, after it
-      or, negative, before it (-720 to 720): on at sunset + 20, off at sunrise - 10. An Off earlier than the On closes
-      the next day: for two clock times by the clock, and with the sun by that day's times.</dd>
+      or, negative, before it (-720 to 720): on at sunset + 20, off at sunrise - 10. Two clock times: an Off earlier than
+      the On closes the next day. With the sun, a clock Off before 12:00 is after midnight and from 12:00 the same
+      evening; a day whose Off would come before its On (sunset to 21:00 in June) doesn't open, and its status says
+      why.</dd>
     <dt>Location</dt>
     <dd>A home location configuration node, required with sunrise or sunset: where the sun is worked out. A day with
       no sunrise or sunset there (near the poles) doesn't open, and its status says <code>no sunset today</code>.</dd>

@@ -13,9 +13,13 @@
 //
 // Either time can instead be sunrise or sunset, with an offset in minutes
 // (on at sunset + 20, off at sunrise - 10), from the home location's sun
-// (lib/sun-position.ts, in UTC), worked out for each day. With the sun in
-// either, an Off that falls at or before that day's On closes the next day.
-// A day with no sunrise or sunset there (near the poles) doesn't open.
+// (lib/sun-position.ts, in UTC), worked out for each day. With the sun and a
+// clock time, a clock Off before 12:00 is after midnight (the next day) and
+// from 12:00 the same evening; a sunrise Off after an On from 12:00 is the
+// next morning. With the sun on both, an Off at or before that day's On is the
+// next day. A day whose Off would come at or before its On doesn't open
+// (sunset to 21:00 in June, with sunset after 21:00), nor one with no sunrise
+// or sunset there (near the poles); the status says why.
 
 import {sunDay, type Place} from "./sun-position";
 
@@ -143,29 +147,52 @@ function boundaryOn(config: TimeWindowConfig, which: Boundary, year: number, mon
   return at === null ? null : new Date(at + which.offset * 60_000);
 }
 
-// The window that opens on the local date (year, month, day), if it opens that day.
-function openingOn(config: TimeWindowConfig, year: number, month: number, day: number): {opens: Date; closes: Date} | null {
+const NOON = 12 * 60;
+
+// Whether the Off of a window opening on a day is the next day's, as above.
+function closesNextDay(config: TimeWindowConfig, opens: Date, sameDay: Date | null): boolean {
+  const {on, off} = config;
+  if (on.kind === "time" && off.kind === "time") return off.minutes < on.minutes;
+  if (off.kind === "time") return off.minutes < NOON;
+  if (on.kind === "time") return off.kind === "sunrise" && on.minutes >= NOON;
+  return sameDay === null || sameDay <= opens;
+}
+
+// The window on the local date (year, month, day), on a day it runs: its
+// times, or why it doesn't open (only with the sun).
+function dayOf(config: TimeWindowConfig, year: number, month: number, day: number):
+  {opens: Date; closes: Date} | {missing: "sunrise" | "sunset"} | {opens: Date; closes: Date; shut: true} | null {
   const date = new Date(year, month, day, 12);
   if (!config.days.includes(date.getDay()) || !inRange(config, date.getMonth(), date.getDate())) return null;
   const opens = boundaryOn(config, config.on, year, month, day);
+  if (!opens) return {missing: config.on.kind as "sunrise" | "sunset"};
   const sameDay = boundaryOn(config, config.off, year, month, day);
-  if (!opens) return null;
-  // Two clock times: by the clock, as ever. With the sun: by that day's times.
-  const overnight = config.on.kind === "time" && config.off.kind === "time"
-    ? config.off.minutes < config.on.minutes
-    : sameDay === null || sameDay <= opens;
-  const closes = overnight ? boundaryOn(config, config.off, year, month, day + 1) : sameDay;
-  // No sunset (or sunrise) to close it: it doesn't open.
-  return closes ? {opens, closes} : null;
+  const closes = closesNextDay(config, opens, sameDay) ? boundaryOn(config, config.off, year, month, day + 1) : sameDay;
+  if (!closes) return {missing: config.off.kind as "sunrise" | "sunset"};
+  // Two clock times on a clock-change day may meet: no window, as before.
+  if (closes <= opens) return {opens, closes, shut: true};
+  return {opens, closes};
 }
 
-// What the sun lacks on a local date, for its status: "no sunset today".
+// The window that opens on the local date, if it opens that day.
+function openingOn(config: TimeWindowConfig, year: number, month: number, day: number): {opens: Date; closes: Date} | null {
+  const window = dayOf(config, year, month, day);
+  return window && "opens" in window && !("shut" in window) ? window : null;
+}
+
+const clock = (date: Date) => `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+const named = (which: Boundary) => which.kind === "time" ? "" : which.offset ? `${which.kind} ${which.offset > 0 ? "+" : "-"} ${Math.abs(which.offset)}` : which.kind;
+
+// Why a window with the sun doesn't open today, for its status: "no sunset
+// today", "closed today: sunset 21:21 is after 21:00".
 export function sunNote(config: TimeWindowConfig, now: Date): string | null {
   if (!config.place) return null;
-  const date = {year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate()};
-  const sun = sunDay(config.place, date);
-  const missing = [config.on, config.off].filter((which) => which.kind !== "time" && sun[which.kind] === null).map((which) => which.kind);
-  return missing.length ? `no ${[...new Set(missing)].join(" or ")} today` : null;
+  const window = dayOf(config, now.getFullYear(), now.getMonth(), now.getDate());
+  if (!window) return null;
+  if ("missing" in window) return `no ${window.missing} today`;
+  if (!("shut" in window)) return null;
+  const [sun, other] = config.on.kind !== "time" ? [{which: config.on, at: window.opens}, window.closes] : [{which: config.off, at: window.closes}, window.opens];
+  return `closed today: ${named(sun.which)} ${clock(sun.at)} is ${sun.which === config.on ? "after" : "before"} ${clock(other)}`;
 }
 
 // Far enough ahead for any window: a 29 Feb only range opens every 4 years

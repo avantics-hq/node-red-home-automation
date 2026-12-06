@@ -185,3 +185,32 @@ test("near the poles: a day with no sunset doesn't open, and the status says so;
   assert.equal(sunNote(morning, new Date("2026-12-21T12:00:00Z")), "no sunrise today");
   assert.equal(sunNote(normaliseTimeWindowConfig({onTime: "06:00", offTime: "07:00", days: every}), midsummer), null);
 });
+
+test("the sun and a clock time: a clock Off before 12:00 is after midnight, from 12:00 the same evening; a day the sun passes it doesn't open", () => {
+  // Sunset to 21:00 in June: London's sunset is after 21:00, so it doesn't open that day, and says why.
+  const early = normaliseTimeWindowConfig({onKind: "sunset", offTime: "21:00", days: every}, london);
+  const june = new Date(2026, 5, 21, 12, 0);
+  const state = windowAt(early, june);
+  assert.equal(state.open, false);
+  assert.ok(state.next! > new Date(2026, 5, 21, 23, 59), state.next!.toISOString());
+  const sunset = new Date(sun(london, 2026, 6, 21).sunset!);
+  assert.equal(sunNote(early, june), `closed today: sunset ${String(sunset.getHours()).padStart(2, "0")}:${String(sunset.getMinutes()).padStart(2, "0")} is after 21:00`);
+  // In December it opens at sunset and closes at 21:00 the same evening.
+  assert.deepEqual(windowAt(early, new Date(sun(london, 2026, 12, 21).sunset!)), {open: true, next: new Date(2026, 11, 21, 21, 0)});
+  assert.equal(sunNote(early, new Date(2026, 11, 21, 12, 0)), null);
+  // On at sunset + 20, off at 01:00: open every evening of the year, closing at 01:00 the next morning.
+  const night = normaliseTimeWindowConfig({onKind: "sunset", onOffset: 20, offTime: "01:00", days: every}, london);
+  for (let day = new Date(2026, 0, 1, 12); day < new Date(2027, 0, 1, 12); day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1, 12)) {
+    const opens = sun(london, day.getFullYear(), day.getMonth() + 1, day.getDate()).sunset! + minutes(20);
+    assert.deepEqual(windowAt(night, new Date(opens)), {open: true, next: new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1, 1, 0)}, day.toDateString());
+  }
+  // A clock On with a sunrise Off: from 12:00, the next morning; before, the same morning.
+  const overnight = normaliseTimeWindowConfig({onTime: "22:00", offKind: "sunrise", days: every}, london);
+  assert.deepEqual(windowAt(overnight, new Date(2026, 5, 21, 22, 0)).next, new Date(sun(london, 2026, 6, 22).sunrise!));
+  const dawn = normaliseTimeWindowConfig({onTime: "03:00", offKind: "sunrise", offOffset: 30, days: every}, london);
+  assert.deepEqual(windowAt(dawn, new Date(2026, 5, 21, 3, 0)).next, new Date(sun(london, 2026, 6, 21).sunrise! + minutes(30)));
+  // 06:00 to sunrise in June: sunrise is before 06:00, so it doesn't open, and says so.
+  const late = normaliseTimeWindowConfig({onTime: "06:00", offKind: "sunrise", days: every}, london);
+  assert.equal(windowAt(late, new Date(2026, 5, 21, 6, 30)).open, false);
+  assert.match(sunNote(late, new Date(2026, 5, 21, 6, 30))!, /^closed today: sunrise \d\d:\d\d is before 06:00$/);
+});
