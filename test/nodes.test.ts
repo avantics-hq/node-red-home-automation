@@ -3422,6 +3422,39 @@ test("cover comfort policy with a Broker: a Home Assistant switch and a reason s
   ]);
 });
 
+test("an off policy restarted with a Broker: its retained reason ends as its latest evaluation, off, whichever comes first (#319)", async (t) => {
+  const comfortRuntime = runtime(registerCoverComfort, {}, STORE);
+  const reasons = (broker: ReturnType<typeof fakeBroker>, from: number) => mqttOut(broker, from).filter(({topic}) => topic === "home/bedroom/cover-comfort/blind/reason/state").map(({payload}) => payload);
+  for (const order of ["flows first", "connect first"]) {
+    const {config, broker} = withBroker({id: `comfort-restart-${order.split(" ")[0]}`, location: londonLocation(`comfort-location-${order.split(" ")[0]}`), facing: "180",
+      area: "Bedroom", coverName: "Blind", homeAssistant: "discovery"});
+    // Switched off, then restarted with its saved state.
+    const before = new comfortRuntime.Constructor(config);
+    broker.connect();
+    comfortRuntime.events.emit("flows:started");
+    await receive(before, {source: "enabled", payload: false});
+    await close(before);
+    broker.disconnect();
+    const node = new comfortRuntime.Constructor(config);
+    t.after(() => close(node));
+    assert.deepEqual(node.errors, []);
+    const from = broker.published.length;
+    if (order === "flows first") {
+      comfortRuntime.events.emit("flows:started");
+      broker.connect();
+    } else {
+      broker.connect();
+      comfortRuntime.events.emit("flows:started");
+    }
+    await receive(node, {source: "room-temperature", payload: 21});
+    // Home Assistant restarts: it announces again.
+    broker.deliver("homeassistant/status", "online");
+    await new Promise((resolve) => setImmediate(resolve));
+    const after = reasons(broker, from);
+    assert.equal(after.at(-1), "dry run · off", `${order}: ${JSON.stringify(after)}`);
+  }
+});
+
 test("house schedule: circadian lighting policies using it follow it, at the flow start and at every change, and stop when they close", async (t) => {
   const house = new (runtime(registerHouse).Constructor)({id: "house1", name: "house", wakeTime: "07:00", bedTime: "23:00"}) as RuntimeNode & SharedSchedule;
   assert.deepEqual(house.errors, []);
