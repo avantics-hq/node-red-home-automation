@@ -42,17 +42,22 @@ const registerZ2mSensor: NodeInitializer = (RED) => {
 
     // Whether a contact has been passed on since this start (see contactFresh).
     let contactSent = false;
+    let leakSent = false;
 
     function handle(msg: InputMessage, send: Send) {
-      const result = runReducer(node, trace, (saved: Partial<Z2mSensorState> | undefined) => transitionZ2mSensor(saved, msg, device, !contactSent));
+      const result = runReducer(node, trace, (saved: Partial<Z2mSensorState> | undefined) =>
+        transitionZ2mSensor(saved, msg, device, {contact: !contactSent, leak: !leakSent}));
       if (result.contact.length) contactSent = true;
+      if (result.leak.length) leakSent = true;
       // Output 1: motion and presence, for occupancy fusion. Output 2: the
       // light level, for the motion lighting policy. Output 3: a door or
-      // window contact, for the open too long or cover comfort policy.
+      // window contact, for the open too long or cover comfort policy, or a
+      // leak, for the leak policy.
       const outputs = [
         result.occupancy.length ? result.occupancy.map((reading) => ({...reading})) : null,
         result.light.length ? result.light.map((reading) => ({...reading})) : null,
-        result.contact.length ? result.contact.map((reading) => ({topic: device.friendlyName, ...reading})) : null
+        result.contact.length || result.leak.length
+          ? [...result.contact, ...result.leak].map((reading) => ({topic: device.friendlyName, ...reading})) : null
       ];
       if (outputs.some((output) => output !== null)) send(outputs);
       const state = result.state;
@@ -62,7 +67,7 @@ const registerZ2mSensor: NodeInitializer = (RED) => {
         const occupied = state.motion === true || state.presence === true;
         const known = state.motion !== null || state.presence !== null;
         const parts = [known ? (occupied ? "occupied" : "clear") : "", state.illuminance !== null ? `${state.illuminance} lx` : "",
-          state.contact && state.contact !== "unavailable" ? state.contact : ""].filter(Boolean);
+          state.contact && state.contact !== "unavailable" ? state.contact : "", state.leak === "wet" ? "WET" : state.leak === "dry" ? "dry" : ""].filter(Boolean);
         if (parts.length) node.status({fill: occupied ? "green" : "grey", shape: "dot", text: parts.join(" · ")});
       }
     }

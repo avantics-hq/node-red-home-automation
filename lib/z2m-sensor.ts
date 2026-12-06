@@ -16,6 +16,8 @@
 //   that is CLOSED, false when open (its contact sensor pages); passed on as
 //   the package's neutral contact reading, open or closed, and unavailable
 //   while the device is offline;
+// - a leak sensor's "water_leak": true when wet; passed on as wet or dry, and
+//   unavailable while the device is offline;
 // - device state isn't retained unless retain is set for the device;
 // - availability is {"state": "online" | "offline"} on
 //   <base>/<name>/availability, retained.
@@ -43,6 +45,8 @@ export interface Z2mSensorState {
   illuminance: number | null;
   // The contact last passed on, or null for a device with none (yet).
   contact: ContactReading | null;
+  // The leak reading last passed on, or null for a device with none (yet).
+  leak: LeakReading | null;
   online: boolean | null;
 }
 
@@ -62,6 +66,14 @@ export interface SensorReading {
 export interface ContactOutput {
   source: "contact";
   payload: ContactReading;
+}
+
+export type LeakReading = "wet" | "dry" | "unavailable";
+
+// For the leak policy (output 3 too).
+export interface LeakOutput {
+  source: "leak";
+  payload: LeakReading;
 }
 
 export function normaliseZ2mSensorConfig(config: {baseTopic?: unknown; friendlyName?: unknown; occupancyIs?: unknown}): Z2mSensorConfig {
@@ -84,15 +96,17 @@ export function transitionZ2mSensor(
   saved: Partial<Z2mSensorState> | undefined,
   msg: Z2mSensorMessage,
   config: Z2mSensorConfig,
-  // No contact passed on since this start: the first is passed on even if the
-  // saved one is the same, as a policy waits for a fresh reading after a start.
-  contactFresh = false
+  // No contact (or leak) passed on since this start: the first is passed on
+  // even if the saved one is the same, as a policy waits for a fresh reading
+  // after a start.
+  fresh: {contact?: boolean; leak?: boolean} = {}
 ) {
   const state: Z2mSensorState = {
     motion: typeof saved?.motion === "boolean" ? saved.motion : null,
     presence: typeof saved?.presence === "boolean" ? saved.presence : null,
     illuminance: typeof saved?.illuminance === "number" ? saved.illuminance : null,
     contact: saved?.contact === "open" || saved?.contact === "closed" || saved?.contact === "unavailable" ? saved.contact : null,
+    leak: saved?.leak === "wet" || saved?.leak === "dry" || saved?.leak === "unavailable" ? saved.leak : null,
     online: typeof saved?.online === "boolean" ? saved.online : null
   };
   const topics = z2mSensorTopics(config);
@@ -100,10 +114,17 @@ export function transitionZ2mSensor(
   const light: SensorReading[] = [];
   const contact: ContactOutput[] = [];
   const reading = (value: ContactReading) => {
-    if (state.contact === value && !contactFresh) return;
+    if (state.contact === value && !fresh.contact) return;
     state.contact = value;
     contact.push({source: "contact", payload: value});
     trace("contact", "changed", null, {value});
+  };
+  const leak: LeakOutput[] = [];
+  const leakReading = (value: LeakReading) => {
+    if (state.leak === value && !fresh.leak) return;
+    state.leak = value;
+    leak.push({source: "leak", payload: value});
+    trace("leak", "changed", null, {value});
   };
   const traces: TraceEntry[] = [];
   const trace = (event: string, outcome: string, reason: string | null = null, details: Record<string, unknown> = {}) => {
@@ -142,6 +163,8 @@ export function transitionZ2mSensor(
     // Zigbee2MQTT's contact is true when closed. A retained state is the
     // door's position when last reported, so it's passed on.
     if (typeof report.contact === "boolean") reading(report.contact ? "closed" : "open");
+    // Zigbee2MQTT's water_leak is true when wet.
+    if (typeof report.water_leak === "boolean") leakReading(report.water_leak ? "wet" : "dry");
     state.online = true;
   } else if (msg.topic === topics.availability) {
     // {"state": "online"}, or the plain "online" of older setups.
@@ -152,8 +175,9 @@ export function transitionZ2mSensor(
     trace("availability", value);
     // A contact device offline: its contact is unknown until it reports.
     if (!state.online && state.contact !== null) reading("unavailable");
+    if (!state.online && state.leak !== null) leakReading("unavailable");
   } else {
     trace("message", "ignored", "other-topic", {topic: typeof msg.topic === "string" ? msg.topic : null});
   }
-  return {state, occupancy, light, contact, traces};
+  return {state, occupancy, light, contact, leak, traces};
 }

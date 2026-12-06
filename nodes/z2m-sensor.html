@@ -24,7 +24,7 @@
     inputs: 1,
     outputs: 3,
     outputLabels: ["motion and presence, to occupancy fusion", "light level, to the motion lighting policy",
-      "a door or window contact, to open too long or cover comfort"],
+      "a door or window contact, or a leak, to open too long, cover comfort or leak"],
     icon: "font-awesome/fa-eye",
     label: function () { return this.name || this.friendlyName || "zigbee2mqtt sensor"; },
     paletteLabel: "zigbee2mqtt sensor"
@@ -52,7 +52,8 @@
   <ol>
     <li>Output 1 (motion and presence) → occupancy fusion.</li>
     <li>Output 2 (light level) → the motion lighting policy.</li>
-    <li>Output 3 (a door or window contact) → an <b>open too long</b> policy, or a <b>cover comfort</b> policy's window.</li>
+    <li>Output 3 (a door or window contact) → an <b>open too long</b> policy, or a <b>cover comfort</b> policy's window;
+      (a leak) → a <b>leak</b> policy.</li>
   </ol>
   <p>Choose the <b>Broker</b> Zigbee2MQTT uses, and set the <b>Friendly name</b> (and the <b>Base topic</b> if you changed
     Zigbee2MQTT's). It subscribes to <code>&lt;base&gt;/&lt;friendly name&gt;</code> and its <code>/availability</code>.</p>
@@ -67,6 +68,8 @@
       way round. While the device is offline, <code>"unavailable"</code>. A retained contact (with retain set for the
       device) is the door's position when last reported, so it is passed on. After each start, its first contact is
       passed on even if it hasn't changed, as a policy waits for a fresh reading after a restart.</li>
+    <li><code>water_leak</code> → <code>{source: "leak", payload: "wet" | "dry"}</code> on output 3 (<code>true</code> is wet);
+      <code>"unavailable"</code> while the device is offline; its first after each start passed on, as for a contact.</li>
     <li>Only a value that changed is sent, so a battery or temperature report sends nothing.</li>
     <li>A retained occupancy or presence (with retain set for the device in Zigbee2MQTT) is never acted on: after a
       restart it is an old reading. The next report the sensor sends is passed on.</li>
