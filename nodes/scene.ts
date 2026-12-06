@@ -17,7 +17,8 @@ import {
 import {optionalChoiceSetting, textSetting} from "../lib/settings";
 import {refusal} from "../lib/bounded-trace";
 import {areaId, publishingArea} from "../lib/topic-names";
-import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, wasDeleted, whenFlowsStarted, type InputMessage, type Send} from "./adapter";
+import {invalidConfig, objectField, onInput, optionalArea, runReducer, wasDeleted, whenFlowsStarted, type InputMessage, type Send} from "./adapter";
+import {deadlineTimer} from "./deadline-timer";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
 import {registerRenamed} from "./renamed";
@@ -47,7 +48,8 @@ const registerScene: NodeInitializer = (RED) => {
     RED.nodes.createNode(this, config);
     const node = this;
     const context = node.context();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Its next end (by its safety timer or its power), on one timer.
+    const timer = deadlineTimer(node, () => process({kind: "tick"}, node.send.bind(node)));
 
     let scene: SceneConfig;
     let publishing: ScenePublishingConfig;
@@ -112,9 +114,7 @@ const registerScene: NodeInitializer = (RED) => {
       }
       if (result.state.active !== wasActive) lifecycle.publish(send, sceneStateOutputs(publishing, result.state.active));
       node.status(result.status as Parameters<Node["status"]>[0]);
-      clearTimeout(timer);
-      const at = sceneTickAt(result.state, Date.now(), scene);
-      timer = at === null ? undefined : setTimeout(guarded(node, () => process({kind: "tick"}, node.send.bind(node))), Math.max(0, at - Date.now()));
+      timer.at(sceneTickAt(result.state, Date.now(), scene));
     }
 
     // A scene on when the flows stopped is still on: renew its pause and its
@@ -153,7 +153,6 @@ const registerScene: NodeInitializer = (RED) => {
     });
 
     node.on("close", (removed: boolean, done: () => void) => {
-      clearTimeout(timer);
       // Deleted while on: let its lights and motion go. Best effort: it
       // reaches nodes still running, as in a deploy of modified nodes.
       if (wasDeleted(RED, node, removed) && active()) process({kind: "end", by: "deleted"}, node.send.bind(node));

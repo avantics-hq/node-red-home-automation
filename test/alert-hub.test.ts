@@ -190,3 +190,14 @@ test("Home Assistant's side: the acknowledge set topic reads all or an id; the l
   late.at(day(8, 0, 2), {kind: "start"});
   assert.equal(late.state.last?.reason, "summary");
 });
+
+test("quiet hours take only real clock times: 24:00 to 99:99 make no quiet hours, as an unset schedule doesn't", () => {
+  const leak = raised("leak", "warning");
+  for (const hours of [{bedTime: "24:00", wakeTime: "07:00"}, {bedTime: "23:00", wakeTime: "99:99"}, {bedTime: "2300", wakeTime: "07:00"}]) {
+    const result = transitionAlertHub(undefined, leak, config, hours, day(23, 30));
+    assert.deepEqual(result.notifications.map((n) => n.reason), ["raised"], JSON.stringify(hours));
+    assert.equal(result.state.quiet, false);
+  }
+  // A real night holds it.
+  assert.deepEqual(transitionAlertHub(undefined, leak, config, night, day(23, 30)).notifications, []);
+});

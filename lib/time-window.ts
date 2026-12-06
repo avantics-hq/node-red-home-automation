@@ -263,3 +263,14 @@ export function startMessage(config: TimeWindowConfig, next: Date | null, now: D
   if (config.send === "boolean") return {topic: name, payload: true, window};
   return {topic: name, scene: {kind: "start", by: "time window"}, window};
 }
+
+// A start whose timer fires later than this (the host asleep, the event loop
+// stalled) is skipped, as a start missed while Node-RED was down is.
+export const LATE_START_MS = 5 * 60_000;
+
+// Why a start that came due at `due` isn't sent at `now`, or null to send it:
+// "skipped the 07:00 start: 120 min late".
+export function lateStart(due: Date, now: Date): string | null {
+  const late = now.getTime() - due.getTime();
+  return late <= LATE_START_MS ? null : `skipped the ${clock(due)} start: ${Math.round(late / 60_000)} min late`;
+}

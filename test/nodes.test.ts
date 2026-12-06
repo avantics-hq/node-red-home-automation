@@ -8,6 +8,7 @@ import test from "node:test";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {onInput, runReducer} from "../nodes/adapter";
 import {inputNotice} from "../nodes/input-notice";
+import {deadlineTimer, type DeadlineTimer} from "../nodes/deadline-timer";
 import registerActivityLighting from "../nodes/activity-lighting-controller";
 import registerBacklighting from "../nodes/backlighting-controller";
 import registerTheatreActivity from "../nodes/theatre-activity-controller";
@@ -157,6 +158,7 @@ function runtime(
         node.on = emitter.on.bind(emitter);
         node.emit = emitter.emit.bind(emitter);
         (node as RuntimeNode & {listenerCount?: (event: string) => number}).listenerCount = emitter.listenerCount.bind(emitter);
+        (node as RuntimeNode & {listeners?: (event: string) => unknown[]}).listeners = emitter.listeners.bind(emitter);
         node.sent = [];
         node.errors = [];
         node.statuses = [];
@@ -243,12 +245,18 @@ function receive<T>(
 
 // Closes the node, then deals with its context as Node-RED does.
 // As Node-RED does: a node with no close handler is closed at once.
+// Each close handler as Node-RED 5.0.10 runs them (runtime/lib/nodes/
+// Node.js close): all at once, one taking a done callback finished when it
+// calls it, one taking none finished when it returns; closed when all are.
+function closeHandlers(node: RuntimeNode, removed: boolean): Promise<void> {
+  const listeners = ((node as RuntimeNode & {listeners?: (event: string) => Array<(...args: unknown[]) => void>}).listeners?.("close") ?? []);
+  return Promise.all(listeners.map((listener) => listener.length > 1
+    ? new Promise<void>((resolve) => listener.call(node, removed, resolve))
+    : Promise.resolve(listener.call(node, removed)))).then(() => undefined);
+}
+
 function close(node: RuntimeNode): Promise<void> {
-  const handlers = (node as RuntimeNode & {listenerCount?: (event: string) => number}).listenerCount?.("close") ?? 1;
-  return new Promise<void>((resolve) => {
-    if (handlers === 0) resolve();
-    else node.emit("close", false, resolve);
-  }).then(() => node.closeContext?.());
+  return closeHandlers(node, false).then(() => node.closeContext?.());
 }
 
 // 7.0: a node that talks MQTT does so only through its Broker. A fake one
@@ -279,9 +287,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 // what its Broker was given to publish meanwhile.
 function stopped(node: RuntimeNode, broker: ReturnType<typeof fakeBroker>, removed: boolean) {
   const from = broker.published.length;
-  return new Promise<ReturnType<typeof mqttOut>>((resolve) => {
-    node.emit("close", removed, () => resolve(mqttOut(broker, from)));
-  });
+  return closeHandlers(node, removed).then(() => mqttOut(broker, from));
 }
 
 // A receiver's Denon lines as its device node (denon avr) reads them, and
@@ -4696,6 +4702,48 @@ test("scene node: on and off from a flow and from Home Assistant, its switch, it
   assert.deepEqual(port(gone, 1), [{source: "pause", payload: false, owner: "scene:Exercise mode"}]);
 });
 
+test("the deadline timer: one timer to a deadline, a far one waited for in steps, told how late it fired, stopped on close", async (t) => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: Date.UTC(2026, 0, 1)});
+  const fired: number[] = [];
+  let timer: DeadlineTimer | undefined;
+  const holder: NodeInitializer = (RED) => {
+    RED.nodes.registerType("test-deadline", function (this: Node, config: NodeDef) {
+      RED.nodes.createNode(this, config);
+      timer = deadlineTimer(this, (late) => fired.push(late));
+    });
+  };
+  const node = new (runtime(holder).Constructor)({id: "deadline-holder"});
+  // Forty days off: past setTimeout's 24.8 days, so it steps, then fires on time.
+  const day = 86_400_000;
+  timer!.at(Date.now() + 40 * day);
+  t.mock.timers.tick(30 * day);
+  assert.deepEqual(fired, []);
+  t.mock.timers.tick(10 * day);
+  assert.deepEqual(fired, [0]);
+  // A new deadline replaces the old; null waits for nothing.
+  timer!.at(Date.now() + 1000);
+  timer!.at(Date.now() + 5000);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(fired, [0]);
+  t.mock.timers.tick(4000);
+  assert.deepEqual(fired, [0, 0]);
+  timer!.at(Date.now() + 1000);
+  timer!.at(null);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(fired, [0, 0]);
+  // Asleep past it: told how late.
+  timer!.at(Date.now() + 1000);
+  t.mock.timers.setTime(Date.now() + 61_000);
+  t.mock.timers.tick(1);
+  assert.deepEqual(fired, [0, 0, 60_001]);
+  // Closed: a deadline set before or after never fires.
+  timer!.at(Date.now() + 1000);
+  await close(node);
+  timer!.at(Date.now() + 500);
+  t.mock.timers.tick(5000);
+  assert.equal(fired.length, 3);
+});
+
 test("a reducer's refusal is always shown, whatever the node does with the result: a warning once per deploy and a note on its status (#331)", async (t) => {
   // A node that only runs its reducer and does nothing with the result.
   const quiet: NodeInitializer = (RED) => {
@@ -4735,7 +4783,7 @@ test("a reducer's refusal is always shown, whatever the node does with the resul
 
 test("Home Assistant sets a node can't use are said, not dropped: cover comfort, scene, alert hub, house schedule MQTT, cover controller (#331)", async (t) => {
   const house = new (runtime(registerHouse).Constructor)({id: "house-331", name: "house331", wakeTime: "07:00", bedTime: "23:00"});
-  // Its close takes no callback (Node-RED then finishes it at once), which this harness's close() waits for: not closed here, as elsewhere.
+  t.after(() => close(house));
   assert.deepEqual(house.errors, []);
   const cases: Array<[string, RuntimeNode, ReturnType<typeof fakeBroker>, string, string, RegExp]> = [];
   const add = (name: string, register: NodeInitializer, settings: Record<string, unknown>, topic: string, payload: string, warning: RegExp) => {

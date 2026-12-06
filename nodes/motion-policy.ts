@@ -23,6 +23,7 @@ import {
 import {ID_SCHEMES, discoveryPrefixSetting} from "../lib/ha-discovery";
 import {optionalBooleanSetting, optionalChoiceSetting} from "../lib/settings";
 import {publishingArea} from "../lib/topic-names";
+import {deadlineTimer} from "./deadline-timer";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type Send, type InputMessage} from "./adapter";
 import {inputNotice} from "./input-notice";
 import {publishesState} from "../lib/publishing-node";
@@ -55,8 +56,6 @@ interface MotionPolicyNode extends Node {}
 type MotionStatus = ReturnType<typeof transitionMotion>["status"];
 
 
-// The longest wait setTimeout takes: anything longer fires at once.
-const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 const registerMotionPolicy: NodeInitializer = (RED) => {
   // Its topics' root, from settings.js.
@@ -65,7 +64,8 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
     const node = this;
     const context = node.context();
     let offTimer: ReturnType<typeof setTimeout> | undefined;
-    let pauseTimer: ReturnType<typeof setTimeout> | undefined;
+    // The first pause's end, on one timer (a long wait in steps).
+    const pauseTimer = deadlineTimer(node, () => process({source: "pause-check"}, node.send.bind(node)));
 
     let policyConfig: MotionConfig & {area: string};
     let publishing: MotionPublishingConfig;
@@ -116,14 +116,9 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
     // wait longer than setTimeout takes (about 24.8 days) is split: it wakes
     // at the longest and arms again.
     function armPauseTimer(state: Partial<MotionState> | undefined) {
-      clearTimeout(pauseTimer);
-      pauseTimer = undefined;
       const ends = (state?.pausedBy ?? []).map(({until}) => until).filter(Number.isFinite);
-      if (!ends.length) return;
-      pauseTimer = setTimeout(guarded(node, () => {
-        pauseTimer = undefined;
-        process({source: "pause-check"}, node.send.bind(node));
-      }), Math.min(MAX_TIMEOUT_MS, Math.max(0, Math.min(...ends) - Date.now()) + 1));
+      // Just after it ends, so the pause has run out when the check runs.
+      pauseTimer.at(ends.length ? Math.min(...ends) + 1 : null);
     }
 
     // The enable state and delay in use, by the reducer's own rule: a saved
@@ -235,7 +230,6 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
 
     node.on("close", (_removed: boolean, done: () => void) => {
       clearTimeout(offTimer);
-      clearTimeout(pauseTimer);
       done();
     });
   }
