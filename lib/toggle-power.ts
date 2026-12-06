@@ -1,5 +1,6 @@
 "use strict";
 
+// compat: display-own-devices
 // Powering a projector lamp judged from a power reading (behind a power
 // meter), through its device node's set_power (which presses its toggle,
 // and the confirming press, itself; this node's own toggles were removed in

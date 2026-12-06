@@ -21,13 +21,16 @@ import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, 
 
 interface DisplayControllerConfig extends NodeDef {
   area?: string;
+  // compat: display-own-devices
   // Its own connections to the devices, removed in 7.0: still saved on a
   // node, each is ignored and its status names the device node to add.
   tvHost?: string;
   screenHost?: string;
   projectorPowerMeterHost?: string;
+  // compat: display-own-devices
   // The meter host's name before 5.0.
   projectorMeterHost?: string;
+  // compat: display-own-devices
   // "set-power" (a new node's): set_power on its device output. Anything else, as a
   // node saved before it existed or with "toggle" (removed in 7.0): the
   // projector is sent nothing until it is switched (its IR node is still on
@@ -76,6 +79,7 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
     // Its device output is its last (output 3 on its 6.x type, 2 since).
     const removed: Array<[boolean, string, string]> = [
       [!projectorSwitched, "projector: wire broadlink ir to its device output, then set Projector power to set power",
+        // compat: display-own-devices
         "Projector power by toggle (on its first output, before 7.0) was removed in 7.0, so this node sends the projector nothing: move its broadlink " +
         "ir node from its old first output to its device output (the last) and set its Confirm press after, then set Projector power to set power"],
       [saved(config.tvHost), "TV host: add a sony bravia node on its device output",
@@ -190,6 +194,7 @@ const registerDisplayModeController: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-theatre-display-controller", HomeDisplayModeController);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-display-mode-controller", newType: "home-theatre-display-controller", droppedFirstOutput: true}, HomeDisplayModeController as never);
 };

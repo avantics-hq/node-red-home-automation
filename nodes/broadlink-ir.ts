@@ -24,6 +24,7 @@ function setting(value: unknown, fallback: number, name: string, minimum: number
   return number;
 }
 
+// compat: display-own-devices
 // The projector's power, as the display controller sends it: set_power on
 // or standby (on its device output), or a power_toggle press from a flow (the display
 // controller's own toggles were removed in 7.0), as display_command or the device contract's msg.display command (which

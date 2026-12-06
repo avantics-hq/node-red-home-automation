@@ -56,6 +56,7 @@ const registerSonyBravia: NodeInitializer = (RED) => {
   RED.nodes.registerType("home-device-sony-bravia", HomeSonyBravia, {
     credentials: {psk: {type: "password"}}
   });
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-sony-bravia", newType: "home-device-sony-bravia", credentials: {psk: {type: "password"}}}, HomeSonyBravia as never);
 };

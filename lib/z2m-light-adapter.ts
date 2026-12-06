@@ -1,5 +1,6 @@
 "use strict";
 
+// compat: lasting-history
 // A Zigbee2MQTT light (or group) as the room controller's device: the
 // room's neutral commands become Zigbee2MQTT's /set payloads, exactly as the
 // room sent them before 6.0, and what Zigbee2MQTT publishes becomes neutral
@@ -112,6 +113,7 @@ export function createZ2mLightState(saved: Partial<Z2mLightState> = {}): Z2mLigh
   };
 }
 
+// compat: lasting-history
 // A command as Zigbee2MQTT's /set payload, field for field and in the order
 // the room built it before 6.0: the state, any other fields the intent gave,
 // brightness and colour temperature, then the transition unless an extra
@@ -188,6 +190,7 @@ export function transitionZ2mLight(
       const command = light as unknown as LightCommandMessage;
       const payload = z2mLightPayload(command);
       if (command.restyle === true && state.report?.on === true && payload.state === "ON" && sameValues(payload, state.report)) {
+        // compat: lasting-history
         // Already there: nothing to send, as the room skipped it before 6.0.
         readings.push({kind: "skipped", target, id: String(command.id), observedAt: state.report.observedAt});
         trace("command", "skipped", "already-at-level", {id: command.id});

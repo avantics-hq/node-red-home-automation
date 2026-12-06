@@ -7,6 +7,7 @@ import {numberSetting} from "./settings";
 import type {ParsedAvrLine as AvrLineReading} from "./denon-protocol";
 import {asTargetStatus, targetStateEvent, type TargetStateEvent} from "./target-state";
 import {
+  // compat: avr-receiver-units
   legacyVolumeDb,
   roundVolume,
   type AvrPower,
@@ -24,6 +25,7 @@ export type AvrField = "power" | "mainZone" | "source" | "volume";
 
 export interface AvrConfig {
   area: string;
+  // compat: avr-denon-text
   // Its sources, by name: each name to itself. Its commands and readings
   // are the receiver contract's msg.avr_command and msg.avr, for a
   // receiver's device node (denon avr), which owns its protocol and source
@@ -36,6 +38,7 @@ export interface AvrConfig {
   maxVolumeDb: number;
 }
 
+// compat: avr-receiver-units
 // The reason a volume request that gives only `value`, in the receiver's own
 // 0-98 (removed in 6.0), is rejected; the node warns.
 export const REMOVED_VOLUME_VALUE = "removed-volume-value";
@@ -106,6 +109,7 @@ export interface AvrState {
   lastAttempt: number;
   // The generation adopted from a refresh (see adopted-request.ts).
   adoptedGeneration: number | null;
+  // compat: avr-receiver-units
   // Volumes here are in dB. A state saved before 5.0 has none of this and
   // its volumes in the receiver's own 0-98, converted as it is restored.
   volumeUnits: "dB";
@@ -118,6 +122,7 @@ export type AvrInputEvent =
   | {kind: "startup"}
   // From the theatre activity controller, with the activity's wanted values.
   | {kind: "refresh"; requestId?: string | null; generation?: number; power?: string; source?: string | null}
+  // compat: avr-denon-text
   // The neutral reading of a receiver's device node: any of power,
   // mainZone, source (a name, or null when the device doesn't know it) and
   // volumeDb. A Denon line (line, or text in payload) was removed in 7.0:
@@ -136,6 +141,7 @@ export type AvrInputEvent =
     mode: AvrVolumeMode;
     // In dB: absolute, or a change for "relative". A numeric string counts.
     valueDb?: number | string;
+    // compat: avr-receiver-units
     // Removed in 6.0 (it was the receiver's own 0-98): refused.
     value?: unknown;
   }
@@ -146,6 +152,7 @@ export interface AvrMessage {
   payload?: unknown;
 }
 
+// compat: avr-denon-text
 // A receiver's names for its sources, for the neutral contract: an array
 // of names, or a map whose keys are the names (its values, Denon codes in a
 // node saved before, are the device node's business).
@@ -220,6 +227,7 @@ export function createAvrState(
     ? saved.volumeRequest
     : null;
   const volumeMetrics = saved.volumeMetrics || {} as Partial<AvrVolumeMetrics>;
+  // compat: avr-receiver-units
   // A state saved before 5.0, from a context store, holds volumes in the
   // receiver's units; a relative request's `requested` is a change, the same
   // in both.
@@ -291,6 +299,7 @@ function sameVolume(left: number | null, right: number | null): boolean {
 }
 
 
+// compat: avr-receiver-units
 // Validates AVR configuration and fills its defaults. The Node-RED adapter
 // calls this at deploy, so a bad configuration shows on the node instead of
 // failing every message.
@@ -758,6 +767,7 @@ export function transitionAvr(
     });
     forceStateEvent = true;
   } else if (event.kind === "observed") {
+    // compat: avr-denon-text
     // A device node's neutral reading. Denon lines were removed in 7.0.
     const reading = neutralReading(event);
     if (!reading && (event.line !== undefined || typeof msg.payload === "string")) trace("observed", "ignored", "denon-text-removed");
@@ -910,6 +920,7 @@ export function transitionAvr(
     }
     forceStateEvent = true;
   } else if (event.kind === "volume") {
+    // compat: avr-receiver-units
     // In dB; a finite numeric string counts. `value`, in the receiver's own
     // 0-98, was removed in 6.0: a request with only that is refused, and
     // the node warns.
@@ -1046,6 +1057,7 @@ export function transitionAvr(
     trace("command", "withheld", ADOPTED_MISMATCH);
   }
 
+  // compat: saved-state
   // A new request the receiver already satisfies is ready at once, stamped
   // with the readings it needs; a field it needs that has never been read (as
   // in a state saved before readings were timed) can't stamp it, so the

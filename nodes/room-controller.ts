@@ -81,6 +81,7 @@ const registerRoomController: NodeInitializer = (RED) => {
     let controllerConfig: RoomConfig & RoomPublishingConfig;
     let broker: BrokerNode | null = null;
     try {
+      // compat: room-pre-6
       // A room saved before 6.0 still has its circadian settings, which moved
       // to the circadian lighting policy: it runs only once migrated, so it
       // can't quietly lose its styling.
@@ -96,11 +97,13 @@ const registerRoomController: NodeInitializer = (RED) => {
             ": a zigbee2mqtt light, or your own on the neutral light contract, and remove their topics from Targets JSON)"] : [])
         ].join(", and ") + "; then open and save this room");
       }
+      // compat: saved-state
       // Not set (null, or absent from a flow saved before these settings)
       // means on, so an older flow keeps publishing as before.
       const homeAssistant = homeAssistantSetting(config, {publishState: true, discovery: true});
       const publishState = homeAssistant !== "off";
       const discovery = homeAssistant === "discovery";
+      // compat: publish-old-settings
       // A room saved before the choice needed an area whenever either old
       // setting was on, even discovery alone, which published nothing: kept,
       // so it validates as before.
@@ -108,6 +111,7 @@ const registerRoomController: NodeInitializer = (RED) => {
         ((optionalBooleanSetting(config.publishState, "publish state") ?? true) || (optionalBooleanSetting(config.discovery, "Home Assistant discovery") ?? true));
       // Both publish under topics and IDs named after the area; otherwise the
       // area is only a label.
+      // compat: publish-old-settings
       if (publishState || legacyArea) publishingArea(area, true);
       // It publishes only through its Broker (7.0); set to publish without
       // one, it runs without publishing and says so (E1, below).
@@ -119,6 +123,7 @@ const registerRoomController: NodeInitializer = (RED) => {
       controllerConfig = {
         topicRoot: topicRoot(RED),
         nodeId: node.id,
+        // compat: area-named-entities
         // Not set: a node saved before node IDs, which keeps its area-named
         // entities. The editor gives new nodes "node".
         idScheme: optionalChoiceSetting(config.idScheme, "ID scheme", ID_SCHEMES) ?? "area",
@@ -135,6 +140,7 @@ const registerRoomController: NodeInitializer = (RED) => {
       return;
     }
 
+    // compat: room-pre-6
     // A room saved before 6.0 recorded the circadian and sleep state topics
     // as its own. The circadian lighting policy publishes them now, so they
     // leave the record: neither this room's start nor its deletion clears
@@ -175,6 +181,7 @@ const registerRoomController: NodeInitializer = (RED) => {
     // Each once per deploy, so a flow still sending them is told without
     // filling the log.
     const warnings: Array<[string, string]> = [
+      // compat: light-units-6
       [REMOVED_LIGHT_UNITS, "lighting values in brightness (1-254) or color_temp (mireds) were removed in 6.0 and are left out: " +
         "send brightnessPct (0-100) and colorTempKelvin instead"],
       [INVALID_LIGHT_VALUES, "lighting values left out: brightnessPct must be a number, colorTempKelvin a number above 0, " +
@@ -194,6 +201,7 @@ const registerRoomController: NodeInitializer = (RED) => {
         (saved: Partial<RoomState> | undefined, now) => publishRoom(saved, msg, controllerConfig, now));
       // With a broker, the publications go to it, and output 1 is quiet.
       if (homeAssistant) homeAssistant.publish(result.outputs);
+      // compat: publish-through-output
       // Output 1: MQTT publications (control states, availability,
       // discovery, before 7.0). Output 1: light commands, for the lights'
       // adapters. Output 2: each light's reading passed on with its control
@@ -254,6 +262,7 @@ const registerRoomController: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-lighting-room-controller", HomeRoomLightingController);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-room-lighting-controller", newType: "home-lighting-room-controller", droppedFirstOutput: true}, HomeRoomLightingController as never);
 };

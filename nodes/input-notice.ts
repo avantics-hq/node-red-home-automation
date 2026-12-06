@@ -1,5 +1,6 @@
 "use strict";
 
+// compat: lasting-history
 // How a node says it won't act on an input (traced), or that an input it
 // acted on is deprecated (its handling has its own trace): warned in the log
 // once per reason per deploy, and, for the rest of the deploy, a short note

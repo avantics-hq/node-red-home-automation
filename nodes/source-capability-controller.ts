@@ -112,6 +112,7 @@ const registerSourceCapabilityController: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-theatre-source-controller", HomeSourceCapabilityController);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-source-capability-controller", newType: "home-theatre-source-controller"}, HomeSourceCapabilityController as never);
 };

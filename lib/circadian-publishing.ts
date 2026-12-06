@@ -1,5 +1,6 @@
 "use strict";
 
+// compat: room-pre-6
 // The circadian lighting policy's MQTT and Home Assistant side: its
 // circadian and sleep switches and, with its own times, its wake and bed
 // times, each a retained state Home Assistant shows and a set topic it
@@ -66,6 +67,7 @@ export function circadianDiscovery(config: CircadianPublishingConfig): RetainedT
   ];
 }
 
+// compat: room-pre-6
 // The discovery topics of the circadian, sleep, wake and bed entities a room
 // controller published under the area scheme before 6.0, which the policy
 // clears before announcing its own, so Home Assistant can give the new
@@ -120,6 +122,7 @@ const circadian = publishingNode<CircadianState, CircadianPublishingConfig>({
   stateOutputs: circadianStateOutputs
 });
 
+// compat: room-pre-6
 // What it publishes as the flows start and at its startup message. First,
 // with discovery on, the circadian, sleep, wake and bed entries older room
 // controllers published before 6.0 under its area, cleared: those named

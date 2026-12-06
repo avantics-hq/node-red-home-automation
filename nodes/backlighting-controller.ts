@@ -25,6 +25,7 @@ interface BacklightingNodeConfig extends NodeDef {
   pollMs?: number | string;
   confirmationTimeoutMs?: number | string;
   maxAttempts?: number | string;
+  // compat: backlighting-device-messages
   // What it drives: "light", a light through the light contract (a new
   // node's). "backlighting", its own device messages, or none (a node saved
   // before 6.8): removed in 7.0, so it sends the backlight nothing until
@@ -45,6 +46,7 @@ const registerBacklightingController: NodeInitializer = (RED) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let controllerConfig: BacklightingConfig;
     let target: string | null = null;
+    // compat: backlighting-device-messages
     let legacy: boolean;
     try {
       const drives = config.drives === undefined || config.drives === null || config.drives === "" ? "backlighting" : config.drives;
@@ -65,6 +67,7 @@ const registerBacklightingController: NodeInitializer = (RED) => {
     }
 
     const tell = inputNotice(node, {area: optionalArea(config), component: "backlighting-controller"});
+    // compat: backlighting-device-messages
     // Its own device messages (msg.backlightingCommand out, msg.backlighting
     // readings in) were removed in 7.0. A node saved on them (Drives
     // "backlighting", or none, which meant it) still has a device on output
@@ -170,6 +173,7 @@ const registerBacklightingController: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-theatre-backlighting-controller", HomeBacklightingController);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-backlighting-controller", newType: "home-theatre-backlighting-controller"}, HomeBacklightingController as never);
 };

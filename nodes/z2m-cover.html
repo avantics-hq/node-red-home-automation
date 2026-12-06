@@ -12,6 +12,7 @@
       broker: {value: "", type: "mqtt-broker", required: false, validate: function (v) {
         return (Boolean(v) && v !== "_ADD_") ? true : "choose a broker: 7.0 requires one";
       }},
+      // compat: device-broker-6-2
       // Whether it reaches its device through MQTT in and out nodes, as before
       // 6.2, and so needs no broker until one is chosen. A node saved before
       // this setting loads without it (the editor applies no defaults to the
@@ -112,6 +113,7 @@
 </script>
 
 <script type="text/javascript">
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x (resources/renamed.js).
   HomeRenamed.register("home-z2m-cover", "home-device-z2m-cover", {dropped: {outputs: 2, outputLabels: ["unused since 7.0: MQTT goes through the Broker", "to the cover controller"]}});
 </script>

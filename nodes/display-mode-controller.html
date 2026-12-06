@@ -6,6 +6,7 @@
     defaults: {
       name: {value: ""},
       area: {value: ""},
+      // compat: display-own-devices
       // The node's own connections to its devices, removed in 7.0: every
       // device's commands go out on its device output to its device node. Kept so the
       // editor carries a saved one: the node ignores it, and its status and
@@ -14,6 +15,7 @@
       tvHost: {value: ""},
       screenHost: {value: ""},
       projectorPowerMeterHost: {value: ""},
+      // compat: display-own-devices
       // The meter host's name before 5.0, with no row: cleared with it.
       projectorMeterHost: {value: ""},
       // Empty: the screen's own open command. No shared default position: a
@@ -37,6 +39,7 @@
       projectorOnWatts: {value: 20, required: true, validate: RED.validators.number()},
       projectorOffWatts: {value: 10, required: true, validate: RED.validators.number()},
       projectorPowerFallback: {value: false},
+      // compat: display-own-devices
       // A new node: set_power, for a broadlink ir node on its device output. Not
       // set (saved before 6.7), or "toggle": the toggles on its first output, removed in
       // 7.0, so the node sends the projector nothing until it is switched.
@@ -48,6 +51,7 @@
     },
     oneditprepare: function () {
       var node = this;
+      // compat: display-own-devices
       // A node saved before the setting existed has none, which meant the
       // toggles: the dialog shows that, rather than a blank choice.
       if (this.projectorPower === undefined || this.projectorPower === null || this.projectorPower === "") {
@@ -154,6 +158,7 @@
 </script>
 
 <script type="text/javascript">
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x (resources/renamed.js).
   HomeRenamed.register("home-display-mode-controller", "home-theatre-display-controller", {dropped: {outputs: 3, outputLabels: ["unused since 7.0: projector power goes on output 3 as set_power", "state and results", "device commands: the TV's, the screen's, the projector's set_power, and its power queries"]}});
 </script>

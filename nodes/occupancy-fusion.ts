@@ -77,6 +77,7 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
       return;
     }
 
+    // compat: device-report-inputs
     // A device's own report as the payload was removed in 7.0: refused,
     // told once per deploy, and on the status.
     const tell = inputNotice(node, {area: fusionConfig.area, component: "occupancy-fusion"});
@@ -135,6 +136,7 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
       updateStatus(result.status);
       if (result.traces.some(({reason}) => reason === DEVICE_OCCUPANCY_PAYLOAD)) {
         tell(DEVICE_OCCUPANCY_PAYLOAD, "a device's own report as msg.payload (an object, such as {occupancy: true}) was " +
+          // compat: device-report-inputs
           "removed in 7.0 and isn't acted on: send true or false, as the sensor nodes do (zigbee2mqtt sensor, Everything " +
           "Presence One, Apollo R PRO-1), or a change node to a boolean", "device payload not used: send true or false", {}, false);
       }
@@ -147,6 +149,7 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-lighting-occupancy", HomeOccupancyFusion);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-occupancy-fusion", newType: "home-lighting-occupancy"}, HomeOccupancyFusion as never);
 };

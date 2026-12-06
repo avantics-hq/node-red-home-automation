@@ -98,6 +98,16 @@ their license, and that includes translating it into another language. Say in
 the pull request's Origin section what you consulted. Vendor protocol strings
 and commands taken from published device documentation are fine.
 
+### Compatibility shims
+
+Code kept only for flows, settings or saved state from an older version (a
+renamed type, an old setting read as the new one, a removed input refused
+visibly) carries a `// compat: <id>` comment over its block, and its rule is
+in `lib/compat.ts`, with the major version that removes it. Add the rule with
+the code: `test/compat-register.test.ts` fails on code that speaks of an older
+version outside a tagged block, on a tag with no rule, and on a rule with no
+code. A major version's removals start from that list.
+
 ### Reviewing
 
 When a change contains algorithm-shaped code (curves, maths, tuned constants or

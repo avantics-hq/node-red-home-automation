@@ -57,6 +57,7 @@ export interface ActivityLightingFailure {
   occurredAt: string;
 }
 
+// compat: saved-state
 // The lights this node last overrode, kept apart from desired so a release
 // survives profiles being renamed or edited across a redeploy. targets null:
 // state saved before this was recorded, with a profile no longer configured.
@@ -192,6 +193,7 @@ export function normaliseLightingProfiles(value: unknown): ActivityLightingProfi
     // on the node rather than leaving lights unstyled.
     const removed = (REMOVED_LIGHT_FIELDS as readonly string[]).filter((field) => Object.hasOwn(values, field));
     if (removed.length) {
+      // compat: light-units-6
       throw new Error(`lighting profile ${name} uses ${removed.join(" and ")}, removed in 6.0: use brightnessPct (0-100) and colorTempKelvin`);
     }
     const {brightnessPct, colorTempKelvin} = values as Record<string, unknown>;
@@ -229,6 +231,7 @@ function initialState(
   const desired = saved.desired && Object.hasOwn(profiles, saved.desired.profile)
     ? {...saved.desired}
     : null;
+  // compat: saved-state
   const legacyTargets = saved.desired ? profiles[saved.desired.profile]?.targets : undefined;
   const applied = saved.applied && typeof saved.applied === "object"
     ? {profile: saved.applied.profile, targets: Array.isArray(saved.applied.targets) ? [...saved.applied.targets] : null}

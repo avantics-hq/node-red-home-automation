@@ -1,5 +1,6 @@
 "use strict";
 
+// compat: enable-input-words
 // An enable, sleep or pause input from a flow: true or false only. Anything
 // else, such as "on" or "ON" (accepted before 6.0), is refused and traced,
 // never read as off. Home Assistant's ON and OFF reach a node through its

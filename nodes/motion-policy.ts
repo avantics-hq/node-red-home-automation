@@ -153,6 +153,7 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
           const decided = transitionMotion(saved, input, policyConfig, now.getTime());
           return {...decided, traces: [...(inboundTraces?.traces ?? []), ...decided.traces]};
         });
+      // compat: motion-removed-inputs
       // Inputs removed in 7.0: not acted on (the reducer ignores them), and
       // said, naming what to send instead.
       if (input.source === "global-enabled") {
@@ -187,6 +188,7 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
     }
     const showRefused = refusedEnables(node);
     const tell = inputNotice(node, {area: policyConfig.area, component: "motion-policy"});
+    // compat: motion-removed-inputs
     // A false left in global context by global-enabled (removed in 7.0) is
     // ignored: said once, as the node starts.
     if (context.global.get("MOTION_ENABLED_STATE") === false) {
@@ -235,6 +237,7 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-lighting-motion-policy", HomeMotionLightingPolicy);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-motion-lighting-policy", newType: "home-lighting-motion-policy"}, HomeMotionLightingPolicy as never);
 };

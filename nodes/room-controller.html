@@ -3,6 +3,7 @@
     // A setting is on unless it was explicitly switched off; null ("not set")
     // shows as ticked.
     function on(value) { return value !== false && value !== "false"; }
+    // compat: publish-old-settings
     // Its Home Assistant choice, from the open dialog or its saved settings: a
     // room saved before the choice reads its two old settings, where not set
     // means on (lib/home-assistant-setting.ts).
@@ -12,6 +13,7 @@
       if (node.homeAssistant === "off" || node.homeAssistant === "state" || node.homeAssistant === "discovery") return node.homeAssistant;
       return !on(node.publishState) ? "off" : on(node.discovery) ? "discovery" : "state";
     }
+    // compat: publish-through-output
     // Whether it published through its output before 7.0: a room saved
     // before the Publish choice that published, or one opened and saved since
     // without a broker (publishesThroughOutput). Only its tip, saying what to
@@ -33,6 +35,7 @@
     function parsedTargets(json) {
       try { var targets = JSON.parse(json || "[]"); return Array.isArray(targets) ? targets : []; } catch (e) { return []; }
     }
+    // compat: room-pre-6
     // A room saved before 6.0 named each light's Zigbee2MQTT topics. Each
     // target with topics, and the zigbee2mqtt light that replaces them; null
     // when they aren't <base>/<name> and <base>/<name>/set, to set up by hand.
@@ -59,6 +62,7 @@
         return target && target.onOffOnly === true ? {id: target.id, onOffOnly: true} : {id: target && target.id};
       });
     }
+    // compat: publish-through-output
     // Adds a zigbee2mqtt light for each light the plan can, on the room's
     // Broker (or the broker of an MQTT out the room fed before 7.0), wired to
     // the room: its light commands in, readings back. One undo step.
@@ -100,12 +104,14 @@
         // Required only when the room publishes something named after it, and
         // then with a letter or digit, from which its topics and IDs are made.
         area: {value: "", validate: function (v) {
+          // compat: publish-old-settings
           // A room saved before the choice needed one whenever either old
           // setting was on, as the runtime still checks.
           var legacy = !$("#node-input-homeAssistant").length && (this.homeAssistant === null || this.homeAssistant === undefined) &&
             (on(this.publishState) || on(this.discovery));
           return (choiceOf(this) === "off" && !legacy) || /[a-z0-9]/i.test(String(v || ""));
         }},
+        // compat: publish-old-settings
         // off, state or discovery. null means "not set": a room saved before
         // this setting, read from the two below. New nodes start off (onadd).
         homeAssistant: {value: null},
@@ -120,6 +126,7 @@
         // publishing (on) before the choice.
         publishState: {value: null},
         discovery: {value: null},
+        // compat: publish-through-output
         // true for a room that published through its output before 7.0
         // and was saved without a broker: kept so the editor keeps the key and
         // its tip says what to delete. No form row.
@@ -132,6 +139,7 @@
         discoveryPrefix: {value: "homeassistant", required: true, validate: function (v) { var prefix = String(v || "").trim().replace(/^\/+|\/+$/g, ""); return Boolean(prefix) && !/[+#]/.test(prefix); }},
         targets: {value: "[]", required: true, validate: function (v) { try { JSON.parse(v); return true; } catch (e) { return false; } }},
         initialTransitionSeconds: {value: 1, required: true, validate: RED.validators.number()},
+        // compat: room-pre-6
         // The circadian settings of a room saved before 6.0, which moved to
         // the circadian lighting policy. Kept here, with no form rows, so the
         // editor carries them: without them, a deploy from the editor would
@@ -177,6 +185,7 @@
         }
         $("#node-input-homeAssistant, #node-input-broker").on("change", follow);
         follow();
+        // compat: room-pre-6
         // A room saved before 6.0: its circadian settings, to copy into a
         // circadian lighting policy.
         var old = Object.keys(MOVED).filter(function (key) { return given(node[key]); });
@@ -397,6 +406,7 @@
 </script>
 
 <script type="text/javascript">
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x (resources/renamed.js).
   HomeRenamed.register("home-room-lighting-controller", "home-lighting-room-controller", {dropped: {outputs: 3, outputLabels: ["unused since 7.0: MQTT goes through the Broker", "light commands (to each light's adapter)", "light readings (to activity lighting)"]}});
 </script>

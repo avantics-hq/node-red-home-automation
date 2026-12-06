@@ -18,6 +18,7 @@
         }},
         idleMinutes: {value: 5, required: true, validate: range(0, 720)},
         clearAfterMinutes: {value: 60, required: true, validate: range(0, 10080)},
+        // compat: lasting-defaults
         // What it follows: its power (from a power node) or its reported state.
         // Missing (saved before): power.
         input: {value: "power", validate: function (v) { return v === undefined || v === "power" || v === "state"; }},

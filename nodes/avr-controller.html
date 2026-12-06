@@ -2,9 +2,11 @@
   (function () {
   function on(value) { return value === true || value === "true"; }
   function given(value) { return value !== undefined && value !== null && String(value).trim() !== ""; }
+  // compat: avr-receiver-units
   // A dB bound. A node saved before 5.0 has none (its 0-98 bounds were
   // removed in 6.0), so it shows as invalid until they are set.
   function volumeBound(value) { return given(value) && Number.isFinite(Number(value)); }
+  // compat: publish-old-settings
   // Its Publish choice (off, state or discovery), from the open dialog or
   // its saved settings: a node saved before the choice reads its two old
   // settings (lib/home-assistant-setting.ts).
@@ -15,6 +17,7 @@
     if (node.homeAssistant === "off" || node.homeAssistant === "state" || node.homeAssistant === "discovery") return node.homeAssistant;
     return !on(node.publishState) ? "off" : on(node.discovery) ? "discovery" : "state";
   }
+  // compat: publish-through-output
   // Whether it published through its output before 7.0: a node saved
   // before the Publish choice that published, or one opened and saved since
   // without a broker (publishesThroughOutput). Only its tip, saying what to
@@ -23,6 +26,7 @@
     if (node.publishesThroughOutput === true) return true;
     return (node.homeAssistant === null || node.homeAssistant === undefined) && (node.publishState === true || node.publishState === "true");
   }
+  // compat: publish-old-settings
   // Its area is needed while it publishes, and for a node saved before the
   // choice whenever either old setting was on, as the runtime checks.
   function needsArea(node) {
@@ -41,6 +45,7 @@
       // Required only when the node publishes, and then with a letter or
       // digit, from which its topics and IDs are made.
       area: {value: "", validate: function (v) { return !needsArea(this) || /[a-z0-9]/i.test(String(v || "")); }},
+      // compat: avr-denon-text
       // A new node: source names, for its receiver's device node (denon avr),
       // which has their codes. Not set (saved before 6.7): Denon text, with
       // the codes here, deprecated.
@@ -53,6 +58,7 @@
       // In dB (the receiver's 80 is 0 dB).
       minVolumeDb: {value: -80, validate: volumeBound},
       maxVolumeDb: {value: -20, validate: volumeBound},
+      // compat: avr-receiver-units
       // The 0-98 bounds of a node saved before 5.0, removed in 6.0 but kept
       // here, with no form row, so the editor carries them: the editor keeps
       // only the properties named here, and without them a deploy from the
@@ -74,6 +80,7 @@
       broker: {value: "", type: "mqtt-broker", required: false},
       publishState: {value: false},
       discovery: {value: false},
+      // compat: publish-through-output
       // true for a node that published through its output before 7.0
       // and was saved without a broker: kept so the editor keeps the key and
       // its tip says what to delete. No form row.
@@ -90,6 +97,7 @@
     },
     oneditprepare: function () {
       $("#node-input-homeAssistant").val(publishChoice(this));
+      // compat: avr-denon-text
       // A node saved before the setting existed has none, which meant
       // Denon's text: the dialog shows that, and since 7.0 says the node
       // sends the receiver nothing until it is switched. The dialog never
@@ -223,6 +231,7 @@
 </script>
 
 <script type="text/javascript">
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x (resources/renamed.js).
   HomeRenamed.register("home-avr-controller", "home-theatre-avr-controller");
 </script>

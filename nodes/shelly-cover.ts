@@ -59,6 +59,7 @@ const registerShellyCover: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-device-shelly-cover", HomeShellyCover);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-shelly-cover", newType: "home-device-shelly-cover", droppedFirstOutput: true}, HomeShellyCover as never);
 };

@@ -60,10 +60,12 @@ export interface TimeWindowConfig {
 }
 
 export interface TimeWindowRaw {
+  // compat: lasting-defaults
   // "window" (or missing, as saved before) or "start".
   mode?: unknown;
   // "state" (or missing) or "nothing".
   onStart?: unknown;
+  // compat: lasting-defaults
   // "time" (or missing, as saved before sunrise and sunset), "sunrise" or "sunset".
   onKind?: unknown;
   onTime?: unknown;

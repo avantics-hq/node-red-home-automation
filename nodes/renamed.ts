@@ -1,5 +1,6 @@
 "use strict";
 
+// compat: renamed-types
 // The node types 7.0 renamed (home-device-…, home-lighting-…, home-theatre-…).
 // A flow saved before 7.0 names the old type, which stays registered through
 // 7.x as a working copy of the new one: it runs the same node, says once per
@@ -18,6 +19,7 @@ import type {NodeAPI} from "node-red";
 type NodeConstructor = (this: never, config: never) => void;
 
 export interface Renamed {
+  // compat: renamed-types
   // The type a flow saved before 7.0 names.
   oldType: string;
   // The type it was renamed to.
@@ -36,6 +38,7 @@ export function registerRenamed(RED: NodeAPI, renamed: Renamed, Constructor: Nod
       const send = this.send.bind(this);
       this.send = (msg: unknown) => send(Array.isArray(msg) ? [null, ...msg] : [null, msg]);
     }
+    // compat: renamed-types
     this.warn(`renamed in 7.0 to ${renamed.newType}: it still works through 7.x, and 8.0 removes the old name. Open the ` +
       "node and choose Replace this node, or Replace all");
   }

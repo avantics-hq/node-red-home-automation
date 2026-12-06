@@ -58,6 +58,7 @@ const registerZ2mPower: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-device-z2m-power", HomeZ2mPower);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-z2m-power", newType: "home-device-z2m-power"}, HomeZ2mPower as never);
 };
