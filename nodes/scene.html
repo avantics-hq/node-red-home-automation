@@ -104,7 +104,7 @@
         // and was saved without a broker: kept so the editor keeps the key and
         // its tip says what to delete. No form row.
         publishesThroughOutput: {value: false},
-        discoveryPrefix: {value: "homeassistant", required: true, validate: function (v) { var prefix = String(v || "").trim().replace(/^\/+|\/+$/g, ""); return Boolean(prefix) && !/[+#]/.test(prefix); }},
+        /* include: discovery-prefix-setting */,
         idScheme: {value: "node"}
       },
       oneditsave: function () {
@@ -150,18 +150,11 @@
   <div class="form-tips">Wire a power meter node (a zigbee2mqtt power or shelly power node on a device's plug) to the scene: power
     below this, held that long, ends the scene "by power".</div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
-  <div class="form-row">
-    <label for="node-input-homeAssistant">Publish</label>
-    <select id="node-input-homeAssistant">
-      <option value="off">Don't publish</option>
-      <option value="state">MQTT state</option>
-      <option value="discovery">MQTT state and Home Assistant discovery</option>
-    </select>
-  </div>
-  <div class="form-row publish-broker"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
+  <!-- include: publish-select -->
+  <!-- include: broker-row -->
   <div class="form-tips publish-broker">It publishes, and reads its set topics, only through its broker (7.0).</div>
   <div class="form-tips publish-through-output">Without a Broker this node publishes nothing and reads no set topics (7.0), but keeps running the rest of its job: its status says so. Choose its Broker, or set Publish to Don't publish. Saved before 7.0, it may still have an MQTT in on its set topics or a Status node wired to it: delete them.</div>
-  <div class="form-row publish-discovery"><label for="node-input-discoveryPrefix">Discovery prefix</label><input type="text" id="node-input-discoveryPrefix"></div>
+  <!-- include: discovery-prefix-row -->
 </script>
 
 <script type="text/html" data-help-name="home-lighting-scene">

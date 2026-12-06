@@ -68,7 +68,7 @@
         idScheme: {value: null},
         displayName: {value: ""},
         baseTopic: {value: ""},
-        discoveryPrefix: {value: "homeassistant", required: true, validate: function (v) { var prefix = String(v || "").trim().replace(/^\/+|\/+$/g, ""); return Boolean(prefix) && !/[+#]/.test(prefix); }},
+        /* include: discovery-prefix-setting */,
         // User data with no sensible default: empty until the user fills it in,
         // and marked invalid until then, as the runtime rejects it.
         activities: {value: "[]", required: true, validate: function (v) { try { var parsed = JSON.parse(v); return Array.isArray(parsed) && parsed.length > 0; } catch (e) { return false; } }},
@@ -115,17 +115,11 @@
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
   <div class="form-row"><label for="node-input-displayName">Display name</label><input type="text" id="node-input-displayName"></div>
   <div class="form-row"><label for="node-input-baseTopic">Base topic</label><input type="text" id="node-input-baseTopic"></div>
-  <div class="form-row">
-    <label for="node-input-homeAssistant">Publish</label>
-    <select id="node-input-homeAssistant">
-      <option value="state">MQTT state</option>
-      <option value="discovery">MQTT state and Home Assistant discovery</option>
-    </select>
-  </div>
+  <!-- include: publish-select-always -->
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
   <div class="form-tips">It publishes, and reads its requests, only through its broker (7.0).</div>
   <div class="form-tips publish-through-output">Without a Broker this node publishes nothing and reads no set topics (7.0), but keeps running the rest of its job: its status says so. Choose its Broker, or set Publish to Don't publish. Saved before 7.0, it may still have an MQTT in on its set topics or a Status node wired to it: delete them.</div>
-  <div class="form-row publish-discovery"><label for="node-input-discoveryPrefix">Discovery prefix</label><input type="text" id="node-input-discoveryPrefix"></div>
+  <!-- include: discovery-prefix-row -->
   <div class="form-row"><label for="node-input-activities">Activities JSON</label><input type="text" id="node-input-activities"></div>
   <div class="form-row"><label for="node-input-sloWindowSize">SLO window</label><input type="number" id="node-input-sloWindowSize"></div>
   <div class="form-row"><label for="node-input-sloMinimumSamples">Minimum samples</label><input type="number" id="node-input-sloMinimumSamples"></div>

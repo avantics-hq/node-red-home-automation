@@ -27,7 +27,7 @@ const nodeFiles = (JSON.parse(read("package.json")) as {"node-red": {nodes: Reco
 // type, before its name before 7.0). `type` is the node's set in
 // package.json.
 function editorDefinition(type: string): EditorDefinition {
-  const html = read(`nodes/${nodeFiles[type]!.split("/").pop()!.replace(/\.js$/, ".html")}`);
+  const html = read(`dist/nodes/${nodeFiles[type]!.split("/").pop()!.replace(/\.js$/, ".html")}`);
   let definition: EditorDefinition | undefined;
   const stub: unknown = new Proxy(function () {}, {get: () => stub, apply: () => stub});
   const RED = new Proxy({}, {

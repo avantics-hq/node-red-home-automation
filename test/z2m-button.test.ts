@@ -69,7 +69,7 @@ test("a button sends nothing for an unknown action, a retained one, or a report 
 });
 
 test("the editor lists the same models and buttons as the node", () => {
-  const html = readFileSync(resolve(__dirname, "../../nodes/z2m-button.html"), "utf8");
+  const html = readFileSync(resolve(__dirname, "../nodes/z2m-button.html"), "utf8");
   const block = html.slice(html.indexOf("var MODELS = {"), html.indexOf("};", html.indexOf("var MODELS = {")) + 1);
   const editor = Function(`"use strict"; ${block.replace("var MODELS =", "return")}`)() as Record<string, {label: string; buttons: string[] | null}>;
   assert.deepEqual(editor, Object.fromEntries(Object.entries(BUTTON_MODELS).map(([key, model]) => [key, {label: model.label, buttons: model.buttons}])));

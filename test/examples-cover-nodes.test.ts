@@ -16,7 +16,7 @@ test("every node type the package registers, config nodes aside, is in an exampl
   const manifest = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")) as {"node-red": {nodes: Record<string, string>}};
   const types: string[] = [];
   for (const file of Object.values(manifest["node-red"].nodes)) {
-    const html = readFileSync(resolve(root, file.replace(/^dist\//, "").replace(/\.js$/, ".html")), "utf8");
+    const html = readFileSync(resolve(root, file.replace(/\.js$/, ".html")), "utf8");
     for (const match of html.matchAll(/registerType\(\s*["']([^"']+)["']\s*,\s*\{([\s\S]*?)category:\s*["']([^"']+)["']/g)) {
       if (match[3] !== "config") types.push(match[1]!);
     }
@@ -81,7 +81,7 @@ test("every example node passes its editor's checks as it imports, so it shows n
     regex: (re: RegExp) => (value: unknown) => re.test(String(value))};
   const quiet: unknown = new Proxy(function () {}, {get: () => quiet, apply: () => quiet});
   for (const file of Object.values(manifest["node-red"].nodes)) {
-    const html = readFileSync(resolve(root, file.replace(/^dist\//, "").replace(/\.js$/, ".html")), "utf8");
+    const html = readFileSync(resolve(root, file.replace(/\.js$/, ".html")), "utf8");
     // Its own node checked alone: no other nodes to clash with.
     const RED = {nodes: {registerType: (type: string, definition: {defaults?: Record<string, Setting>}) => {
       if (!definitions.has(type)) definitions.set(type, definition.defaults ?? {});

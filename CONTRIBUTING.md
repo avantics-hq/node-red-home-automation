@@ -32,6 +32,13 @@ privately, as described in [SECURITY.md](SECURITY.md), not in a public issue.
    node scripts/node-red-smoke.mjs "$smoke"
    ```
 
+   A publishing node's editor doesn't repeat the Publish select, the Broker
+   and Discovery prefix rows or the Discovery prefix setting: it names them
+   (`<!-- include: broker-row -->`, `/* include: discovery-prefix-setting */`)
+   and the build fills them in from `nodes/partials/` as it copies the
+   editors to `dist/nodes/`, which Node-RED loads (`scripts/editor-html.mjs`).
+   Change them there, once; the tests read the built editors.
+
    If you changed an example flow or a node's editor (its dialog, defaults or
    validation), also run the editor check CI runs: Node-RED 5.0.10 with every
    example on its own tab, opened in headless Chromium. It fails if a node
