@@ -50,8 +50,13 @@ const registerTimeWindow: NodeInitializer = (RED) => {
       const now = new Date();
       const state = windowAt(window, now);
       if (deploy || again || state.open !== last) {
-        const msg = windowMessage(window, state, now, name, deploy);
+        // A scene it started and hasn't ended (the off time passed while
+        // Node-RED was down) is ended as it starts; one it didn't start
+        // never is. Kept in its context, as the scene keeps its own.
+        const started = node.context().get("sceneStarted") === true;
+        const msg = windowMessage(window, state, now, name, deploy && !started);
         if (msg) send(msg);
+        if (msg?.scene) node.context().set("sceneStarted", msg.scene.kind === "start");
         last = state.open;
       }
       show(state, now);

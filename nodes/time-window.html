@@ -98,7 +98,9 @@
   <p>Either way, <code>msg.topic</code> is its name and <code>msg.window</code> is <code>{open, at, next}</code>: whether
     it's open, when it was sent, and its next change (ISO times; <code>next</code> null if it never changes).</p>
   <p>As the flows start, it sends its state once: true or false, or a scene's start if it's open. A closed window sends no
-    scene end as the flows start, so a deploy never ends a scene someone started by hand. If someone ends the scene while
+    scene end as the flows start, so a deploy never ends a scene someone started by hand; but a scene it started
+    itself is ended then, if its off time passed while Node-RED was down. It remembers that in its context, which a
+    restart keeps only with a context store set in Node-RED's settings, as the scene's own state does. If someone ends the scene while
     the window is open, it stays ended until the window next opens.</p>
   <h3>Input</h3>
   <p><code>msg.payload</code> <code>"refresh"</code> sends its state again, as at the start. Anything else isn't used: its

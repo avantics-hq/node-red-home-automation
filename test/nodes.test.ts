@@ -1991,6 +1991,28 @@ test("Christmas lights: a time window starts a scene, the room switches on the t
   assert.equal(window.sent.length, sent);
 });
 
+test("a time window ends the scene it started when its off time passed while Node-RED was down, and never one it didn't start", async (t) => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: new Date(2026, 11, 4, 16, 0).getTime()});
+  const windowRuntime = runtime(registerTimeWindow, {}, STORE);
+  const config = {id: "restart-window", name: "Christmas", onTime: "16:00", offTime: "23:30", days: "mon,tue,wed,thu,fri,sat,sun", fromDate: "1 Dec", toDate: "6 Jan", send: "scene"};
+  const scenes = (node: RuntimeNode) => (node.sent as Array<{scene?: {kind: string}}>).map(({scene}) => scene?.kind);
+  const before = new windowRuntime.Constructor(config);
+  windowRuntime.events.emit("flows:started");
+  assert.deepEqual(scenes(before), ["start"]);
+  await close(before);
+  // Back at 23:45, past its off time: it ends the scene it started, once.
+  t.mock.timers.setTime(new Date(2026, 11, 4, 23, 45).getTime());
+  const after = new windowRuntime.Constructor(config);
+  windowRuntime.events.emit("flows:started");
+  assert.deepEqual(scenes(after), ["end"]);
+  await close(after);
+  // Restarted again while closed: it started nothing, so it ends nothing.
+  const again = new windowRuntime.Constructor(config);
+  t.after(() => close(again));
+  windowRuntime.events.emit("flows:started");
+  assert.deepEqual(scenes(again), []);
+});
+
 test("a time window sending true or false: its state as the flows start, then each change; a bad setting is invalid", async (t) => {
   t.mock.timers.enable({apis: ["setTimeout", "Date"], now: new Date(2026, 6, 1, 12, 0).getTime()});
   const windowRuntime = runtime(registerTimeWindow);
