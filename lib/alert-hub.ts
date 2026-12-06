@@ -15,7 +15,8 @@
 //   cleared overnight (those are dropped, not told).
 // - A start (a deploy or restart, its state from its context) tells nothing:
 //   its list goes out again, and repeats due while it was down wait a full
-//   interval from now.
+//   interval from now. Except alerts held for a wake that passed while it was
+//   down: their summary goes out then, so none is lost.
 
 import type {TraceEntry} from "./bounded-trace";
 
@@ -156,9 +157,29 @@ export function transitionAlertHub(saved: Partial<HubState> | undefined, event: 
     notifications.push({kind: "notify", reason, id: alert.id, severity: alert.severity, title: alert.title, message, area: alert.area, since: alert.since});
   };
 
+  // One summary of what's active, and what was raised and cleared overnight;
+  // it tells each of them, so repeats count from now.
+  function summarise() {
+    const active = Object.values(state.active);
+    if (active.length || state.overnight) {
+      const lines = active.map((alert) => `${alert.title}${alert.acknowledged ? " (acknowledged)" : ""}`);
+      if (state.overnight) lines.push(`overnight: ${state.overnight} raised and cleared`);
+      const worst = active.some((alert) => alert.severity === "urgent") ? "urgent" : active.some((alert) => alert.severity === "warning") ? "warning" : "info";
+      notifications.push({kind: "notify", reason: "summary", id: null, severity: worst, area: null, since: null,
+        title: `${active.length} alert${active.length === 1 ? "" : "s"} active`, message: lines.join("; "),
+        alerts: active.map(({id, severity, title}) => ({id, severity, title}))});
+      for (const alert of active) alert.toldAt = at;
+      trace("summary", "told", null, {active: active.length, overnight: state.overnight});
+    }
+    state.overnight = 0;
+  }
+
   if (event.kind === "start") {
     // Nothing told: the list again, and what was due waits a full interval.
     for (const alert of Object.values(state.active)) if (alert.toldAt !== null) alert.toldAt = at;
+    // Except alerts held for a wake that passed while it was down: the
+    // summary it missed.
+    if (!quiet && Object.values(state.active).some((alert) => alert.toldAt === null)) summarise();
     state.quiet = quiet;
     trace("start", "announced", null, {active: Object.keys(state.active).length});
     return {state, notifications, changed: true, traces};
@@ -241,22 +262,9 @@ export function transitionAlertHub(saved: Partial<HubState> | undefined, event: 
     if (told(alert)) notify("cleared", alert, `${alert.title}: cleared`);
     trace("alert", "cleared", null, {id});
   }
-  if (state.quiet && !quiet) {
-    // Wake: one summary of what's active, and what was raised and cleared overnight.
-    const active = Object.values(state.active);
-    if (active.length || state.overnight) {
-      const lines = active.map((alert) => `${alert.title}${alert.acknowledged ? " (acknowledged)" : ""}`);
-      if (state.overnight) lines.push(`overnight: ${state.overnight} raised and cleared`);
-      const worst = active.some((alert) => alert.severity === "urgent") ? "urgent" : active.some((alert) => alert.severity === "warning") ? "warning" : "info";
-      notifications.push({kind: "notify", reason: "summary", id: null, severity: worst, area: null, since: null,
-        title: `${active.length} alert${active.length === 1 ? "" : "s"} active`, message: lines.join("; "),
-        alerts: active.map(({id, severity, title}) => ({id, severity, title}))});
-      // The summary tells each of them: repeats count from now.
-      for (const alert of active) alert.toldAt = at;
-      trace("summary", "told", null, {active: active.length, overnight: state.overnight});
-    }
-    state.overnight = 0;
-  }
+  // Wake, or held alerts outside quiet hours (it was down at wake, or the
+  // clock jumped): the summary.
+  if (!quiet && (state.quiet || Object.values(state.active).some((alert) => alert.toldAt === null))) summarise();
   for (const alert of Object.values(state.active)) {
     const rule = config.repeat[alert.severity];
     if (alert.acknowledged || alert.toldAt === null || rule.everyMinutes === 0 || alert.repeats >= rule.times) continue;

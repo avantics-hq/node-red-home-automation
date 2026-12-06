@@ -136,3 +136,30 @@ test("a start tells nothing: the list goes out again, and a repeat due while it 
   assert.deepEqual(hub.at(day(5, 1), tick).notifications, []);
   assert.deepEqual(hub.at(day(6), tick).notifications.map((n) => n.reason), ["repeat"]);
 });
+
+test("down at wake: a start after it sends the summary it missed, once; a start in quiet hours, or with nothing held, tells nothing", () => {
+  for (const hours of [night, {bedTime: "00:30", wakeTime: "07:00"}]) {
+    const hub = runner(hours);
+    hub.at(day(22), tick);
+    hub.at(day(2, 0, 2), raised("window", "warning", "kitchen window offline"));
+    for (let minute = 2 * 60 + 1; minute <= 6 * 60 + 30; minute += 1) hub.at(new Date(2026, 6, 2, 0, minute), tick);
+    // Down from 06:30 to 08:00.
+    hub.at(day(8, 0, 2), {kind: "start"});
+    for (let minute = 8 * 60 + 1; minute <= 12 * 60; minute += 1) hub.at(new Date(2026, 6, 2, 0, minute), tick);
+    assert.deepEqual(hub.told.map(([reason, , at]) => [reason, at]), [["summary", day(8, 0, 2).toISOString()]], JSON.stringify(hours));
+  }
+  // Restarted at 03:00, still quiet: nothing until 07:00.
+  const early = runner(night);
+  early.at(day(22), tick);
+  early.at(day(2, 0, 2), raised("window"));
+  early.at(day(3, 0, 2), {kind: "start"});
+  for (let minute = 3 * 60 + 1; minute <= 7 * 60; minute += 1) early.at(new Date(2026, 6, 2, 0, minute), tick);
+  assert.deepEqual(early.told.map(([reason, , at]) => [reason, at]), [["summary", day(7, 0, 2).toISOString()]]);
+  // A clock jump past wake with an alert held: the next tick sums up.
+  const jump = runner(night);
+  jump.at(day(22), tick);
+  jump.at(day(2, 0, 2), raised("window"));
+  jump.at(day(2, 1, 2), tick);
+  const state = {...jump.state, quiet: false};
+  assert.deepEqual(transitionAlertHub(state, tick, config, night, day(9, 0, 2)).notifications.map((n) => n.reason), ["summary"]);
+});

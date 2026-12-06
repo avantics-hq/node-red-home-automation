@@ -67,7 +67,8 @@
     its wake time (local time), warnings and info wait and urgent goes through. At wake time it sends one summary of
     what's still active, with a count of what was raised and cleared overnight, which isn't told on its own.</p>
   <p>A deploy or restart tells nothing: its list goes out again, and a repeat that came due meanwhile waits a full
-    interval. It keeps its alerts in its context, which a restart keeps only with a context store set in Node-RED's
+    interval. The one exception: if it was down at wake time with alerts held overnight, it sends the summary it
+    missed as it starts. It keeps its alerts in its context, which a restart keeps only with a context store set in Node-RED's
     settings.</p>
   <h3>Outputs</h3>
   <ol>
