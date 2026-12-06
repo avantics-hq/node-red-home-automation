@@ -12,11 +12,16 @@
 //   "presence" (true or false; some report it as "occupancy"), and the
 //   light level as "illuminance" in lux, or on older devices as
 //   "illuminance_lux" beside a raw "illuminance";
+// - a door or window sensor's "contact": true when the contact is made,
+//   that is CLOSED, false when open (its contact sensor pages); passed on as
+//   the package's neutral contact reading, open or closed, and unavailable
+//   while the device is offline;
 // - device state isn't retained unless retain is set for the device;
 // - availability is {"state": "online" | "offline"} on
 //   <base>/<name>/availability, retained.
 
 import type {TraceEntry} from "./bounded-trace";
+import type {ContactReading} from "./contact";
 import {isObject, parsedPayload} from "./mqtt-message";
 
 export type OccupancyKind = "motion" | "presence";
@@ -36,6 +41,8 @@ export interface Z2mSensorState {
   motion: boolean | null;
   presence: boolean | null;
   illuminance: number | null;
+  // The contact last passed on, or null for a device with none (yet).
+  contact: ContactReading | null;
   online: boolean | null;
 }
 
@@ -49,6 +56,12 @@ export interface Z2mSensorMessage {
 export interface SensorReading {
   source: "motion" | "presence" | "illuminance";
   payload: boolean | number;
+}
+
+// For the open too long and cover comfort policies (output 3).
+export interface ContactOutput {
+  source: "contact";
+  payload: ContactReading;
 }
 
 export function normaliseZ2mSensorConfig(config: {baseTopic?: unknown; friendlyName?: unknown; occupancyIs?: unknown}): Z2mSensorConfig {
@@ -76,11 +89,19 @@ export function transitionZ2mSensor(
     motion: typeof saved?.motion === "boolean" ? saved.motion : null,
     presence: typeof saved?.presence === "boolean" ? saved.presence : null,
     illuminance: typeof saved?.illuminance === "number" ? saved.illuminance : null,
+    contact: saved?.contact === "open" || saved?.contact === "closed" || saved?.contact === "unavailable" ? saved.contact : null,
     online: typeof saved?.online === "boolean" ? saved.online : null
   };
   const topics = z2mSensorTopics(config);
   const occupancy: SensorReading[] = [];
   const light: SensorReading[] = [];
+  const contact: ContactOutput[] = [];
+  const reading = (value: ContactReading) => {
+    if (state.contact === value) return;
+    state.contact = value;
+    contact.push({source: "contact", payload: value});
+    trace("contact", "changed", null, {value});
+  };
   const traces: TraceEntry[] = [];
   const trace = (event: string, outcome: string, reason: string | null = null, details: Record<string, unknown> = {}) => {
     traces.push({event, outcome, reason, details});
@@ -115,6 +136,9 @@ export function transitionZ2mSensor(
       light.push({source: "illuminance", payload: lux});
       trace("illuminance", "changed", null, {lux});
     }
+    // Zigbee2MQTT's contact is true when closed. A retained state is the
+    // door's position when last reported, so it's passed on.
+    if (typeof report.contact === "boolean") reading(report.contact ? "closed" : "open");
     state.online = true;
   } else if (msg.topic === topics.availability) {
     // {"state": "online"}, or the plain "online" of older setups.
@@ -123,8 +147,10 @@ export function transitionZ2mSensor(
     if (value !== "online" && value !== "offline") throw new Error(`${topics.availability} must say online or offline`);
     state.online = value === "online";
     trace("availability", value);
+    // A contact device offline: its contact is unknown until it reports.
+    if (!state.online && state.contact !== null) reading("unavailable");
   } else {
     trace("message", "ignored", "other-topic", {topic: typeof msg.topic === "string" ? msg.topic : null});
   }
-  return {state, occupancy, light, traces};
+  return {state, occupancy, light, contact, traces};
 }

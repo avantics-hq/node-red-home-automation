@@ -49,3 +49,21 @@ test("availability shows on the state only; other topics are ignored; a report m
   assert.equal(result.traces[0]?.reason, "other-topic");
   assert.throws(() => apply(undefined, {topic: "z2m/hall/motion", payload: "ON"}), /state object/);
 });
+
+test("a contact: Zigbee2MQTT's true is closed, false is open; offline is unavailable; only a change is sent; retained is passed on", () => {
+  const door = (contact: unknown, retain = false) => report({contact, battery: 90}, retain);
+  let result = apply(undefined, door(true));
+  assert.deepEqual(result.contact, [{source: "contact", payload: "closed"}]);
+  result = apply(result.state, door(false));
+  assert.deepEqual(result.contact, [{source: "contact", payload: "open"}]);
+  assert.deepEqual(apply(result.state, door(false)).contact, [], "unchanged");
+  result = apply(result.state, {topic: "z2m/hall/motion/availability", payload: "{\"state\":\"offline\"}"});
+  assert.deepEqual(result.contact, [{source: "contact", payload: "unavailable"}]);
+  // Back: the next report says where it is.
+  assert.deepEqual(apply(result.state, door(false)).contact, [{source: "contact", payload: "open"}]);
+  // A retained contact is the last known position: passed on.
+  assert.deepEqual(apply(undefined, door(true, true)).contact, [{source: "contact", payload: "closed"}]);
+  // A motion sensor going offline says nothing of a contact it doesn't have; no contact field, nothing.
+  assert.deepEqual(apply(undefined, {topic: "z2m/hall/motion/availability", payload: "offline"}).contact, []);
+  assert.deepEqual(apply(undefined, report({occupancy: true})).contact, []);
+});

@@ -2365,6 +2365,33 @@ test("the alert hub in Home Assistant: fixed entities, what's active and the las
   assert.equal(nameless.errors.length, 1);
 });
 
+test("a zigbee2mqtt contact through the sensor's third output: open too long and cover comfort take it with no function node", async (t) => {
+  t.mock.timers.enable({apis: ["setInterval", "Date"], now: Date.UTC(2026, 6, 1, 12, 0)});
+  const broker = fakeBroker();
+  builtNodes.set("broker-contact", broker);
+  const sensor = new (runtime(registerZ2mSensor).Constructor)({id: "fridge-sensor", baseTopic: "z2m", friendlyName: "kitchen/fridge", broker: "broker-contact"});
+  const policies = runtime(registerOpenTooLong);
+  const fridge = new policies.Constructor({id: "fridge-open", name: "Fridge door", minutes: "10"});
+  const comfort = new (runtime(registerCoverComfort).Constructor)({id: "comfort-contact", location: londonLocation("comfort-location-contact"), facing: "180"});
+  for (const node of [sensor, fridge, comfort]) t.after(() => close(node));
+  assert.deepEqual([sensor.errors, fridge.errors, comfort.errors], [[], [], []]);
+  policies.events.emit("flows:started");
+  broker.connect();
+  // Zigbee2MQTT says contact false: the door is OPEN.
+  broker.deliver("z2m/kitchen/fridge", "{\"contact\":false,\"battery\":97}");
+  const third = (sensor.sent as unknown[][]).map((envelope) => envelope[2]).filter(Boolean).flat() as Array<Record<string, unknown>>;
+  assert.deepEqual(third, [{topic: "kitchen/fridge", source: "contact", payload: "open"}]);
+  for (const msg of third) {
+    await receive(fridge, msg);
+    await receive(comfort, msg);
+  }
+  t.mock.timers.tick(10 * 60_000);
+  assert.deepEqual((fridge.sent as unknown[][]).flatMap((envelope) => envelope[0] as Array<{alert: {kind: string}}>).map(({alert}) => alert.kind), ["raised"]);
+  // The comfort policy took it as its window: open, with nothing said against it.
+  assert.equal((comfort.context().get("state") as {contact: {state: string}}).contact.state, "open");
+  assert.deepEqual(comfort.warnings, []);
+});
+
 test("open too long: a contact open for its minutes raises, a restart carries its clock on, closing clears, other input is refused", async (t) => {
   t.mock.timers.enable({apis: ["setInterval", "Date"], now: Date.UTC(2026, 6, 1, 12, 0)});
   const policies = runtime(registerOpenTooLong, {}, STORE);

@@ -43,10 +43,12 @@ const registerZ2mSensor: NodeInitializer = (RED) => {
     function handle(msg: InputMessage, send: Send) {
       const result = runReducer(node, trace, (saved: Partial<Z2mSensorState> | undefined) => transitionZ2mSensor(saved, msg, device));
       // Output 1: motion and presence, for occupancy fusion. Output 2: the
-      // light level, for the motion lighting policy.
+      // light level, for the motion lighting policy. Output 3: a door or
+      // window contact, for the open too long or cover comfort policy.
       const outputs = [
         result.occupancy.length ? result.occupancy.map((reading) => ({...reading})) : null,
-        result.light.length ? result.light.map((reading) => ({...reading})) : null
+        result.light.length ? result.light.map((reading) => ({...reading})) : null,
+        result.contact.length ? result.contact.map((reading) => ({topic: device.friendlyName, ...reading})) : null
       ];
       if (outputs.some((output) => output !== null)) send(outputs);
       const state = result.state;
@@ -55,7 +57,8 @@ const registerZ2mSensor: NodeInitializer = (RED) => {
       } else {
         const occupied = state.motion === true || state.presence === true;
         const known = state.motion !== null || state.presence !== null;
-        const parts = [known ? (occupied ? "occupied" : "clear") : "", state.illuminance !== null ? `${state.illuminance} lx` : ""].filter(Boolean);
+        const parts = [known ? (occupied ? "occupied" : "clear") : "", state.illuminance !== null ? `${state.illuminance} lx` : "",
+          state.contact && state.contact !== "unavailable" ? state.contact : ""].filter(Boolean);
         if (parts.length) node.status({fill: occupied ? "green" : "grey", shape: "dot", text: parts.join(" · ")});
       }
     }

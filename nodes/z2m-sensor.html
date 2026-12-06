@@ -22,8 +22,9 @@
       occupancyIs: {value: "motion", required: true, validate: function (v) { return v === "motion" || v === "presence"; }}
     },
     inputs: 1,
-    outputs: 2,
-    outputLabels: ["motion and presence, to occupancy fusion", "light level, to the motion lighting policy"],
+    outputs: 3,
+    outputLabels: ["motion and presence, to occupancy fusion", "light level, to the motion lighting policy",
+      "a door or window contact, to open too long or cover comfort"],
     icon: "font-awesome/fa-eye",
     label: function () { return this.name || this.friendlyName || "zigbee2mqtt sensor"; },
     paletteLabel: "zigbee2mqtt sensor"
@@ -43,7 +44,7 @@
 </script>
 
 <script type="text/html" data-help-name="home-device-z2m-sensor">
-  <p>Connects a Zigbee2MQTT motion, presence or light sensor to a room: its reports become the messages <b>home occupancy
+  <p>Connects a Zigbee2MQTT motion, presence, light or door and window (contact) sensor: its reports become the messages <b>home occupancy
     fusion</b> and the <b>home motion lighting policy</b> take, over Zigbee2MQTT's MQTT messages: no function or change
     nodes, and never Home Assistant.</p>
   <p>The devices: <a href="https://www.zigbee2mqtt.io/supported-devices/" target="_blank">Zigbee2MQTT's supported devices</a>.</p>
@@ -51,6 +52,7 @@
   <ol>
     <li>Output 1 (motion and presence) → occupancy fusion.</li>
     <li>Output 2 (light level) → the motion lighting policy.</li>
+    <li>Output 3 (a door or window contact) → an <b>open too long</b> policy, or a <b>cover comfort</b> policy's window.</li>
   </ol>
   <p>Choose the <b>Broker</b> Zigbee2MQTT uses, and set the <b>Friendly name</b> (and the <b>Base topic</b> if you changed
     Zigbee2MQTT's). It subscribes to <code>&lt;base&gt;/&lt;friendly name&gt;</code> and its <code>/availability</code>.</p>
@@ -60,10 +62,14 @@
       with <b>Occupancy is</b> set to presence; <code>presence</code> → <code>{source: "presence", payload}</code>.</li>
     <li><code>illuminance_lux</code>, or else <code>illuminance</code>, → <code>{source: "illuminance", payload: &lt;lux&gt;}</code>
       on output 2.</li>
+    <li><code>contact</code> → <code>{source: "contact", payload: "open" | "closed"}</code> on output 3. Zigbee2MQTT's
+      <code>contact</code> is <code>true</code> when the contact is made, that is <b>closed</b>; this node turns it the right
+      way round. While the device is offline, <code>"unavailable"</code>. A retained contact (with retain set for the
+      device) is the door's position when last reported, so it is passed on.</li>
     <li>Only a value that changed is sent, so a battery or temperature report sends nothing.</li>
     <li>A retained occupancy or presence (with retain set for the device in Zigbee2MQTT) is never acted on: after a
       restart it is an old reading. The next report the sensor sends is passed on.</li>
-    <li>Availability shows on the status (<i>offline</i>); nothing is sent for it. Battery sensors can't be asked for a
+    <li>Availability shows on the status (<i>offline</i>); nothing is sent for it, but for a contact (above). Battery sensors can't be asked for a
       reading, so after a restart the room learns the sensor's state on its next change.</li>
   </ul>
   <h3>By wire</h3>

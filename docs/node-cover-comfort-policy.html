@@ -32,7 +32,7 @@
 <tr><td><code>msg.theatre</code>, a cover’s <code>target_state</code></td><td>The cover controller’s state output</td><td>Wire the controller’s state output (its output 2) back in: where the cover is, and whose request it follows.</td></tr>
 <tr><td><code>msg.source = "room-temperature"</code></td><td>°C</td><td>The room’s temperature. A reading older than two hours isn’t used.</td></tr>
 <tr><td><code>msg.source = "outdoor-temperature"</code></td><td>°C</td><td>Outdoors: counts as hot above the band, and stands in for a missing or stale room reading.</td></tr>
-<tr><td><code>msg.source = "window"</code></td><td><code>"open"</code>, <code>"closed"</code>, <code>"unavailable"</code>, <code>true</code> or <code>false</code></td><td>The window’s contact; <code>true</code> is open.</td></tr>
+<tr><td><code>msg.source = "window"</code>, or <code>"contact"</code> from a <a href="node-z2m-sensor.html">zigbee2mqtt sensor</a>’s output 3</td><td><code>"open"</code>, <code>"closed"</code>, <code>"unavailable"</code>, <code>true</code> or <code>false</code></td><td>The window’s contact; <code>true</code> is open.</td></tr>
 <tr><td><code>msg.source = "enabled"</code></td><td><code>true</code> or <code>false</code></td><td>Switches the policy on or off. Off, it asks nothing.</td></tr>
 </tbody></table></div>
 <p>Anything else isn’t acted on: it warns once per deploy and says so on its status.</p></section>
