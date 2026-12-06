@@ -34,6 +34,7 @@ import registerZ2mPower from "../nodes/z2m-power";
 import registerZ2mNetworkHealth from "../nodes/z2m-network-health";
 import registerDeviceHealthPolicy from "../nodes/device-health-policy";
 import registerAlertHub from "../nodes/alert-hub";
+import registerOpenTooLong from "../nodes/open-too-long";
 import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
 import registerEverythingPresenceOne from "../nodes/everything-presence-one";
 import registerScene from "../nodes/scene";
@@ -2362,6 +2363,35 @@ test("the alert hub in Home Assistant: fixed entities, what's active and the las
   const nameless = new hubs.Constructor(withBroker({id: "alert-hub-nameless", homeAssistant: "state"}).config);
   t.after(() => close(nameless));
   assert.equal(nameless.errors.length, 1);
+});
+
+test("open too long: a contact open for its minutes raises, a restart carries its clock on, closing clears, other input is refused", async (t) => {
+  t.mock.timers.enable({apis: ["setInterval", "Date"], now: Date.UTC(2026, 6, 1, 12, 0)});
+  const policies = runtime(registerOpenTooLong, {}, STORE);
+  const config = {id: "fridge-door", name: "Fridge door", minutes: "10"};
+  const before = new policies.Constructor(config);
+  assert.deepEqual(before.errors, []);
+  policies.events.emit("flows:started");
+  await receive(before, {payload: "open"});
+  t.mock.timers.tick(6 * 60_000);
+  await close(before);
+  // Restarted 6 minutes in: 4 more, then raised.
+  const after = new policies.Constructor(config);
+  t.after(() => close(after));
+  policies.events.emit("flows:started");
+  t.mock.timers.tick(3 * 60_000);
+  assert.deepEqual(after.sent, []);
+  t.mock.timers.tick(60_000);
+  const alerts = () => (after.sent as unknown[][]).flatMap((envelope) => envelope[0] as Array<{alert: {kind: string; id: string; title: string}}>).map(({alert}) => [alert.kind, alert.id, alert.title]);
+  assert.deepEqual(alerts(), [["raised", "open-too-long:fridge-door", "Fridge door open"]]);
+  assert.deepEqual(after.statuses.at(-1), {fill: "yellow", shape: "dot", text: "open: alert raised"});
+  const closing = await receive<unknown[]>(after, {payload: false});
+  assert.deepEqual((closing[0]![0] as Array<{alert: {kind: string; id: string}}>).map(({alert}) => [alert.kind, alert.id]), [["cleared", "open-too-long:fridge-door"]]);
+  for (let i = 0; i < 2; i += 1) await receive(after, {payload: "ajar"});
+  assert.equal(after.warnings.filter((warning) => /a contact must be/.test(String(warning))).length, 1);
+  const bedtime = new policies.Constructor({id: "window-bedtime", name: "Window", minutes: 60, atBedtime: true});
+  t.after(() => close(bedtime));
+  assert.match(String(bedtime.errors.at(-1)), /At bedtime needs a house schedule/);
 });
 
 test("an Apollo R PRO-1 through a broker: its entities, a retained baseline while online, and nothing published", async (t) => {

@@ -1,0 +1,79 @@
+<script type="text/javascript">
+  RED.nodes.registerType("home-alerts-open-too-long", {
+    category: "home alerts",
+    color: "#f3b567",
+    defaults: {
+      // Required: it titles the alert ("Fridge door open").
+      name: {value: "", required: true, validate: function (v) { return String(v || "").trim() !== ""; }},
+      // A label for its alert; no default: never a room.
+      area: {value: ""},
+      minutes: {value: 10, required: true, validate: function (v) { var n = Number(v); return String(v).trim() !== "" && isFinite(n) && n > 0 && n <= 10080; }},
+      severity: {value: "warning", validate: function (v) { return v === undefined || v === "info" || v === "warning" || v === "urgent"; }},
+      atBedtime: {value: false},
+      // Minutes before bed time it checks, so the alert is told before quiet hours.
+      beforeBedtime: {value: 15, validate: function (v) {
+        var text = String(v === undefined || v === null ? "" : v).trim();
+        return text === "" || (/^\d+$/.test(text) && Number(text) <= 720);
+      }},
+      houseSchedule: {value: "", type: "home-house-schedule", required: false, validate: function (v) {
+        var bedtime = $("#node-input-atBedtime").length ? $("#node-input-atBedtime").prop("checked") : this.atBedtime === true;
+        return !bedtime || (Boolean(v) && v !== "_ADD_");
+      }}
+    },
+    inputs: 1,
+    outputs: 1,
+    inputLabels: "the contact: msg.payload open, closed, unavailable, true or false",
+    outputLabels: ["alerts raised and cleared (msg.alert)"],
+    icon: "font-awesome/fa-hourglass-half",
+    label: function () { return this.name || "open too long"; },
+    paletteLabel: "open too long",
+    oneditprepare: function () {
+      function show() { $(".home-open-too-long-schedule").toggle($("#node-input-atBedtime").prop("checked")); }
+      $("#node-input-atBedtime").on("change", function () { show(); $("#node-input-houseSchedule").trigger("change"); });
+      show();
+    }
+  });
+</script>
+
+<script type="text/html" data-template-name="home-alerts-open-too-long">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name" placeholder="Fridge door"></div>
+  <div class="form-row"><label for="node-input-minutes">Open for</label><input type="text" id="node-input-minutes" style="width: 60px;"> minutes</div>
+  <div class="form-row"><label for="node-input-severity">Severity</label><select id="node-input-severity">
+    <option value="info">info</option><option value="warning">warning</option><option value="urgent">urgent</option></select></div>
+  <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area" placeholder="optional: a label for its alert"></div>
+  <div class="form-row"><label for="node-input-atBedtime">At bedtime</label><input type="checkbox" id="node-input-atBedtime" style="width: auto;">
+    <span>open at bedtime raises at once</span></div>
+  <div class="form-row home-open-too-long-schedule"><label for="node-input-houseSchedule">Schedule</label><input type="text" id="node-input-houseSchedule"></div>
+  <div class="form-row home-open-too-long-schedule"><label for="node-input-beforeBedtime">Check</label><input type="text" id="node-input-beforeBedtime" style="width: 60px;">
+    minutes before bed time</div>
+</script>
+
+<script type="text/html" data-help-name="home-alerts-open-too-long">
+  <p>Raises an alert when something stays open too long, and clears it when it closes: a fridge door after 10 minutes,
+    a garage door after 15, a window at bedtime. One node per contact; wire its output to an <b>alert hub</b>.</p>
+  <h3>Input</h3>
+  <p>The contact, in <code>msg.payload</code>: <code>"open"</code>, <code>"closed"</code> or <code>"unavailable"</code>,
+    or <code>true</code> for open and <code>false</code> for closed. Not Zigbee2MQTT's own <code>contact</code> field,
+    whose <code>true</code> means closed. Anything else is refused: its status says <code>contact not understood</code>,
+    with a warning once per deploy.</p>
+  <h3>What it raises</h3>
+  <ul>
+    <li>Open for its <b>Open for</b> minutes: raised, titled from its <b>Name</b> (<code>Fridge door open</code>). Closed:
+      cleared.</li>
+    <li>With <b>At bedtime</b>, open from its <b>Check</b> minutes before its house schedule's bed time (15 by default)
+      until its wake time raises at once: early enough for an alert hub to tell it before its quiet hours begin at bed
+      time, when it would hold it until morning.</li>
+    <li>An unavailable contact isn't open: it raises nothing and its clock stops; an alert already raised stays until the
+      contact reads closed.</li>
+  </ul>
+  <p>Its alert's id is <code>open-too-long:&lt;node id&gt;</code>, so renaming the node or the contact keeps it. When the
+    contact opened, and whether it raised, are kept in its context, so a restart neither forgets an open door nor raises
+    it again; that needs a context store set in Node-RED's settings.</p>
+  <h3>Output</h3>
+  <p><code>msg.alert = {kind, id, severity, title, message, area, since, source}</code>, <code>kind</code>
+    <code>raised</code> or <code>cleared</code>, <code>source</code> <code>open-too-long</code>; <code>msg.topic</code> the
+    id and <code>msg.payload</code> the kind.</p>
+  <h3>Status</h3>
+  <p><code>closed</code>, <code>open · alert in 7 min</code>, <code>open: alert raised</code>, <code>contact
+    unavailable</code>, or <code>waiting for the contact</code>.</p>
+</script>

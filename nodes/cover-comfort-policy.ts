@@ -14,8 +14,7 @@ import {
   type ComfortConfig,
   type ComfortEvent,
   type ComfortResult,
-  type ComfortState,
-  type ContactState
+  type ComfortState
 } from "../lib/cover-comfort";
 import {
   comfortEnabledTopic,
@@ -34,6 +33,7 @@ import {booleanSetting, numberSetting, optionalChoiceSetting, textSetting} from 
 import {areaId, publishingArea} from "../lib/topic-names";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, whenFlowsStarted, type InputMessage, type Send} from "./adapter";
 import type {HomeLocation} from "./home-location";
+import {contactReading} from "../lib/contact";
 import {inputNotice} from "./input-notice";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import {referencedSchedule} from "./shared-schedule";
@@ -109,15 +109,6 @@ function comfortSettings(config: CoverComfortConfig, source: string, place: Comf
     bedTime: schedule.bedTime,
     dryRun: mode === "dry-run"
   };
-}
-
-// A window contact's reading, as sent: "open", "closed" or "unavailable", or
-// true (open) and false (closed).
-function contactReading(payload: unknown): ContactState | null {
-  if (payload === true) return "open";
-  if (payload === false) return "closed";
-  const text = typeof payload === "string" ? payload.trim().toLowerCase() : "";
-  return text === "open" || text === "closed" || text === "unavailable" ? text : null;
 }
 
 const registerCoverComfortPolicy: NodeInitializer = (RED) => {

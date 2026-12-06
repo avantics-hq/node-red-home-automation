@@ -44,7 +44,8 @@ export interface Alert {
   message: string;
   area: string | null;
   since: string;
-  source: "device-health";
+  // The policy that raised it, such as device-health.
+  source: string;
 }
 
 interface Raised {

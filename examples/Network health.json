@@ -3,7 +3,7 @@
     "id": "example-network-health-comment",
     "type": "comment",
     "name": "Network health example",
-    "info": "Every device on your Zigbee2MQTT network, online or not and its battery. Choose your broker; turn on Zigbee2MQTT's availability. It only listens: it publishes nothing. The device health policy raises an alert for each device offline or low on battery, once, and clears it when put right. The alert hub tells each once, repeats until acknowledged, and keeps quiet overnight: wire its first output to your notifier.",
+    "info": "Every device on your Zigbee2MQTT network, online or not and its battery. Choose your broker; turn on Zigbee2MQTT's availability. It only listens: it publishes nothing. The device health policy raises an alert for each device offline or low on battery, once, and clears it when put right. The alert hub tells each once, repeats until acknowledged, and keeps quiet overnight: wire its first output to your notifier. The injects stand in for a fridge door's contact: open for 10 minutes raises an alert.",
     "x": 180,
     "y": 40,
     "wires": []
@@ -123,6 +123,72 @@
     "x": 970,
     "y": 300,
     "wires": []
+  },
+  {
+    "id": "example-network-health-fridge",
+    "type": "inject",
+    "name": "fridge door: open",
+    "props": [
+      {
+        "p": "payload",
+        "v": "open",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 230,
+    "y": 340,
+    "wires": [
+      [
+        "example-network-health-open"
+      ]
+    ]
+  },
+  {
+    "id": "example-network-health-fridge-closed",
+    "type": "inject",
+    "name": "fridge door: closed",
+    "props": [
+      {
+        "p": "payload",
+        "v": "closed",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 230,
+    "y": 380,
+    "wires": [
+      [
+        "example-network-health-open"
+      ]
+    ]
+  },
+  {
+    "id": "example-network-health-open",
+    "type": "home-alerts-open-too-long",
+    "name": "Fridge door",
+    "area": "",
+    "minutes": 10,
+    "severity": "warning",
+    "atBedtime": false,
+    "houseSchedule": "",
+    "x": 490,
+    "y": 360,
+    "wires": [
+      [
+        "example-network-health-hub"
+      ]
+    ],
+    "beforeBedtime": 15
   },
   {
     "id": "example-mqtt-broker",

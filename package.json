@@ -99,7 +99,8 @@
       "home-house-time-window": "dist/nodes/time-window.js",
       "home-device-z2m-network-health": "dist/nodes/z2m-network-health.js",
       "home-alerts-device-health-policy": "dist/nodes/device-health-policy.js",
-      "home-alerts-hub": "dist/nodes/alert-hub.js"
+      "home-alerts-hub": "dist/nodes/alert-hub.js",
+      "home-alerts-open-too-long": "dist/nodes/open-too-long.js"
     }
   },
   "devDependencies": {
