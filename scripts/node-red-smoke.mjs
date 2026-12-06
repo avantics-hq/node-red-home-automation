@@ -80,7 +80,7 @@ try {
 // Deploys each example flow on its own tab. A node the runtime could not
 // create, or an unexpected "invalid configuration" status, fails the smoke.
 // Every adapter uses that one badge text for a configuration it cannot use
-// (test/nodes.test.ts checks it).
+// (test/nodes-publishing.test.ts checks it).
 // The display controller and the sony bravia and broadlink ir nodes need
 // device hosts, the theatre state contract an area (it names topics and
 // Home Assistant entities after it), and the ntfy sender a topic; the examples
