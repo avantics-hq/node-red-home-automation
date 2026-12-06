@@ -22,6 +22,7 @@
 // or sunset there (near the poles); the status says why.
 
 import {sunDay, type Place} from "./sun-position";
+import {NOON, clockMinutes, formatClock, localInstant} from "./wall-clock";
 
 export const DAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 export const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] as const;
@@ -76,10 +77,6 @@ export interface TimeWindowRaw {
   send?: unknown;
 }
 
-export function clockTime(value: unknown): number | null {
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value ?? "").trim());
-  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
-}
 
 const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
@@ -98,7 +95,7 @@ export const MAX_SUN_OFFSET = 720;
 function boundary(kind: unknown, time: unknown, offset: unknown, label: "On" | "Off"): Boundary {
   const which = kind === undefined || kind === null || kind === "" ? "time" : kind;
   if (which === "time") {
-    const minutes = clockTime(time);
+    const minutes = clockMinutes(time);
     if (minutes === null) throw new Error(`the ${label} time must be a 24-hour time, HH:MM`);
     return {kind: "time", minutes};
   }
@@ -147,23 +144,17 @@ function inRange(config: TimeWindowConfig, month: number, day: number): boolean 
   return from <= to ? at >= from && at <= to : at >= from || at <= to;
 }
 
-// The local time `minutes` after midnight on the local date (year, month,
-// day); a day past the month's end rolls over, as Date does.
-function localAt(year: number, month: number, day: number, minutes: number): Date {
-  return new Date(year, month, day, Math.floor(minutes / 60), minutes % 60);
-}
 
 // A boundary on the local date (year, month, day), or null on a day the sun
 // doesn't rise or set there.
 function boundaryOn(config: TimeWindowConfig, which: Boundary, year: number, month: number, day: number): Date | null {
-  if (which.kind === "time") return localAt(year, month, day, which.minutes);
+  if (which.kind === "time") return localInstant({year, month: month + 1, day}, which.minutes);
   const date = new Date(year, month, day, 12);
   const sun = sunDay(config.place!, {year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate()});
   const at = which.kind === "sunrise" ? sun.sunrise : sun.sunset;
   return at === null ? null : new Date(at + which.offset * 60_000);
 }
 
-const NOON = 12 * 60;
 
 // Whether the Off of a window opening on a day is the next day's, as above.
 function closesNextDay(config: TimeWindowConfig, off: Boundary, opens: Date, sameDay: Date | null): boolean {
@@ -199,7 +190,7 @@ function openingOn(config: TimeWindowConfig, year: number, month: number, day: n
   return window && "opens" in window && !("shut" in window) ? window : null;
 }
 
-const clock = (date: Date) => `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+const clock = (date: Date) => formatClock(date.getHours() * 60 + date.getMinutes());
 const named = (which: Boundary) => which.kind === "time" ? "" : which.offset ? `${which.kind} ${which.offset > 0 ? "+" : "-"} ${Math.abs(which.offset)}` : which.kind;
 
 // Why a window with the sun doesn't open today, for its status: "no sunset
@@ -240,7 +231,6 @@ export function windowAt(config: TimeWindowConfig, now: Date): WindowState {
   return {open: false, next: null};
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -251,7 +241,7 @@ export function windowStatus(state: WindowState, now: Date, mode: TimeWindowMode
   if (!state.next) return mode === "start" ? "no start ahead" : state.open ? "open" : "closed";
   const next = state.next;
   const ahead = next.getTime() - now.getTime();
-  const time = `${pad(next.getHours())}:${pad(next.getMinutes())}`;
+  const time = clock(next);
   if (ahead < 20 * 3_600_000) return `${lead} ${time}`;
   if (ahead < 6 * 86_400_000) return `${lead} ${time} ${WEEKDAYS[next.getDay()]}`;
   return `${lead} ${next.getDate()} ${MONTHS[next.getMonth()]}`;

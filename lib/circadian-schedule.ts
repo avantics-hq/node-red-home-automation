@@ -3,6 +3,8 @@
 // A daily wake and bed schedule, and how far into the day a given moment is.
 // Pure: it knows nothing about lights, and takes the time it is asked about.
 
+import {clockMinutes} from "./wall-clock";
+
 // After waking, the day level rises over this long; before bed it winds down
 // over the three hours that evidence on evening light exposure points to
 // (Brown et al. 2022, PLOS Biology).
@@ -13,18 +15,12 @@ export const DEFAULT_WAKE_TIME = "07:00";
 export const DEFAULT_BED_TIME = "23:00";
 
 const MINUTES_PER_DAY = 24 * 60;
-const CLOCK_TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export interface DaySchedule {
   wakeTime: string;
   bedTime: string;
 }
 
-// Minutes after midnight for an "HH:MM" clock time, or null if it is not one.
-export function clockMinutes(value: unknown): number | null {
-  const match = typeof value === "string" ? CLOCK_TIME.exec(value.trim()) : null;
-  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
-}
 
 // A usable schedule from configured times: a blank time takes its default;
 // each must be "HH:MM" and they must differ.

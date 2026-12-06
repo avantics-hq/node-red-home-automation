@@ -6,7 +6,7 @@
 
 import {textSetting} from "./settings";
 import {areaId} from "./topic-names";
-import {clockMinutes} from "./circadian-schedule";
+import {clockMinutes} from "./wall-clock";
 
 // The package's own manifest, loaded as a module from the package root (two
 // levels above dist/lib), so no file is read here. A JSON import would make

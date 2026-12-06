@@ -18,7 +18,7 @@
 import type {TraceEntry} from "./bounded-trace";
 import type {ContactReading} from "./contact";
 import {cleared, raised, severitySetting, type Alert, type AlertSeverity, type AlertSubject} from "./alert";
-import {isQuiet, type QuietHours} from "./wall-clock";
+import {clockMinutes, formatClock, isQuiet, type QuietHours} from "./wall-clock";
 
 export interface OpenTooLongConfig {
   id: string;
@@ -57,10 +57,8 @@ export function normaliseOpenTooLongConfig(raw: {name?: unknown; area?: unknown;
 
 // Bed to wake, from its check before bed time.
 function checkHours(hours: QuietHours | null, before: number): QuietHours | null {
-  const match = hours ? /^(\d\d):(\d\d)$/.exec(hours.bedTime) : null;
-  if (!hours || !match) return hours;
-  const minutes = (Number(match[1]) * 60 + Number(match[2]) - before + 1440) % 1440;
-  return {bedTime: `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`, wakeTime: hours.wakeTime};
+  const bed = hours ? clockMinutes(hours.bedTime) : null;
+  return hours && bed !== null ? {bedTime: formatClock(bed - before), wakeTime: hours.wakeTime} : hours;
 }
 
 export function transitionOpenTooLong(saved: Partial<OpenTooLongState> | undefined, event: OpenTooLongEvent, config: OpenTooLongConfig, hours: QuietHours | null, now: Date) {
