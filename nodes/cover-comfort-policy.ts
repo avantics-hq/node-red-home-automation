@@ -168,11 +168,15 @@ const registerCoverComfortPolicy: NodeInitializer = (RED) => {
     const saved = () => node.context().get("state") as Partial<ComfortState> | undefined;
     const published = (state: Partial<ComfortState> | undefined, reason: string) => ({enabled: state?.enabled ?? true, reason});
     let lastPublished = "";
+    // The reason its announcements publish: its latest evaluation's, once it
+    // has one; a connect or Home Assistant's return after it never puts
+    // "starting" back (#319).
+    const reasonNow = () => lastPublished ? lastPublished.split("|").slice(1).join("|") : "starting";
 
     const lifecycle = publishingSide(RED, node, broker, {
       retainedTopics: () => comfortRetainedTopics(publishing),
       possible: {owner: publishing, topics: () => publishesState(publishing) ? comfortRetainedTopics({...publishing, publishState: true, discovery: true}) : []},
-      starting: () => comfortStartingOutputs(publishing, published(saved(), "starting")),
+      starting: () => comfortStartingOutputs(publishing, published(saved(), reasonNow())),
       stopping: () => comfortStoppingOutputs(publishing),
       startupMessage: {source: "startup"},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
@@ -222,7 +226,7 @@ const registerCoverComfortPolicy: NodeInitializer = (RED) => {
 
     function handle(msg: InputMessage, send: Send) {
       if (msg.source === "startup") {
-        lifecycle.startup(send, comfortStartingOutputs(publishing, published(saved(), lastPublished.split("|").slice(1).join("|") || "starting")));
+        lifecycle.startup(send, comfortStartingOutputs(publishing, published(saved(), reasonNow())));
         process({kind: "tick"}, send);
         return;
       }
