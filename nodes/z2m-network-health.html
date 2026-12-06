@@ -1,0 +1,59 @@
+<script type="text/javascript">
+  RED.nodes.registerType("home-device-z2m-network-health", {
+    category: "home devices",
+    color: "#e2d96e",
+    defaults: {
+      name: {value: ""},
+      // Node-RED's MQTT broker node, through which it subscribes to
+      // Zigbee2MQTT's topics. The editor offers the first broker when the
+      // dialog is opened and saved.
+      broker: {value: "", type: "mqtt-broker", required: true},
+      baseTopic: {value: "zigbee2mqtt", required: true, validate: function (v) {
+        var base = String(v || "").trim().replace(/^\/+|\/+$/g, "");
+        return base !== "" && !/[+#]/.test(base);
+      }}
+    },
+    inputs: 1,
+    outputs: 1,
+    outputLabels: ["each device's health (msg.health)"],
+    icon: "font-awesome/fa-heartbeat",
+    label: function () { return this.name || "zigbee2mqtt network health"; },
+    paletteLabel: "zigbee2mqtt network health"
+  });
+</script>
+
+<script type="text/html" data-template-name="home-device-z2m-network-health">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
+  <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
+  <div class="form-row"><label for="node-input-baseTopic">Base topic</label><input type="text" id="node-input-baseTopic"></div>
+  <div class="form-tips">It only listens, through its Broker: it publishes nothing, ever. Turn on Zigbee2MQTT's
+    availability (Settings → Availability) so it can tell an offline device from a quiet one.</div>
+</script>
+
+<script type="text/html" data-help-name="home-device-z2m-network-health">
+  <p>Every device on a Zigbee2MQTT network, as health readings: whether it's online, and its battery. One node per
+    Zigbee2MQTT. It only listens: it publishes nothing, ever, so it never wakes a battery device or switches a plug.</p>
+  <h3>What it reads</h3>
+  <p>The device list, <code>&lt;base&gt;/bridge/devices</code> (retained), then exactly each listed device's
+    <code>&lt;base&gt;/&lt;name&gt;/availability</code>, and the state topic of battery devices for their battery. The
+    coordinator and devices disabled in Zigbee2MQTT are left out; groups aren't in the list. A device renamed or added
+    in Zigbee2MQTT is followed as the list changes.</p>
+  <p>Availability needs Zigbee2MQTT's availability feature on. Without it nothing says online or offline, and its
+    status says so. Zigbee2MQTT marks a device offline after its own timeout: by default 10 minutes for mains devices
+    and 25 hours for battery ones.</p>
+  <h3>Output</h3>
+  <p>For each change, <code>msg.health = {kind: "device", id, ieee, name, batteryPowered, online, battery, batteryLow,
+    observedAt}</code>: <code>id</code> is <code>zigbee:&lt;IEEE address&gt;</code>, which stays the same when the
+    device is renamed, and <code>name</code> its current friendly name, also <code>msg.topic</code>. <code>online</code>
+    is true, false or null (not reported yet), also <code>msg.payload</code>. <code>battery</code> is a percentage or
+    null; <code>batteryLow</code> is Zigbee2MQTT's <code>battery_low</code>, for devices that report only that, or null.
+    A battery isn't retained by Zigbee2MQTT, so after a restart it is null until the device next reports.</p>
+  <p>A device removed or disabled in Zigbee2MQTT: <code>msg.health = {kind: "removed", id, ieee, name, observedAt}</code>.</p>
+  <h3>Status</h3>
+  <p>A summary: <code>24 devices · 2 offline · 1 battery low</code> (red with any offline, yellow with a low battery,
+    below 15% or <code>battery_low</code>). <code>no availability: is Zigbee2MQTT's availability on?</code> when no
+    device has said online or offline.</p>
+  <h3>Input</h3>
+  <p>None used: it reads Zigbee2MQTT itself. A message by wire is refused: its status says <code>input not used</code>,
+    with a warning once per deploy; Zigbee2MQTT's topics by wire (an MQTT in node) are refused the same way.</p>
+</script>

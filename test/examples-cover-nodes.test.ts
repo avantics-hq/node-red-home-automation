@@ -36,7 +36,7 @@ const RENAMED_BEFORE_7 = ["home-activity-lighting-controller", "home-apollo-r-pr
 test("every example is on 7.0's shapes: a Broker on every node that talks MQTT, no MQTT in, out or Status nodes, no removed settings", () => {
   // Node types that always talk MQTT, and publishing nodes, which do when set to publish.
   const devices = ["home-device-z2m-light", "home-device-z2m-cover", "home-device-shelly-cover", "home-device-shelly-switch", "home-device-wled", "home-device-z2m-button",
-    "home-device-z2m-sensor", "home-device-z2m-power", "home-device-shelly-power", "home-device-everything-presence-one", "home-device-apollo-r-pro-1",
+    "home-device-z2m-sensor", "home-device-z2m-power", "home-device-z2m-network-health", "home-device-shelly-power", "home-device-everything-presence-one", "home-device-apollo-r-pro-1",
     "home-house-schedule-mqtt", "home-theatre-state-contract"];
   const problems: string[] = [];
   for (const file of readdirSync(resolve(root, "examples")).filter((name) => name.endsWith(".json"))) {

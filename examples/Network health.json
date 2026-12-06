@@ -1,0 +1,70 @@
+[
+  {
+    "id": "example-network-health-comment",
+    "type": "comment",
+    "name": "Network health example",
+    "info": "Every device on your Zigbee2MQTT network, online or not and its battery. Choose your broker; turn on Zigbee2MQTT's availability. It only listens: it publishes nothing.",
+    "x": 180,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "example-network-health-node",
+    "type": "home-device-z2m-network-health",
+    "name": "",
+    "broker": "example-mqtt-broker",
+    "baseTopic": "zigbee2mqtt",
+    "x": 210,
+    "y": 120,
+    "wires": [
+      [
+        "example-network-health-debug"
+      ]
+    ]
+  },
+  {
+    "id": "example-network-health-debug",
+    "type": "debug",
+    "name": "device health (msg.health)",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "health",
+    "targetType": "msg",
+    "x": 510,
+    "y": 120,
+    "wires": []
+  },
+  {
+    "id": "example-mqtt-broker",
+    "type": "mqtt-broker",
+    "name": "your MQTT broker",
+    "broker": "your-mqtt-broker",
+    "port": 1883,
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": 4,
+    "keepalive": 60,
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  }
+]

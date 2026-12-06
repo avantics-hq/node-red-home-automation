@@ -96,7 +96,8 @@
       "home-house-schedule": "dist/nodes/house-schedule.js",
       "home-house-schedule-mqtt": "dist/nodes/house-schedule-mqtt.js",
       "home-location": "dist/nodes/home-location.js",
-      "home-house-time-window": "dist/nodes/time-window.js"
+      "home-house-time-window": "dist/nodes/time-window.js",
+      "home-device-z2m-network-health": "dist/nodes/z2m-network-health.js"
     }
   },
   "devDependencies": {

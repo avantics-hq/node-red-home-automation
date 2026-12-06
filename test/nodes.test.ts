@@ -31,6 +31,7 @@ import registerWled from "../nodes/wled";
 import registerZ2mButton from "../nodes/z2m-button";
 import registerZ2mSensor from "../nodes/z2m-sensor";
 import registerZ2mPower from "../nodes/z2m-power";
+import registerZ2mNetworkHealth from "../nodes/z2m-network-health";
 import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
 import registerEverythingPresenceOne from "../nodes/everything-presence-one";
 import registerScene from "../nodes/scene";
@@ -2145,6 +2146,44 @@ test("a zigbee2mqtt sensor through a broker: occupancy fusion hears its motion, 
   broker.deliver("z2m/hall/motion/availability", "{\"state\":\"offline\"}");
   assert.equal((sensor.statuses.at(-1) as {text: string}).text, "offline");
   const lonely = new (runtime(registerZ2mSensor).Constructor)({id: "sensor-lonely", friendlyName: "x"});
+  t.after(() => close(lonely));
+  assert.match(String(lonely.errors[0]), /choose its MQTT broker/);
+});
+
+test("zigbee2mqtt network health through a broker: it subscribes from the device list, reads health, and never publishes", async (t) => {
+  const broker = fakeBroker();
+  builtNodes.set("broker-network", broker);
+  const health = new (runtime(registerZ2mNetworkHealth).Constructor)({id: "network-health", baseTopic: "z2m", broker: "broker-network"});
+  t.after(() => close(health));
+  assert.deepEqual(health.errors, []);
+  assert.deepEqual([...broker.subscriptions.keys()], ["z2m/bridge/devices"]);
+  broker.connect();
+  broker.deliver("z2m/bridge/devices", JSON.stringify([
+    {ieee_address: "0xfake000000000001", friendly_name: "Coordinator", type: "Coordinator"},
+    {ieee_address: "0xfake000000000002", friendly_name: "hall/contact", type: "EndDevice", power_source: "Battery", disabled: false},
+    {ieee_address: "0xfake0000000000a3", friendly_name: "hall/plug", type: "Router", power_source: "Mains (single phase)", disabled: false}
+  ]), true);
+  assert.deepEqual([...broker.subscriptions.keys()].sort(), ["z2m/bridge/devices", "z2m/hall/contact", "z2m/hall/contact/availability", "z2m/hall/plug/availability"]);
+  broker.deliver("z2m/hall/plug/availability", "{\"state\":\"online\"}", true);
+  broker.deliver("z2m/hall/contact/availability", "{\"state\":\"offline\"}", true);
+  broker.deliver("z2m/hall/contact", "{\"battery\":9}");
+  const healths = (health.sent as unknown[][]).flatMap((envelope) => envelope[0] as Array<{topic: string; payload: unknown; health: {id: string; online: boolean | null; battery: number | null}}>);
+  assert.deepEqual(healths.map(({topic, payload, health: reading}) => [topic, payload, reading.id, reading.online, reading.battery]), [
+    ["hall/plug", true, "zigbee:0xfake0000000000a3", true, null],
+    ["hall/contact", false, "zigbee:0xfake000000000002", false, null],
+    ["hall/contact", false, "zigbee:0xfake000000000002", false, 9]
+  ]);
+  assert.deepEqual(health.statuses.at(-1), {fill: "red", shape: "dot", text: "2 devices · 1 offline · 1 battery low"});
+  // The list again (Zigbee2MQTT republishes it on any change): no second subscription.
+  broker.deliver("z2m/bridge/devices", "[]");
+  assert.equal(healths.length, 3);
+  // Anything by wire: refused, said once; Zigbee2MQTT's topics by wire too.
+  for (let i = 0; i < 2; i += 1) await receive(health, {payload: "check"});
+  assert.equal(health.warnings.filter((warning) => /takes no input/.test(String(warning))).length, 1);
+  await receive(health, {topic: "z2m/hall/plug/availability", payload: "offline"});
+  // It only listens: nothing published, ever (the plug rule).
+  assert.deepEqual(broker.published, []);
+  const lonely = new (runtime(registerZ2mNetworkHealth).Constructor)({id: "network-lonely", baseTopic: "z2m"});
   t.after(() => close(lonely));
   assert.match(String(lonely.errors[0]), /choose its MQTT broker/);
 });
