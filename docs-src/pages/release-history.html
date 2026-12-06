@@ -1,11 +1,17 @@
 <!--{
  "title": "Release history",
  "lead": "Every release's notes, newest first, as written when it came out: what changed, and what to do when updating from the one before.",
- "description": "The notes of every release from 3.0.1 to 7.1.0: changes, fixes and what to do when updating.",
+ "description": "The notes of every release from 3.0.1 to 7.2.0: changes, fixes and what to do when updating.",
  "htmlTitle": "Release history · Node-RED Home Automation"
 }-->
 <div class="meta"><span class="tag">Project</span><a class="tag" href="releases.html">Releases and upgrading →</a><a class="tag" href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub release notes ↗</a></div>
 <section id="about"><h2>About these notes</h2><p>Each release’s notes, newest first, as written when it came out. For what each major version asks of you, step by step, start at <a href="releases.html">Releases and upgrading</a>; for 7.0, <a href="upgrade-7.html">Upgrade to 7.0</a>. Older notes describe nodes by the names and settings they had then.</p></section>
+<section id="720"><h2>7.2.0</h2>
+<p>Nothing to migrate from 7.1.0: everything in 7.2 is new, or a fix.</p>
+<ul><li><strong>Time window</strong> (<code>home-house-time-window</code>): sends as a daily window of local clock times opens and closes (16:00 to 01:00, say), on chosen days and, optionally, between two dates each year (1 Dec to 6 Jan, across the year end). It sends <code>true</code> or <code>false</code>, or a scene’s start and end, and its state as the flows start; a closed window never ends a scene it didn’t start, and ends one it did if its off time passed while Node-RED was down (with a context store). Clock changes never move its times. A new <strong>Christmas lights</strong> example: a time window, a scene, a room, a WLED tree and a Zigbee socket.</li>
+<li><strong>WLED On preset:</strong> the wled node applies a WLED preset, its colours and effect, each time the light turns on (<code>{"on": true, "ps": &lt;id&gt;}</code> on <code>&lt;device topic&gt;/api</code>); its status says the preset. Empty, it turns on as before. A WLED light that isn’t a TV backlight can be a room’s on/off light.</li>
+<li><strong>Fixed:</strong> after a restart, a cover comfort policy’s retained reason (Home Assistant’s “Cover comfort reason”) could stay at <code>starting</code>: each Broker connect, and Home Assistant coming back, announced <code>starting</code> after the policy had evaluated. It now announces its latest reason (#319).</li></ul>
+</section>
 <section id="710"><h2>7.1.0</h2>
 <p>Nothing to migrate from 7.0.0: everything in 7.1 is new, for adaptive covers. The guide: <a href="guide-covers.html#comfort">Keep the house comfortable</a>.</p>
 <ul><li><strong>Cover comfort policy</strong> (<code>home-cover-comfort-policy</code>), one per cover: it shades when the room is hot and the sun is on the glass, opens to the sun when it’s cold, closes at night, and opens for light otherwise. While the window reads open it asks for nothing below a safe position; while its sensor is unavailable or hasn’t reported since a start, nothing below where the cover is, and it raises nothing. A move by a button, Home Assistant or hand wins until the next morning, evening or bedtime, or while the window stays open. Margins, a minimum time between moves and a daily cap spare battery motors. After a start it reads the cover and the window before it moves anything. A new policy starts in a dry run that says what it would do; with a Broker, Home Assistant gets a switch for it and a sensor with its reason.</li>
