@@ -37,6 +37,7 @@ import registerAlertHub from "../nodes/alert-hub";
 import registerOpenTooLong from "../nodes/open-too-long";
 import registerApplianceFinished from "../nodes/appliance-finished";
 import registerLeak from "../nodes/leak";
+import registerNtfy from "../nodes/ntfy";
 import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
 import registerEverythingPresenceOne from "../nodes/everything-presence-one";
 import registerScene from "../nodes/scene";
@@ -2464,6 +2465,54 @@ test("appliance finished with Input state: a flow's running and finished raise i
   assert.equal(washer.warnings.filter((warning) => /follows its reported state/.test(String(warning))).length, 1);
   for (let i = 0; i < 2; i += 1) await receive(plug, {payload: "finished"});
   assert.equal(plug.warnings.filter((warning) => /follows its power/.test(String(warning))).length, 1);
+});
+
+test("the ntfy sender: the hub's notification posted; a failure retried once then said, once; a refusal not retried; other input refused", async (t) => {
+  t.mock.timers.enable({apis: ["setTimeout"]});
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const calls: Array<{url: string; body: {title: string; priority: number}; auth: string | undefined}> = [];
+  let answers: number[] = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({url: String(url), body: JSON.parse(String(init?.body)), auth: (init?.headers as Record<string, string>).Authorization});
+    const status = answers.shift() ?? 200;
+    if (status === 0) throw new TypeError("fetch failed");
+    return new Response("{}", {status});
+  }) as typeof globalThis.fetch;
+  const ntfys = runtime(registerNtfy, {token: "tk_node"});
+  const sender = new ntfys.Constructor({id: "ntfy", url: "https://ntfy.invalid", topic: "house"});
+  t.after(() => close(sender));
+  assert.deepEqual(sender.errors, []);
+  const notify = {payload: "Leak: wet", alert: {kind: "notify", reason: "raised", id: "leak:x", severity: "urgent", title: "Leak", message: "wet"}};
+  const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+  await receive(sender, notify);
+  await settle();
+  assert.deepEqual(calls.map(({url, body, auth}) => [url, body.title, body.priority, auth]), [["https://ntfy.invalid", "Leak", 5, "Bearer tk_node"]]);
+  assert.match((sender.statuses.at(-1) as {text: string}).text, /^sent \d\d:\d\d · Leak$/);
+  // The network fails twice: one retry after 5 s, then said, once.
+  answers = [0, 0, 503, 503];
+  for (let i = 0; i < 2; i += 1) {
+    await receive(sender, notify);
+    await settle();
+    t.mock.timers.tick(5_000);
+    await settle();
+  }
+  assert.equal(calls.length, 5, "each failed send tried twice, no more");
+  assert.match((sender.statuses.at(-1) as {text: string}).text, /^send failed \d\d:\d\d: http_503$/);
+  assert.equal(sender.warnings.filter((warning) => /couldn't send to ntfy/.test(String(warning))).length, 1);
+  // A refusal isn't retried.
+  answers = [401];
+  await receive(sender, notify);
+  await settle();
+  t.mock.timers.tick(5_000);
+  await settle();
+  assert.equal(calls.length, 6);
+  assert.match((sender.statuses.at(-1) as {text: string}).text, /http_401$/);
+  for (let i = 0; i < 2; i += 1) await receive(sender, {alert: {kind: "raised", id: "x"}});
+  assert.equal(sender.warnings.filter((warning) => /takes the alert hub's notifications/.test(String(warning))).length, 1);
+  const bad = new ntfys.Constructor({id: "ntfy-bad", topic: "has space"});
+  t.after(() => close(bad));
+  assert.match(String(bad.errors.at(-1)), /topic must be/);
 });
 
 test("a zigbee2mqtt leak sensor into the leak policy: wet raises urgent at once, latched across a restart, cleared only dry and by a person", async (t) => {

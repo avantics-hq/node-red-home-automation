@@ -34,7 +34,7 @@ const URL = `http://127.0.0.1:${PORT}/`;
 
 // What the examples leave for you to fill in: invalid until you do.
 const LEFT_FOR_YOU = new Set(["home-device-broadlink-ir host", "home-device-sony-bravia host", "home-device-denon-avr host",
-  "home-theatre-state-contract area"]);
+  "home-theatre-state-contract area", "home-alerts-ntfy topic"]);
 
 // The docs site's example images: the inject nodes pressed first, so the
 // statuses show the flow working; `clock` sets Node-RED's clock (so the cover

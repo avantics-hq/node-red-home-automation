@@ -78,7 +78,8 @@
       {"label": "Alert hub", "href": "node-alert-hub.html"},
       {"label": "Open too long", "href": "node-open-too-long.html"},
       {"label": "Appliance finished", "href": "node-appliance-finished.html"},
-      {"label": "Leak", "href": "node-leak.html"}
+      {"label": "Leak", "href": "node-leak.html"},
+      {"label": "ntfy", "href": "node-ntfy.html"}
     ]
   },
   {

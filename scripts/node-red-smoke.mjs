@@ -82,11 +82,11 @@ try {
 // Every adapter uses that one badge text for a configuration it cannot use
 // (test/nodes.test.ts checks it).
 // The display controller and the sony bravia and broadlink ir nodes need
-// device hosts, and the theatre state contract an area (it names topics and
-// Home Assistant entities after it); the examples leave them for the user to
-// fill in.
+// device hosts, the theatre state contract an area (it names topics and
+// Home Assistant entities after it), and the ntfy sender a topic; the examples
+// leave them for the user to fill in.
 async function checkExamples() {
-  const expectedInvalid = new Set(["home-theatre-display-controller", "home-device-sony-bravia", "home-device-broadlink-ir", "home-device-denon-avr", "home-theatre-state-contract"]);
+  const expectedInvalid = new Set(["home-theatre-display-controller", "home-device-sony-bravia", "home-device-broadlink-ir", "home-device-denon-avr", "home-theatre-state-contract", "home-alerts-ntfy"]);
   const examplesDir = join(dirname(require.resolve(`${packageName}/package.json`)), "examples");
   const statuses = new Map();
   RED.events.on("node-status", (event) => statuses.set(event.id, event.status));
