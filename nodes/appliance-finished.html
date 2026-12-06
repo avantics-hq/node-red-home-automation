@@ -77,6 +77,10 @@
     <code>{source: "state", payload}</code>). Finished, after running, raises the same alert with the run time; idle just
     resets. The watts and minutes aren't used. Power is refused in this mode, and a state in power mode, each said once
     per deploy.</p>
+  <p>Pass on every state change, not only finished, so it sees the run start and can time it. A Home Assistant
+    operation-state sensor's states map with a change node: <code>Run</code> and <code>DelayedStart</code> →
+    <code>running</code>; <code>Pause</code> stays <code>running</code> (a pause is still the run); <code>Finished</code> →
+    <code>finished</code>; <code>Ready</code>, <code>Inactive</code> and <code>Off</code> → <code>idle</code>.</p>
   <h3>Input</h3>
   <p><code>msg.power = {kind: "observed", watts}</code>, from a power node. To acknowledge: <code>msg.payload =
     "acknowledge"</code>, or <code>msg.alert = {kind: "acknowledge", id}</code> with its id (or <code>all: true</code>), as

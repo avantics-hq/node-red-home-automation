@@ -2693,6 +2693,13 @@ window.DOCS_SEARCH = [
  },
  {
   "title": "Appliance finished",
+  "section": "Mapping a reported state",
+  "description": "Pass on every state change, not only finished, so it sees the run start and can time it. Its words are neutral",
+  "url": "node-appliance-finished.html#reported-state",
+  "text": "Pass on every state change, not only finished, so it sees the run start and can time it. Its words are neutral: map the appliance’s own with a change node. A Home Assistant operation-state sensor, for example: A Home Assistant operation state, mapped Its state Send Run , DelayedStart running Pause running : a pause is still the run Finished finished Ready , Inactive , Off idle"
+ },
+ {
+  "title": "Appliance finished",
   "section": "Inputs",
   "description": "Input messages Message Shape Effect Power msg.power = {kind: \"observed\", watts} , from a power node With Input",
   "url": "node-appliance-finished.html#inputs",
