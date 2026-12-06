@@ -1,0 +1,385 @@
+"use strict";
+
+// House-wide nodes: the house schedule and its MQTT node, the home location,
+// the time window, and the shared deadline timer.
+
+import assert from "node:assert/strict";
+import {EventEmitter} from "node:events";
+import {resolve} from "node:path";
+import test from "node:test";
+import type {Node, NodeDef, NodeInitializer} from "node-red";
+import {deadlineTimer, type DeadlineTimer} from "../nodes/deadline-timer";
+import registerRoom from "../nodes/room-controller";
+import registerCircadian from "../nodes/circadian-policy";
+import registerHouse from "../nodes/house-schedule";
+import registerHomeLocation, {type HomeLocation} from "../nodes/home-location";
+import registerZ2mLight from "../nodes/z2m-light";
+import registerHouseMqtt from "../nodes/house-schedule-mqtt";
+import registerWled from "../nodes/wled";
+import registerScene from "../nodes/scene";
+import registerTimeWindow from "../nodes/time-window";
+import {fakeBroker} from "./helpers/fake-broker";
+import {onFlowsStarted} from "../nodes/flows-started";
+import type {SharedSchedule} from "../lib/house-schedule";
+import {RuntimeNode, SendEnvelope, STORE, builtNodes, runtime, receive, close, withBroker, mqttOut, settle, stopped, traces, wait, londonLocation} from "./helpers/node-runtime";
+
+test("Christmas lights: a time window starts a scene, the room switches on the tree (at its WLED preset) and a socket, and off again as it closes", async (t) => {
+  // 17:00 local on 4 Dec: inside 16:00 to 01:00, 1 Dec to 6 Jan.
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: new Date(2026, 11, 4, 17, 0).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-christmas", broker);
+  const windowRuntime = runtime(registerTimeWindow);
+  const window = new windowRuntime.Constructor({id: "christmas-window", name: "Christmas", onTime: "16:00", offTime: "01:00",
+    days: "mon,tue,wed,thu,fri,sat,sun", fromDate: "1 Dec", toDate: "6 Jan", send: "scene"});
+  const scene = new (runtime(registerScene).Constructor)({id: "christmas-scene", name: "Christmas", safetyHours: 0,
+    lights: "[{\"area\":\"lounge\",\"target\":\"tree\",\"state\":\"ON\"},{\"area\":\"lounge\",\"target\":\"sockets\",\"state\":\"ON\"}]", homeAssistant: "off"});
+  const room = new (runtime(registerRoom).Constructor)({id: "christmas-room", area: "lounge", homeAssistant: "off",
+    targets: "[{\"id\":\"tree\",\"onOffOnly\":true},{\"id\":\"sockets\",\"onOffOnly\":true}]"});
+  const tree = new (runtime(registerWled).Constructor)({id: "christmas-tree", deviceTopic: "home/test/light/tree", target: "tree", onPreset: "3", broker: "broker-christmas"});
+  const sockets = new (runtime(registerZ2mLight).Constructor)({id: "christmas-sockets", baseTopic: "z2m", friendlyName: "lounge/sockets", target: "sockets", broker: "broker-christmas"});
+  const nodes = [window, scene, room, tree, sockets];
+  for (const node of nodes) t.after(() => close(node));
+  assert.deepEqual(nodes.map((node) => node.errors), [[], [], [], [], []]);
+  broker.connect();
+  // The flow's wires, by output port.
+  const wires = new Map<RuntimeNode, RuntimeNode[][]>([[window, [[scene]]], [scene, [[room], []]], [room, [[tree, sockets], []]], [tree, [[room]]], [sockets, [[room]]]]);
+  const deliver = async (from: RuntimeNode, envelope: unknown) => {
+    const ports = Array.isArray(envelope) ? envelope : [envelope];
+    for (const [index, port] of ports.entries()) {
+      for (const msg of port === null || port === undefined ? [] : Array.isArray(port) ? port : [port]) {
+        for (const to of wires.get(from)?.[index] ?? []) {
+          for (const out of await receive<unknown>(to, msg as Record<string, unknown>)) await deliver(to, out);
+        }
+      }
+    }
+  };
+  const pump = async () => {
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const node of nodes) {
+        for (const envelope of node.sent.splice(0)) {
+          moved = true;
+          await deliver(node, envelope);
+        }
+      }
+    }
+  };
+  const lights = () => broker.published.filter(({topic}) => topic === "home/test/light/tree/api" || topic === "home/test/light/tree" || topic === "z2m/lounge/sockets/set")
+    .map(({topic, payload}) => [topic, String(payload)]);
+  windowRuntime.events.emit("flows:started");
+  assert.deepEqual(window.sent.at(-1), {topic: "Christmas", scene: {kind: "start", by: "time window"},
+    window: {open: true, at: new Date(2026, 11, 4, 17, 0).toISOString(), next: new Date(2026, 11, 5, 1, 0).toISOString()}});
+  await pump();
+  assert.deepEqual(lights(), [["home/test/light/tree/api", "{\"on\":true,\"ps\":3}"], ["z2m/lounge/sockets/set", "{\"state\":\"ON\"}"]]);
+  assert.deepEqual(window.statuses.at(-1), {fill: "green", shape: "dot", text: "open until 01:00"});
+  // The devices report on.
+  broker.deliver("home/test/light/tree/g", "128");
+  broker.deliver("z2m/lounge/sockets", "{\"state\":\"ON\"}");
+  await pump();
+  // 01:00: it closes, the scene ends, and the room puts both back as they were: off.
+  t.mock.timers.tick(8 * 3_600_000);
+  assert.deepEqual(window.sent.at(-1), {topic: "Christmas", scene: {kind: "end", by: "time window"},
+    window: {open: false, at: new Date(2026, 11, 5, 1, 0).toISOString(), next: new Date(2026, 11, 5, 16, 0).toISOString()}});
+  await pump();
+  assert.deepEqual(lights().slice(2), [["home/test/light/tree", "OFF"], ["z2m/lounge/sockets/set", "{\"state\":\"OFF\"}"]]);
+  assert.deepEqual(window.statuses.at(-1), {fill: "grey", shape: "ring", text: "closed until 16:00"});
+  // Anything but "refresh": not used, said once.
+  for (let i = 0; i < 2; i += 1) await receive(window, {payload: true});
+  assert.equal(window.warnings.filter((warning) => /takes only msg\.payload "refresh"/.test(String(warning))).length, 1);
+  assert.match((window.statuses.at(-1) as {text: string}).text, /input not understood/);
+  // Refresh while closed, scene-shaped: nothing sent, as at a deploy.
+  const sent = window.sent.length;
+  assert.deepEqual(await receive(window, {payload: "refresh"}), []);
+  assert.equal(window.sent.length, sent);
+});
+
+test("a time window's On start send nothing: a restart inside the window sends nothing; start only sends once at each On, never on a restart", async (t) => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: new Date(2026, 2, 27, 6, 45).getTime()});
+  const windowRuntime = runtime(registerTimeWindow);
+  const every = "mon,tue,wed,thu,fri,sat,sun";
+  // Inside 06:30-07:00 on restart: nothing, and nothing until it closes.
+  const coffee = new windowRuntime.Constructor({id: "coffee-window", name: "coffee", onTime: "06:30", offTime: "07:00", days: every, onStart: "nothing"});
+  t.after(() => close(coffee));
+  // Start only at 07:00 on weekdays (27 Mar 2026 is a Friday).
+  const kettle = new windowRuntime.Constructor({id: "kettle-start", name: "kettle", mode: "start", onTime: "07:00", days: "mon,tue,wed,thu,fri", send: "scene"});
+  t.after(() => close(kettle));
+  assert.deepEqual([coffee.errors, kettle.errors], [[], []]);
+  windowRuntime.events.emit("flows:started");
+  assert.deepEqual([coffee.sent, kettle.sent], [[], []]);
+  assert.equal((kettle.statuses.at(-1) as {text: string}).text, "next start 07:00");
+  // "refresh" still sends the window's state.
+  assert.deepEqual((await receive<{payload: unknown}>(coffee, {payload: "refresh"})).map(({payload}) => payload), [true]);
+  t.mock.timers.tick(15 * 60_000);
+  assert.deepEqual((coffee.sent as Array<{payload: unknown}>).map(({payload}) => payload), [false]);
+  assert.deepEqual((kettle.sent as Array<{scene: unknown}>).map(({scene}) => scene), [{kind: "start", by: "time window"}]);
+  // Across the weekend and the spring clock change (29 Mar): next on Monday at 07:00 local.
+  t.mock.timers.tick(new Date(2026, 2, 30, 7, 0).getTime() - new Date(2026, 2, 27, 7, 0).getTime());
+  assert.equal(kettle.sent.length, 2);
+  assert.equal((kettle.sent.at(-1) as {window: {at: string}}).window.at, new Date(2026, 2, 30, 7, 0).toISOString());
+  // The host asleep through Tuesday's 07:00: woken at 09:00, the start is skipped, and said.
+  t.mock.timers.setTime(new Date(2026, 2, 31, 9, 0).getTime());
+  t.mock.timers.tick(1);
+  assert.equal(kettle.sent.length, 2, "no start two hours late");
+  assert.match((kettle.statuses.at(-1) as {text: string}).text, /^next start 07:00 Wed · skipped the 07:00 start: 120 min late$/);
+  assert.equal(kettle.warnings.filter((warning) => /skipped the 07:00 start/.test(String(warning))).length, 1);
+  // Wednesday's, on time: sent, and the note goes.
+  t.mock.timers.tick(new Date(2026, 3, 1, 7, 0).getTime() - Date.now());
+  assert.equal(kettle.sent.length, 3);
+  assert.equal((kettle.statuses.at(-1) as {text: string}).text, "next start 07:00 Thu");
+  // Refresh in start only: refused, said.
+  await receive(kettle, {payload: "refresh"});
+  assert.equal(kettle.warnings.filter((warning) => /start-only time window has no state/.test(String(warning))).length, 1);
+});
+
+test("a time window at sunset + 20 from its Location: open after, with its status; without a Location, invalid", async (t) => {
+  // 4 Dec, London: sunset about 15:52 GMT.
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: Date.UTC(2026, 11, 4, 16, 30)});
+  const windowRuntime = runtime(registerTimeWindow);
+  const config = {id: "sunset-window", name: "Christmas", onKind: "sunset", onOffset: "20", offKind: "time", offTime: "23:30", days: "mon,tue,wed,thu,fri,sat,sun", send: "boolean"};
+  const window = new windowRuntime.Constructor({...config, location: londonLocation("sunset-location")});
+  t.after(() => close(window));
+  assert.deepEqual(window.errors, []);
+  windowRuntime.events.emit("flows:started");
+  assert.deepEqual((window.sent as Array<{payload: unknown}>).map(({payload}) => payload), [true]);
+  assert.equal((window.statuses.at(-1) as {text: string}).text, "open until 23:30");
+  const lost = new windowRuntime.Constructor({...config, id: "sunset-no-location"});
+  t.after(() => close(lost));
+  assert.match(String(lost.errors.at(-1)), /choose its Location/);
+});
+
+test("a time window ends the scene it started when its off time passed while Node-RED was down, and never one it didn't start", async (t) => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: new Date(2026, 11, 4, 16, 0).getTime()});
+  const windowRuntime = runtime(registerTimeWindow, {}, STORE);
+  const config = {id: "restart-window", name: "Christmas", onTime: "16:00", offTime: "23:30", days: "mon,tue,wed,thu,fri,sat,sun", fromDate: "1 Dec", toDate: "6 Jan", send: "scene"};
+  const scenes = (node: RuntimeNode) => (node.sent as Array<{scene?: {kind: string}}>).map(({scene}) => scene?.kind);
+  const before = new windowRuntime.Constructor(config);
+  windowRuntime.events.emit("flows:started");
+  assert.deepEqual(scenes(before), ["start"]);
+  await close(before);
+  // Back at 23:45, past its off time: it ends the scene it started, once.
+  t.mock.timers.setTime(new Date(2026, 11, 4, 23, 45).getTime());
+  const after = new windowRuntime.Constructor(config);
+  windowRuntime.events.emit("flows:started");
+  assert.deepEqual(scenes(after), ["end"]);
+  await close(after);
+  // Restarted again while closed: it started nothing, so it ends nothing.
+  const again = new windowRuntime.Constructor(config);
+  t.after(() => close(again));
+  windowRuntime.events.emit("flows:started");
+  assert.deepEqual(scenes(again), []);
+});
+
+test("a time window sending true or false: its state as the flows start, then each change; a bad setting is invalid", async (t) => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: new Date(2026, 6, 1, 12, 0).getTime()});
+  const windowRuntime = runtime(registerTimeWindow);
+  const garden = new windowRuntime.Constructor({id: "garden-window", name: "garden", onTime: "18:00", offTime: "22:00", days: "mon,tue,wed,thu,fri,sat,sun"});
+  t.after(() => close(garden));
+  assert.deepEqual(garden.errors, []);
+  windowRuntime.events.emit("flows:started");
+  const payloads = () => (garden.sent as Array<{payload: unknown}>).map(({payload}) => payload);
+  assert.deepEqual(payloads(), [false]);
+  t.mock.timers.tick(6 * 3_600_000);
+  t.mock.timers.tick(4 * 3_600_000);
+  // A day on: each change once, at its time.
+  t.mock.timers.tick(20 * 3_600_000);
+  assert.deepEqual(payloads(), [false, true, false, true]);
+  assert.deepEqual(await receive(garden, {payload: "refresh"}), [{topic: "garden", payload: true,
+    window: {open: true, at: new Date(2026, 6, 2, 18, 0).toISOString(), next: new Date(2026, 6, 2, 22, 0).toISOString()}}]);
+  const bad = new windowRuntime.Constructor({id: "bad-window", onTime: "18:00", offTime: "18:00", days: "mon"});
+  t.after(() => close(bad));
+  assert.match(String(bad.errors.at(-1)), /On and Off times must differ/);
+});
+
+test("house schedule: a redeploy without a context store goes back to its settings; with one, keeps a runtime change", () => {
+  for (const [store, wakeTime] of [[{}, "07:00"], [STORE, "06:15"]] as const) {
+    const houseRuntime = runtime(registerHouse, {}, store);
+    const config = {id: "house-redeploy", name: "house", wakeTime: "07:00", bedTime: "23:00"};
+    const before = new houseRuntime.Constructor(config) as RuntimeNode & SharedSchedule;
+    before.change({kind: "schedule", wakeTime: "06:15"});
+    assert.equal(before.schedule().wakeTime, "06:15");
+    // Redeployed: closed (Node-RED then deletes its context unless a store
+    // is configured) and built again with the same settings.
+    before.emit("close", false, () => {});
+    before.closeContext?.();
+    const after = new houseRuntime.Constructor(config) as RuntimeNode & SharedSchedule;
+    assert.equal(after.schedule().wakeTime, wakeTime, store === STORE ? "with a store" : "without a store");
+  }
+});
+
+test("home location: a config node with the sun for its place; with no place, or one out of range, invalid and naming it", () => {
+  const location = new (runtime(registerHomeLocation).Constructor)({id: "home-location", latitude: "51.5", longitude: -0.12}) as RuntimeNode & HomeLocation;
+  assert.deepEqual(location.errors, []);
+  assert.deepEqual(location.place(), {latitude: 51.5, longitude: -0.12});
+  const noon = location.sun(Date.parse("2026-06-21T12:00:00Z"));
+  assert.ok(Math.abs(noon.elevation - 61.93) < 0.05 && Math.abs(noon.azimuth - 178.88) < 0.05, JSON.stringify(noon));
+  const day = location.day({year: 2026, month: 12, day: 21});
+  assert.equal(new Date(day.sunset!).toISOString().slice(0, 16), "2026-12-21T15:53");
+  // Its own copy: a caller can't move the home.
+  location.place().latitude = 0;
+  assert.equal(location.place().latitude, 51.5);
+  for (const [config, named] of [
+    [{}, /latitude must be a number from -90 to 90 degrees/],
+    [{latitude: "", longitude: "1"}, /latitude must be a number/],
+    [{latitude: "91", longitude: "0"}, /latitude must be a number from -90 to 90/],
+    [{latitude: "51.5", longitude: "west"}, /longitude must be a number from -180 to 180/],
+    [{latitude: "51.5", longitude: "200"}, /longitude must be a number from -180 to 180/]
+  ] as const) {
+    const invalid = new (runtime(registerHomeLocation).Constructor)({id: "home-location-invalid", ...config});
+    assert.match(String(invalid.errors.at(-1)), named, JSON.stringify(config));
+    assert.equal((invalid as Partial<HomeLocation>).sun, undefined);
+  }
+});
+
+test("house schedule: circadian lighting policies using it follow it, at the flow start and at every change, and stop when they close", async (t) => {
+  const house = new (runtime(registerHouse).Constructor)({id: "house1", name: "house", wakeTime: "07:00", bedTime: "23:00"}) as RuntimeNode & SharedSchedule;
+  assert.deepEqual(house.errors, []);
+  // With a context store, as reading a closed node's state and redeploying
+  // it with its saved state need one.
+  const policies = runtime(registerCircadian, {}, STORE);
+  const {config: brokerConfig, broker} = withBroker({});
+  const policy = (id: string) => {
+    const node = new policies.Constructor({...brokerConfig, id, area: id, publishState: true, discovery: true, wakeTime: "08:00", bedTime: "22:00", houseSchedule: "house1"});
+    t.after(() => close(node));
+    return node;
+  };
+  const [hall, study] = [policy("hall"), policy("study")];
+  const schedule = (node: RuntimeNode) => (node.context().get("state") as {schedule?: unknown} | undefined)?.schedule;
+  // The house's times as the flows start, never waiting on MQTT (#287).
+  policies.events.emit("flows:started");
+  broker.connect();
+  assert.deepEqual([schedule(hall), schedule(study)], [{wakeTime: "07:00", bedTime: "23:00"}, {wakeTime: "07:00", bedTime: "23:00"}],
+    "the house's times, not their own");
+
+  house.change({kind: "schedule", bedTime: "22:30"});
+  assert.deepEqual([schedule(hall), schedule(study)], [{wakeTime: "07:00", bedTime: "22:30"}, {wakeTime: "07:00", bedTime: "22:30"}]);
+  // Following the house, it has no time entities and reads no time set topics of its own.
+  let from = broker.published.length;
+  await receive<SendEnvelope>(hall, {lighting: {kind: "startup"}});
+  const published = mqttOut(broker, from).filter(({payload}) => payload !== "").map(({topic}) => topic);
+  assert.ok(!published.some((topic) => /wake|bed/.test(topic)), published.join());
+  assert.ok(!broker.subscriptions.has("home/hall/wake-time/set"));
+  broker.deliver("home/hall/wake-time/set", "05:00:00");
+  assert.deepEqual(schedule(hall), {wakeTime: "07:00", bedTime: "22:30"});
+
+  await close(study);
+  house.change({kind: "schedule", wakeTime: "06:00"});
+  assert.deepEqual([schedule(hall), schedule(study)], [{wakeTime: "06:00", bedTime: "22:30"}, {wakeTime: "07:00", bedTime: "22:30"}],
+    "a closed policy no longer listens");
+
+  // Redeployed with no schedule (or its schedule deleted): its own times, not the house's last ones, even where
+  // its own time matches the house's.
+  from = broker.published.length;
+  const own = new policies.Constructor({...brokerConfig, id: "study", area: "study", publishState: true, discovery: true, wakeTime: "08:00", bedTime: "23:00", houseSchedule: ""});
+  t.after(() => close(own));
+  // Its deploy starts the flows again; its start runs then, not on the connect (#287).
+  policies.events.emit("flows:started");
+  await settle();
+  assert.deepEqual(schedule(own), {wakeTime: "08:00", bedTime: "23:00"});
+  assert.ok(mqttOut(broker, from).some(({topic, payload}) => topic === "home/study/wake-time/state" && payload === "08:00:00"));
+});
+
+test("house schedule: a circadian lighting policy whose schedule is missing keeps its own times and says so", async (t) => {
+  const policies = runtime(registerCircadian);
+  const {config, broker} = withBroker({id: "orphan", area: "orphan", publishState: true, discovery: true, wakeTime: "08:00", bedTime: "22:00", houseSchedule: "deleted-schedule"});
+  const node = new policies.Constructor(config);
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, []);
+  broker.connect();
+  assert.match(String((node.statuses.at(-1) as {text: string}).text), /schedule missing: own times$/);
+  // Its own time set topics, as it publishes.
+  broker.deliver("home/orphan/wake-time/set", "05:00:00");
+  assert.equal((node.context().get("state") as {schedule: {wakeTime: string}}).schedule.wakeTime, "05:00");
+});
+
+test("house schedule MQTT node: publishes the schedule for Home Assistant and changes it from its set topics", async (t) => {
+  const house = new (runtime(registerHouse).Constructor)({id: "house2", name: "hall", wakeTime: "07:00", bedTime: "23:00"}) as RuntimeNode & SharedSchedule;
+  const mqttRuntime = runtime(registerHouseMqtt);
+  const {config, broker} = withBroker({id: "house-mqtt", schedule: "house2", discovery: true, idScheme: "node"});
+  const node = new mqttRuntime.Constructor(config);
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, []);
+  broker.connect();
+  const announced = mqttOut(broker).map(({topic}) => topic);
+  assert.ok(announced.includes("homeassistant/time/nrha_house2_wake_time/config"), "named after the schedule: " + announced.join());
+  assert.ok(announced.includes("home/hall/schedule/wake-time/state"), announced.join());
+
+  const from = broker.published.length;
+  house.change({kind: "schedule", bedTime: "22:30"});
+  assert.deepEqual(mqttOut(broker, from).map(({topic, payload}) => [topic, payload]),
+    [["home/hall/schedule/wake-time/state", "07:00:00"], ["home/hall/schedule/bed-time/state", "22:30:00"]]);
+  assert.deepEqual(node.sent, [], "its output quiet");
+  broker.deliver("home/hall/schedule/wake-time/set", "06:15:00");
+  assert.equal(house.schedule().wakeTime, "06:15");
+  await receive(node, {lighting: {kind: "schedule", wakeTime: "06:45"}});
+  assert.equal(house.schedule().wakeTime, "06:45");
+  broker.deliver("home/hall/schedule/wake-time/set", "soon");
+  assert.equal(traces(node).at(-1)?.reason, "not-a-time");
+
+  const orphan = new mqttRuntime.Constructor(withBroker({id: "house-mqtt2", schedule: "deleted-schedule"}).config);
+  assert.deepEqual(orphan.errors.map(String), ["invalid configuration: the house schedule is missing"]);
+});
+
+test("one flows:started listener however many nodes wait: no MaxListenersExceededWarning past ten", async () => {
+  const warnings: Error[] = [];
+  const onWarning = (warning: Error) => warnings.push(warning);
+  process.on("warning", onWarning);
+  try {
+    const events = new EventEmitter();
+    const runs = Array(12).fill(0);
+    const stops = runs.map((_, i) => onFlowsStarted(events as never, () => { runs[i] += 1; }, () => {}));
+    assert.equal(events.listenerCount("flows:started"), 1);
+    events.emit("flows:started");
+    assert.deepEqual(runs, Array(12).fill(1));
+    // One stopped before the flows start again never runs.
+    stops[0]!();
+    events.emit("flows:started");
+    assert.deepEqual(runs, [1, ...Array(11).fill(2)]);
+    // Warnings are emitted on the next tick.
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(warnings.filter(({name}) => name === "MaxListenersExceededWarning"), []);
+  } finally {
+    process.off("warning", onWarning);
+  }
+});
+
+test("the deadline timer: one timer to a deadline, a far one waited for in steps, told how late it fired, stopped on close", async (t) => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: Date.UTC(2026, 0, 1)});
+  const fired: number[] = [];
+  let timer: DeadlineTimer | undefined;
+  const holder: NodeInitializer = (RED) => {
+    RED.nodes.registerType("test-deadline", function (this: Node, config: NodeDef) {
+      RED.nodes.createNode(this, config);
+      timer = deadlineTimer(this, (late) => fired.push(late));
+    });
+  };
+  const node = new (runtime(holder).Constructor)({id: "deadline-holder"});
+  // Forty days off: past setTimeout's 24.8 days, so it steps, then fires on time.
+  const day = 86_400_000;
+  timer!.at(Date.now() + 40 * day);
+  t.mock.timers.tick(30 * day);
+  assert.deepEqual(fired, []);
+  t.mock.timers.tick(10 * day);
+  assert.deepEqual(fired, [0]);
+  // A new deadline replaces the old; null waits for nothing.
+  timer!.at(Date.now() + 1000);
+  timer!.at(Date.now() + 5000);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(fired, [0]);
+  t.mock.timers.tick(4000);
+  assert.deepEqual(fired, [0, 0]);
+  timer!.at(Date.now() + 1000);
+  timer!.at(null);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(fired, [0, 0]);
+  // Asleep past it: told how late.
+  timer!.at(Date.now() + 1000);
+  t.mock.timers.setTime(Date.now() + 61_000);
+  t.mock.timers.tick(1);
+  assert.deepEqual(fired, [0, 0, 60_001]);
+  // Closed: a deadline set before or after never fires.
+  timer!.at(Date.now() + 1000);
+  await close(node);
+  timer!.at(Date.now() + 500);
+  t.mock.timers.tick(5000);
+  assert.equal(fired.length, 3);
+});
