@@ -1994,6 +1994,34 @@ test("Christmas lights: a time window starts a scene, the room switches on the t
   assert.equal(window.sent.length, sent);
 });
 
+test("a time window's On start send nothing: a restart inside the window sends nothing; start only sends once at each On, never on a restart", async (t) => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: new Date(2026, 2, 27, 6, 45).getTime()});
+  const windowRuntime = runtime(registerTimeWindow);
+  const every = "mon,tue,wed,thu,fri,sat,sun";
+  // Inside 06:30-07:00 on restart: nothing, and nothing until it closes.
+  const coffee = new windowRuntime.Constructor({id: "coffee-window", name: "coffee", onTime: "06:30", offTime: "07:00", days: every, onStart: "nothing"});
+  t.after(() => close(coffee));
+  // Start only at 07:00 on weekdays (27 Mar 2026 is a Friday).
+  const kettle = new windowRuntime.Constructor({id: "kettle-start", name: "kettle", mode: "start", onTime: "07:00", days: "mon,tue,wed,thu,fri", send: "scene"});
+  t.after(() => close(kettle));
+  assert.deepEqual([coffee.errors, kettle.errors], [[], []]);
+  windowRuntime.events.emit("flows:started");
+  assert.deepEqual([coffee.sent, kettle.sent], [[], []]);
+  assert.equal((kettle.statuses.at(-1) as {text: string}).text, "next start 07:00");
+  // "refresh" still sends the window's state.
+  assert.deepEqual((await receive<{payload: unknown}>(coffee, {payload: "refresh"})).map(({payload}) => payload), [true]);
+  t.mock.timers.tick(15 * 60_000);
+  assert.deepEqual((coffee.sent as Array<{payload: unknown}>).map(({payload}) => payload), [false]);
+  assert.deepEqual((kettle.sent as Array<{scene: unknown}>).map(({scene}) => scene), [{kind: "start", by: "time window"}]);
+  // Across the weekend and the spring clock change (29 Mar): next on Monday at 07:00 local.
+  t.mock.timers.tick(new Date(2026, 2, 30, 7, 0).getTime() - new Date(2026, 2, 27, 7, 0).getTime());
+  assert.equal(kettle.sent.length, 2);
+  assert.equal((kettle.sent.at(-1) as {window: {at: string}}).window.at, new Date(2026, 2, 30, 7, 0).toISOString());
+  // Refresh in start only: refused, said.
+  await receive(kettle, {payload: "refresh"});
+  assert.equal(kettle.warnings.filter((warning) => /start-only time window has no state/.test(String(warning))).length, 1);
+});
+
 test("a time window at sunset + 20 from its Location: open after, with its status; without a Location, invalid", async (t) => {
   // 4 Dec, London: sunset about 15:52 GMT.
   t.mock.timers.enable({apis: ["setTimeout", "Date"], now: Date.UTC(2026, 11, 4, 16, 30)});
