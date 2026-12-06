@@ -34,6 +34,7 @@ import registerZ2mPower from "../nodes/z2m-power";
 import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
 import registerEverythingPresenceOne from "../nodes/everything-presence-one";
 import registerScene from "../nodes/scene";
+import registerTimeWindow from "../nodes/time-window";
 import registerDenonAvr from "../nodes/denon-avr";
 import {denonCommand, denonReading, normaliseDenonAvrConfig, type NeutralAvrCommand} from "../lib/denon-avr";
 // The example's receiver, as its denon avr node has it.
@@ -1918,6 +1919,97 @@ test("a zigbee2mqtt button through a broker: its presses reach the switch policy
   t.after(() => close(unknown));
   assert.match(String(unknown.errors[0]), /unsupported model some-remote/);
   assert.equal((unknown.statuses.at(-1) as {text: string}).text, "unsupported model some-remote");
+});
+
+test("Christmas lights: a time window starts a scene, the room switches on the tree (at its WLED preset) and a socket, and off again as it closes", async (t) => {
+  // 17:00 local on 4 Dec: inside 16:00 to 01:00, 1 Dec to 6 Jan.
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: new Date(2026, 11, 4, 17, 0).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-christmas", broker);
+  const windowRuntime = runtime(registerTimeWindow);
+  const window = new windowRuntime.Constructor({id: "christmas-window", name: "Christmas", onTime: "16:00", offTime: "01:00",
+    days: "mon,tue,wed,thu,fri,sat,sun", fromDate: "1 Dec", toDate: "6 Jan", send: "scene"});
+  const scene = new (runtime(registerScene).Constructor)({id: "christmas-scene", name: "Christmas", safetyHours: 0,
+    lights: "[{\"area\":\"lounge\",\"target\":\"tree\",\"state\":\"ON\"},{\"area\":\"lounge\",\"target\":\"sockets\",\"state\":\"ON\"}]", homeAssistant: "off"});
+  const room = new (runtime(registerRoom).Constructor)({id: "christmas-room", area: "lounge", homeAssistant: "off",
+    targets: "[{\"id\":\"tree\",\"onOffOnly\":true},{\"id\":\"sockets\",\"onOffOnly\":true}]"});
+  const tree = new (runtime(registerWled).Constructor)({id: "christmas-tree", deviceTopic: "home/test/light/tree", target: "tree", onPreset: "3", broker: "broker-christmas"});
+  const sockets = new (runtime(registerZ2mLight).Constructor)({id: "christmas-sockets", baseTopic: "z2m", friendlyName: "lounge/sockets", target: "sockets", broker: "broker-christmas"});
+  const nodes = [window, scene, room, tree, sockets];
+  for (const node of nodes) t.after(() => close(node));
+  assert.deepEqual(nodes.map((node) => node.errors), [[], [], [], [], []]);
+  broker.connect();
+  // The flow's wires, by output port.
+  const wires = new Map<RuntimeNode, RuntimeNode[][]>([[window, [[scene]]], [scene, [[room], []]], [room, [[tree, sockets], []]], [tree, [[room]]], [sockets, [[room]]]]);
+  const deliver = async (from: RuntimeNode, envelope: unknown) => {
+    const ports = Array.isArray(envelope) ? envelope : [envelope];
+    for (const [index, port] of ports.entries()) {
+      for (const msg of port === null || port === undefined ? [] : Array.isArray(port) ? port : [port]) {
+        for (const to of wires.get(from)?.[index] ?? []) {
+          for (const out of await receive<unknown>(to, msg as Record<string, unknown>)) await deliver(to, out);
+        }
+      }
+    }
+  };
+  const pump = async () => {
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const node of nodes) {
+        for (const envelope of node.sent.splice(0)) {
+          moved = true;
+          await deliver(node, envelope);
+        }
+      }
+    }
+  };
+  const lights = () => broker.published.filter(({topic}) => topic === "home/test/light/tree/api" || topic === "home/test/light/tree" || topic === "z2m/lounge/sockets/set")
+    .map(({topic, payload}) => [topic, String(payload)]);
+  windowRuntime.events.emit("flows:started");
+  assert.deepEqual(window.sent.at(-1), {topic: "Christmas", scene: {kind: "start", by: "time window"},
+    window: {open: true, at: new Date(2026, 11, 4, 17, 0).toISOString(), next: new Date(2026, 11, 5, 1, 0).toISOString()}});
+  await pump();
+  assert.deepEqual(lights(), [["home/test/light/tree/api", "{\"on\":true,\"ps\":3}"], ["z2m/lounge/sockets/set", "{\"state\":\"ON\"}"]]);
+  assert.deepEqual(window.statuses.at(-1), {fill: "green", shape: "dot", text: "open until 01:00"});
+  // The devices report on.
+  broker.deliver("home/test/light/tree/g", "128");
+  broker.deliver("z2m/lounge/sockets", "{\"state\":\"ON\"}");
+  await pump();
+  // 01:00: it closes, the scene ends, and the room puts both back as they were: off.
+  t.mock.timers.tick(8 * 3_600_000);
+  assert.deepEqual(window.sent.at(-1), {topic: "Christmas", scene: {kind: "end", by: "time window"},
+    window: {open: false, at: new Date(2026, 11, 5, 1, 0).toISOString(), next: new Date(2026, 11, 5, 16, 0).toISOString()}});
+  await pump();
+  assert.deepEqual(lights().slice(2), [["home/test/light/tree", "OFF"], ["z2m/lounge/sockets/set", "{\"state\":\"OFF\"}"]]);
+  assert.deepEqual(window.statuses.at(-1), {fill: "grey", shape: "ring", text: "closed until 16:00"});
+  // Anything but "refresh": not used, said once.
+  for (let i = 0; i < 2; i += 1) await receive(window, {payload: true});
+  assert.equal(window.warnings.filter((warning) => /takes only msg\.payload "refresh"/.test(String(warning))).length, 1);
+  assert.match((window.statuses.at(-1) as {text: string}).text, /input not understood/);
+  // Refresh while closed, scene-shaped: nothing sent, as at a deploy.
+  const sent = window.sent.length;
+  assert.deepEqual(await receive(window, {payload: "refresh"}), []);
+  assert.equal(window.sent.length, sent);
+});
+
+test("a time window sending true or false: its state as the flows start, then each change; a bad setting is invalid", async (t) => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: new Date(2026, 6, 1, 12, 0).getTime()});
+  const windowRuntime = runtime(registerTimeWindow);
+  const garden = new windowRuntime.Constructor({id: "garden-window", name: "garden", onTime: "18:00", offTime: "22:00", days: "mon,tue,wed,thu,fri,sat,sun"});
+  t.after(() => close(garden));
+  assert.deepEqual(garden.errors, []);
+  windowRuntime.events.emit("flows:started");
+  const payloads = () => (garden.sent as Array<{payload: unknown}>).map(({payload}) => payload);
+  assert.deepEqual(payloads(), [false]);
+  t.mock.timers.tick(6 * 3_600_000);
+  t.mock.timers.tick(4 * 3_600_000);
+  // A day on: each change once, at its time.
+  t.mock.timers.tick(20 * 3_600_000);
+  assert.deepEqual(payloads(), [false, true, false, true]);
+  assert.deepEqual(await receive(garden, {payload: "refresh"}), [{topic: "garden", payload: true,
+    window: {open: true, at: new Date(2026, 6, 2, 18, 0).toISOString(), next: new Date(2026, 6, 2, 22, 0).toISOString()}}]);
+  const bad = new windowRuntime.Constructor({id: "bad-window", onTime: "18:00", offTime: "18:00", days: "mon"});
+  t.after(() => close(bad));
+  assert.match(String(bad.errors.at(-1)), /On and Off times must differ/);
 });
 
 test("a WLED node with an On preset: turning on applies the preset over its broker, and its status says which", async (t) => {

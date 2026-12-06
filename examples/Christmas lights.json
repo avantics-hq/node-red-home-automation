@@ -1,0 +1,139 @@
+[
+  {
+    "id": "example-christmas-comment",
+    "type": "comment",
+    "name": "Christmas lights example",
+    "info": "A time window starts the Christmas scene each evening from 1 Dec to 6 Jan; the scene turns on the tree (a WLED light, at its On preset) and a Zigbee socket through the room, and as the window closes hands them back, off.",
+    "x": 170,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "example-christmas-window",
+    "type": "home-house-time-window",
+    "name": "Christmas",
+    "onTime": "16:00",
+    "offTime": "23:30",
+    "days": "mon,tue,wed,thu,fri,sat,sun",
+    "fromDate": "1 Dec",
+    "toDate": "6 Jan",
+    "send": "scene",
+    "x": 150,
+    "y": 140,
+    "wires": [
+      [
+        "example-christmas-scene"
+      ]
+    ]
+  },
+  {
+    "id": "example-christmas-scene",
+    "type": "home-lighting-scene",
+    "name": "Christmas",
+    "safetyHours": 0,
+    "lights": "[{\"area\": \"<your room's area>\", \"target\": \"tree\", \"state\": \"ON\"}, {\"area\": \"<your room's area>\", \"target\": \"sockets\", \"state\": \"ON\"}]",
+    "area": "",
+    "homeAssistant": "off",
+    "discoveryPrefix": "homeassistant",
+    "idScheme": "node",
+    "endBelowWatts": "",
+    "endBelowSeconds": 60,
+    "broker": "example-mqtt-broker",
+    "x": 350,
+    "y": 140,
+    "wires": [
+      [
+        "example-christmas-room"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "example-christmas-room",
+    "type": "home-lighting-room-controller",
+    "name": "",
+    "area": "<your room's area>",
+    "displayName": "",
+    "targets": "[{\"id\": \"tree\", \"onOffOnly\": true}, {\"id\": \"sockets\", \"onOffOnly\": true}]",
+    "initialTransitionSeconds": 1,
+    "idScheme": "node",
+    "broker": "example-mqtt-broker",
+    "homeAssistant": "off",
+    "discoveryPrefix": "homeassistant",
+    "x": 570,
+    "y": 140,
+    "wires": [
+      [
+        "example-christmas-tree",
+        "example-christmas-sockets"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "example-christmas-tree",
+    "type": "home-device-wled",
+    "name": "tree",
+    "broker": "example-mqtt-broker",
+    "deviceTopic": "wled/your-tree",
+    "target": "tree",
+    "host": "",
+    "onPreset": "1",
+    "x": 800,
+    "y": 120,
+    "wires": [
+      [
+        "example-christmas-room"
+      ]
+    ]
+  },
+  {
+    "id": "example-christmas-sockets",
+    "type": "home-device-z2m-light",
+    "name": "sockets",
+    "broker": "example-mqtt-broker",
+    "baseTopic": "zigbee2mqtt",
+    "friendlyName": "your/socket",
+    "target": "sockets",
+    "x": 810,
+    "y": 180,
+    "wires": [
+      [
+        "example-christmas-room"
+      ]
+    ],
+    "group": false,
+    "publishesThroughOutput": false
+  },
+  {
+    "id": "example-mqtt-broker",
+    "type": "mqtt-broker",
+    "name": "your MQTT broker",
+    "broker": "your-mqtt-broker",
+    "port": 1883,
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": 4,
+    "keepalive": 60,
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  }
+]

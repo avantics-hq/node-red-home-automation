@@ -58,7 +58,9 @@
   <p>Its <b>Target</b>, required since 7.0, is the light's id, as the backlighting controller (Drives a light) names it.
     <code>msg.light</code> commands for that target publish ON or OFF and are answered <code>command_result</code> (not sent, <code>unavailable</code>,
     while WLED is offline); its reports come out as <code>msg.light</code> <code>observed</code> readings naming the
-    command they show, and its availability as an <code>availability</code> reading. A backlight isn't a room light: wire it to the backlighting controller, not to a room.</p>
+    command they show, and its availability as an <code>availability</code> reading. A TV backlight belongs to the backlighting controller, not a room. Any other WLED light, such as a Christmas tree,
+    can be a room's light: list its Target in the room's <b>Targets</b> with <code>"onOffOnly": true</code>, and wire the room's
+    first output to this node and this node's output back to the room.</p>
   <p>With an <b>On preset</b> (a WLED preset id, 1-250), turning on applies that preset, its colours and effect, instead
     of plain ON: <code>{"on": true, "ps": &lt;id&gt;}</code> on the device topic's <code>/api</code>, WLED's JSON API over MQTT.
     Off is unchanged. Its status says the preset: <code>on · preset 3</code>. Save the look as a preset in WLED first.</p>
