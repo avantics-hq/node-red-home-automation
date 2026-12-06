@@ -78,7 +78,7 @@ safety timer, a plug's power dropping, a wall switch or the room going vacant.
 
 ## Included nodes
 
-Thirty-four nodes in five groups of the Node-RED palette. Each links to its
+Thirty-five nodes in five groups of the Node-RED palette. Each links to its
 reference page; each group has an example flow to import.
 
 **Home lighting**
@@ -113,6 +113,7 @@ reference page; each group has an example flow to import.
 - [zigbee2mqtt sensor](https://avantics-hq.github.io/node-red-home-automation/node-z2m-sensor.html): a motion, presence or light sensor.
 - [zigbee2mqtt button](https://avantics-hq.github.io/node-red-home-automation/node-z2m-button.html): a button or remote's presses.
 - [zigbee2mqtt power](https://avantics-hq.github.io/node-red-home-automation/node-z2m-power.html): a plug or meter's power reading.
+- [zigbee2mqtt network health](https://avantics-hq.github.io/node-red-home-automation/node-z2m-network-health.html): every Zigbee device online or not, and its battery, listening only.
 - [shelly switch](https://avantics-hq.github.io/node-red-home-automation/node-shelly-switch.html): a Shelly relay as a wall switch or a light.
 - [shelly cover](https://avantics-hq.github.io/node-red-home-automation/node-shelly-cover.html): a Shelly cover module.
 - [shelly power](https://avantics-hq.github.io/node-red-home-automation/node-shelly-power.html): a Shelly channel's power reading.
