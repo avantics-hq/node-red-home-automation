@@ -37,6 +37,7 @@
 <p><strong>In progress, not yet released.</strong> Nothing to migrate from 7.2.</p>
 <ul>
 <li><strong>Door and window contacts:</strong> the zigbee2mqtt sensor node’s new third output gives a contact sensor’s reading as open, closed or unavailable (Zigbee2MQTT’s own <code>true</code> means closed), for the open too long and cover comfort policies, with no function node.</li>
+<li><strong>Appliance finished:</strong> a new alert policy that follows an appliance’s run from its plug’s power, riding over mid-cycle dips, and raises an alert when it has finished (“Dishwasher finished”).</li>
 <li><strong>Open too long:</strong> a new alert policy for a door or window left open: raised after its minutes (a fridge door after 10), or at once at bedtime with a house schedule, and cleared when it closes.</li>
 <li><strong>Alert hub:</strong> one place for every alert: deduplicated, held through flapping, repeated per severity until acknowledged, and quiet from the house schedule’s bed time to its wake time, with one summary at wake. Its notifications carry ready-made text for any notifier. In Home Assistant, through its Broker: Active alerts and Last alert sensors and an Acknowledge all button.</li>
 <li><strong>Device health policy:</strong> a new node, in a new <strong>home alerts</strong> palette group, that raises and clears alerts (<code>msg.alert</code>) for Zigbee devices offline or low on battery, from the network health node’s readings. What’s already wrong is raised once at first start, and remembered across restarts.</li>

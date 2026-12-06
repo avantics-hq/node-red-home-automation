@@ -1,0 +1,75 @@
+<script type="text/javascript">
+  (function () {
+    function range(min, max) {
+      return function (v) { var text = String(v === undefined || v === null ? "" : v).trim(); var n = Number(text); return text !== "" && isFinite(n) && n >= min && n <= max; };
+    }
+    RED.nodes.registerType("home-alerts-appliance-finished", {
+      category: "home alerts",
+      color: "#f3b567",
+      defaults: {
+        // Required: it titles the alert ("Dishwasher finished").
+        name: {value: "", required: true, validate: function (v) { return String(v || "").trim() !== ""; }},
+        area: {value: ""},
+        startWatts: {value: 10, required: true, validate: range(0.1, 100000)},
+        startMinutes: {value: 2, required: true, validate: range(0, 720)},
+        idleWatts: {value: 5, required: true, validate: function (v) {
+          var start = Number($("#node-input-startWatts").length ? $("#node-input-startWatts").val() : this.startWatts);
+          return range(0, 100000)(v) && (!isFinite(start) || Number(v) <= start);
+        }},
+        idleMinutes: {value: 5, required: true, validate: range(0, 720)},
+        clearAfterMinutes: {value: 60, required: true, validate: range(0, 10080)},
+        severity: {value: "info", validate: function (v) { return v === undefined || v === "info" || v === "warning" || v === "urgent"; }}
+      },
+      inputs: 1,
+      outputs: 1,
+      inputLabels: "its power (msg.power), from a power node; msg.payload \"acknowledge\"",
+      outputLabels: ["alerts raised and cleared (msg.alert)"],
+      icon: "font-awesome/fa-check-circle",
+      label: function () { return this.name ? this.name + " finished" : "appliance finished"; },
+      paletteLabel: "appliance finished"
+    });
+  })();
+</script>
+
+<script type="text/html" data-template-name="home-alerts-appliance-finished">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name" placeholder="Dishwasher"></div>
+  <div class="form-row"><label for="node-input-startWatts">Running</label>at or above <input type="text" id="node-input-startWatts" style="width: 60px;"> W for
+    <input type="text" id="node-input-startMinutes" style="width: 50px;"> min</div>
+  <div class="form-row"><label for="node-input-idleWatts">Finished</label>below <input type="text" id="node-input-idleWatts" style="width: 60px;"> W for
+    <input type="text" id="node-input-idleMinutes" style="width: 50px;"> min</div>
+  <div class="form-row"><label for="node-input-clearAfterMinutes">Clear after</label><input type="text" id="node-input-clearAfterMinutes" style="width: 60px;"> min (0: never)</div>
+  <div class="form-row"><label for="node-input-severity">Severity</label><select id="node-input-severity">
+    <option value="info">info</option><option value="warning">warning</option><option value="urgent">urgent</option></select></div>
+  <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area" placeholder="optional: a label for its alert"></div>
+  <div class="form-tips">Finished's minutes ride over a dip mid-cycle: make them longer than the appliance's longest pause. A
+    dishwasher draws only a few watts while drying, and a washer pauses to soak: give those 20 to 30 minutes.</div>
+</script>
+
+<script type="text/html" data-help-name="home-alerts-appliance-finished">
+  <p>Raises an alert when an appliance has finished: <code>Dishwasher finished</code>. Wire a <b>zigbee2mqtt power</b> or
+    <b>shelly power</b> node's output into it, and its output to an <b>alert hub</b>. One node per appliance.</p>
+  <h3>How it judges a run</h3>
+  <ul>
+    <li><b>Running</b>: its power at or above the running watts for the running minutes, so a short blip isn't a run.</li>
+    <li><b>Finished</b>: then below the finished watts for the finished minutes. A dip shorter than that (a dishwasher
+      drying, a washer soaking) is still the run. A dishwasher draws only a few watts through its drying, and a washer pauses
+      to soak, so with the defaults (below 5 W for 5 minutes) finished may come as drying starts or mid-soak: for these,
+      set the finished minutes to 20 or 30, or the finished watts just under what drying draws.</li>
+    <li>Finished raises its alert (<code>info</code> by default). It clears when acknowledged, after <b>Clear after</b>
+      minutes (0: never by itself), or as the next run starts.</li>
+  </ul>
+  <p>Power nodes send only a change, so it judges time on its own minute timer from the last reading. Its state is kept
+    in its context, so a run carries on across a restart; that needs a context store set in Node-RED's settings.</p>
+  <h3>Input</h3>
+  <p><code>msg.power = {kind: "observed", watts}</code>, from a power node. To acknowledge: <code>msg.payload =
+    "acknowledge"</code>, or <code>msg.alert = {kind: "acknowledge", id}</code> with its id (or <code>all: true</code>), as
+    sent to the alert hub. Anything else is refused: its status says <code>input not understood</code>, with a warning
+    once per deploy.</p>
+  <h3>Output</h3>
+  <p><code>msg.alert = {kind, id, severity, title, message, area, since, source}</code>: id
+    <code>appliance-finished:&lt;node id&gt;</code>, message such as <code>Dishwasher has finished, after 95 minutes</code>,
+    source <code>appliance-finished</code>.</p>
+  <h3>Status</h3>
+  <p><code>idle · 1 W</code>, <code>starting · 1800 W</code>, <code>running · 40 W</code>, <code>finished · 0 W</code>, or
+    <code>waiting for its power</code>.</p>
+</script>

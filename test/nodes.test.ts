@@ -35,6 +35,7 @@ import registerZ2mNetworkHealth from "../nodes/z2m-network-health";
 import registerDeviceHealthPolicy from "../nodes/device-health-policy";
 import registerAlertHub from "../nodes/alert-hub";
 import registerOpenTooLong from "../nodes/open-too-long";
+import registerApplianceFinished from "../nodes/appliance-finished";
 import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
 import registerEverythingPresenceOne from "../nodes/everything-presence-one";
 import registerScene from "../nodes/scene";
@@ -2415,6 +2416,35 @@ test("after a restart with a context store, a zigbee2mqtt sensor passes on its f
   t.after(() => close(comfort));
   for (const msg of contacts(after)) await receive(comfort, msg as unknown as Record<string, unknown>);
   assert.equal((comfort.context().get("state") as {contact: {state: string}}).contact.state, "closed");
+});
+
+test("appliance finished: a plug's power through a run raises once it has finished, on its own timer; acknowledge clears; other input is refused", async (t) => {
+  t.mock.timers.enable({apis: ["setInterval", "Date"], now: Date.UTC(2026, 6, 1, 12, 0)});
+  const policies = runtime(registerApplianceFinished, {}, STORE);
+  const washer = new policies.Constructor({id: "washer", name: "Washer", startWatts: "10", startMinutes: "2", idleWatts: "5", idleMinutes: "5"});
+  t.after(() => close(washer));
+  assert.deepEqual(washer.errors, []);
+  policies.events.emit("flows:started");
+  const power = (watts: number) => receive(washer, {payload: watts, power: {kind: "observed", watts, observedAt: new Date().toISOString()}});
+  await power(500);
+  t.mock.timers.tick(40 * 60_000);
+  await power(0);
+  t.mock.timers.tick(4 * 60_000);
+  assert.deepEqual(washer.sent, [], "not yet");
+  t.mock.timers.tick(60_000);
+  const alerts = (washer.sent as unknown[][]).flatMap((envelope) => envelope[0] as Array<{alert: {kind: string; id: string; title: string; severity: string}}>);
+  assert.deepEqual(alerts.map(({alert}) => [alert.kind, alert.id, alert.title, alert.severity]), [["raised", "appliance-finished:washer", "Washer finished", "info"]]);
+  assert.deepEqual(washer.statuses.at(-1), {fill: "yellow", shape: "dot", text: "finished · 0 W"});
+  // Acknowledged as the hub is: by its id.
+  const acked = await receive<unknown[]>(washer, {alert: {kind: "acknowledge", id: "appliance-finished:washer"}});
+  assert.deepEqual((acked[0]![0] as Array<{alert: {kind: string}}>).map(({alert}) => alert.kind), ["cleared"]);
+  // Another alert's acknowledge: not its own, nothing said.
+  assert.deepEqual(await receive(washer, {alert: {kind: "acknowledge", id: "door"}}), []);
+  for (let i = 0; i < 2; i += 1) await receive(washer, {payload: 42});
+  assert.equal(washer.warnings.filter((warning) => /takes msg\.power/.test(String(warning))).length, 1);
+  const nameless = new policies.Constructor({id: "nameless-appliance"});
+  t.after(() => close(nameless));
+  assert.match(String(nameless.errors.at(-1)), /give it a Name/);
 });
 
 test("open too long: a contact open for its minutes raises, a restart carries its clock on, closing clears, other input is refused", async (t) => {

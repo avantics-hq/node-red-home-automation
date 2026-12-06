@@ -76,7 +76,8 @@
     "items": [
       {"label": "Device health policy", "href": "node-device-health-policy.html"},
       {"label": "Alert hub", "href": "node-alert-hub.html"},
-      {"label": "Open too long", "href": "node-open-too-long.html"}
+      {"label": "Open too long", "href": "node-open-too-long.html"},
+      {"label": "Appliance finished", "href": "node-appliance-finished.html"}
     ]
   },
   {

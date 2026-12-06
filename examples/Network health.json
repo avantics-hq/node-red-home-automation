@@ -3,7 +3,7 @@
     "id": "example-network-health-comment",
     "type": "comment",
     "name": "Network health example",
-    "info": "Every device on your Zigbee2MQTT network, online or not and its battery. Choose your broker; turn on Zigbee2MQTT's availability. It only listens: it publishes nothing. The device health policy raises an alert for each device offline or low on battery, once, and clears it when put right. The alert hub tells each once, repeats until acknowledged, and keeps quiet overnight: wire its first output to your notifier. The injects stand in for a fridge door's contact: open for 10 minutes raises an alert.",
+    "info": "Every device on your Zigbee2MQTT network, online or not and its battery. Choose your broker; turn on Zigbee2MQTT's availability. It only listens: it publishes nothing. The device health policy raises an alert for each device offline or low on battery, once, and clears it when put right. The alert hub tells each once, repeats until acknowledged, and keeps quiet overnight: wire its first output to your notifier. The injects stand in for a fridge door's contact: open for 10 minutes raises an alert. The dishwasher's plug feeds an appliance finished policy: an alert when it has finished.",
     "x": 180,
     "y": 40,
     "wires": []
@@ -189,6 +189,40 @@
       ]
     ],
     "beforeBedtime": 15
+  },
+  {
+    "id": "example-network-health-dishwasher-plug",
+    "type": "home-device-z2m-power",
+    "name": "dishwasher plug",
+    "broker": "example-mqtt-broker",
+    "baseTopic": "zigbee2mqtt",
+    "friendlyName": "your/dishwasher-plug",
+    "x": 220,
+    "y": 440,
+    "wires": [
+      [
+        "example-network-health-dishwasher"
+      ]
+    ]
+  },
+  {
+    "id": "example-network-health-dishwasher",
+    "type": "home-alerts-appliance-finished",
+    "name": "Dishwasher",
+    "area": "",
+    "startWatts": 10,
+    "startMinutes": 2,
+    "idleWatts": 5,
+    "idleMinutes": 25,
+    "clearAfterMinutes": 60,
+    "severity": "info",
+    "x": 490,
+    "y": 440,
+    "wires": [
+      [
+        "example-network-health-hub"
+      ]
+    ]
   },
   {
     "id": "example-mqtt-broker",
