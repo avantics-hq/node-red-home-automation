@@ -10,9 +10,9 @@ const apply = (state: Partial<WledState> | undefined, msg: WledMessage, seconds 
 const observe = {light: {kind: "observe", target: "backlight", refresh: true}} as WledMessage;
 
 test("WLED settings: its device topic, which has no default, and its Target, required since 7.0", () => {
-  assert.deepEqual(normaliseWledConfig({deviceTopic: " /wled/strip/ ", target: " backlight "}), {deviceTopic: "wled/strip", host: null, target: "backlight"});
+  assert.deepEqual(normaliseWledConfig({deviceTopic: " /wled/strip/ ", target: " backlight "}), {deviceTopic: "wled/strip", host: null, target: "backlight", onPreset: null});
   assert.deepEqual(normaliseWledConfig({deviceTopic: "wled/strip", host: " 192.0.2.10 ", target: "backlight"}),
-    {deviceTopic: "wled/strip", host: "192.0.2.10", target: "backlight"});
+    {deviceTopic: "wled/strip", host: "192.0.2.10", target: "backlight", onPreset: null});
   assert.equal(normaliseWledConfig({deviceTopic: "wled/strip", host: "192.0.2.7:8080", target: "b"}).host, "192.0.2.7:8080");
   assert.throws(() => normaliseWledConfig({deviceTopic: "wled/strip", host: "http://wled", target: "b"}), /host must be a host or host:port/);
   assert.throws(() => normaliseWledConfig({target: "b"}), /device topic is required/);
@@ -105,4 +105,26 @@ test("WLED's JSON API: GET /json/state, read for on and bri; a bad answer is a c
   await assert.rejects(readWledState("192.0.2.10", answer("{}", 500)), {code: "http_500"});
   await assert.rejects(readWledState("192.0.2.10", answer("not json")), {code: "invalid_json"});
   await assert.rejects(readWledState("192.0.2.10", answer(JSON.stringify({on: "yes"}))), {code: "invalid_state"});
+});
+
+test("an On preset: turning on applies that WLED preset through its JSON API over MQTT; off is just off; the setting is a preset id", () => {
+  const tree = normaliseWledConfig({deviceTopic: "home/test/light/tree", target: "tree", onPreset: " 3 "});
+  assert.equal(tree.onPreset, 3);
+  const on = transitionWled(undefined, {light: {kind: "command", target: "tree", state: "ON", id: "scene:1"}}, tree, at(0));
+  assert.deepEqual(on.publications, [{topic: "home/test/light/tree/api", payload: JSON.stringify({on: true, ps: 3})}]);
+  assert.deepEqual(on.lights, [{kind: "command_result", target: "tree", id: "scene:1", ok: true}]);
+  assert.equal(on.state.lightPreset, 3);
+  // Its report confirms the command as before: a brightness above 0 is on.
+  const seen = transitionWled(on.state, {topic: "home/test/light/tree/g", payload: "200"}, tree, at(1));
+  assert.deepEqual((seen.lights as Array<{kind: string; on?: boolean; showsLast?: boolean}>).map(({kind, on: lit, showsLast}) => [kind, lit, showsLast]),
+    [["observed", true, true]]);
+  const off = transitionWled(seen.state, {light: {kind: "command", target: "tree", state: "OFF", id: "scene:2"}}, tree, at(2));
+  assert.deepEqual(off.publications, [{topic: "home/test/light/tree", payload: "OFF"}]);
+  assert.equal(off.state.lightPreset, null);
+  // Empty is no preset; anything else must be a WLED preset id, 1-250.
+  assert.equal(normaliseWledConfig({deviceTopic: "t", target: "x", onPreset: ""}).onPreset, null);
+  assert.equal(normaliseWledConfig({deviceTopic: "t", target: "x", onPreset: 250}).onPreset, 250);
+  for (const bad of ["0", "251", "2.5", "festive", -1]) {
+    assert.throws(() => normaliseWledConfig({deviceTopic: "t", target: "x", onPreset: bad}), /On preset must be a WLED preset id, 1 to 250, or empty/, String(bad));
+  }
 });

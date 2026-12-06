@@ -360,7 +360,8 @@
       [
         "example-home-theatre-equipment-backlighting-controller"
       ]
-    ]
+    ],
+    "onPreset": ""
   },
   {
     "id": "example-home-theatre-equipment-backlighting-state",

@@ -1920,6 +1920,29 @@ test("a zigbee2mqtt button through a broker: its presses reach the switch policy
   assert.equal((unknown.statuses.at(-1) as {text: string}).text, "unsupported model some-remote");
 });
 
+test("a WLED node with an On preset: turning on applies the preset over its broker, and its status says which", async (t) => {
+  const broker = fakeBroker();
+  builtNodes.set("broker-wled-preset", broker);
+  const tree = new (runtime(registerWled).Constructor)({id: "wled-tree", deviceTopic: "home/test/light/tree", broker: "broker-wled-preset", target: "tree", onPreset: "3"});
+  t.after(() => close(tree));
+  assert.deepEqual(tree.errors, []);
+  broker.connect();
+  await receive(tree, {light: {kind: "command", target: "tree", state: "ON", id: "scene:1"}});
+  assert.deepEqual(broker.published.at(-1), {topic: "home/test/light/tree/api", payload: "{\"on\":true,\"ps\":3}", retain: false});
+  // WLED applies it and reports its brightness, as it does for any change.
+  broker.deliver("home/test/light/tree/g", "180");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(tree.statuses.at(-1), {fill: "green", shape: "dot", text: "on · preset 3"});
+  await receive(tree, {light: {kind: "command", target: "tree", state: "OFF", id: "scene:2"}});
+  assert.deepEqual(broker.published.at(-1)?.payload, "OFF");
+  broker.deliver("home/test/light/tree/g", "0");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(tree.statuses.at(-1), {fill: "grey", shape: "dot", text: "off"});
+  // A preset that isn't one: an invalid configuration, naming the range.
+  const bad = new (runtime(registerWled).Constructor)({id: "wled-bad-preset", deviceTopic: "home/test/light/x", broker: "broker-wled-preset", target: "x", onPreset: "300"});
+  assert.match(String(bad.errors.at(-1)), /On preset must be a WLED preset id, 1 to 250, or empty/);
+});
+
 test("a backlighting controller drives a WLED light through the light contract: on, confirmed, a stale reading refused, offline said", async (t) => {
   const broker = fakeBroker();
   builtNodes.set("broker-backlight", broker);
