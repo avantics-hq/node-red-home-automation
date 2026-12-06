@@ -32,6 +32,7 @@ import registerZ2mButton from "../nodes/z2m-button";
 import registerZ2mSensor from "../nodes/z2m-sensor";
 import registerZ2mPower from "../nodes/z2m-power";
 import registerZ2mNetworkHealth from "../nodes/z2m-network-health";
+import registerDeviceHealthPolicy from "../nodes/device-health-policy";
 import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
 import registerEverythingPresenceOne from "../nodes/everything-presence-one";
 import registerScene from "../nodes/scene";
@@ -2186,6 +2187,29 @@ test("zigbee2mqtt network health through a broker: it subscribes from the device
   const lonely = new (runtime(registerZ2mNetworkHealth).Constructor)({id: "network-lonely", baseTopic: "z2m"});
   t.after(() => close(lonely));
   assert.match(String(lonely.errors[0]), /choose its MQTT broker/);
+});
+
+test("the device health policy: network health's readings raise alerts once, a restart raises nothing again, other input is refused", async (t) => {
+  const policies = runtime(registerDeviceHealthPolicy, {}, STORE);
+  const reading = (online: boolean) => ({topic: "hall/contact", payload: online, health: {kind: "device", id: "zigbee:0xfake000000000002", ieee: "0xfake000000000002",
+    name: "hall/contact", batteryPowered: true, online, battery: null, batteryLow: null, observedAt: new Date().toISOString()}});
+  const before = new policies.Constructor({id: "device-health", area: ""});
+  assert.deepEqual(before.errors, []);
+  const sent = await receive<Array<Array<{topic: string; payload: string; alert: {kind: string; id: string}}>>>(before, reading(false));
+  assert.deepEqual(sent.flatMap((envelope) => envelope[0]!).map(({topic, payload, alert}) => [topic, payload, alert.kind, alert.id]),
+    [["zigbee:0xfake000000000002/offline", "raised", "raised", "zigbee:0xfake000000000002/offline"]]);
+  assert.deepEqual(before.statuses.at(-1), {fill: "yellow", shape: "dot", text: "1 offline"});
+  await close(before);
+  // Restarted with its context: it says what's active, and the same reading raises nothing.
+  const after = new policies.Constructor({id: "device-health", area: ""});
+  t.after(() => close(after));
+  assert.deepEqual(after.statuses.at(-1), {fill: "yellow", shape: "dot", text: "1 offline"});
+  assert.deepEqual(await receive(after, reading(false)), []);
+  for (let i = 0; i < 2; i += 1) await receive(after, {payload: "offline"});
+  assert.equal(after.warnings.filter((warning) => /takes msg\.health/.test(String(warning))).length, 1);
+  const bad = new policies.Constructor({id: "device-health-bad", filter: "include", devices: ""});
+  t.after(() => close(bad));
+  assert.match(String(bad.errors.at(-1)), /list the devices to include/);
 });
 
 test("an Apollo R PRO-1 through a broker: its entities, a retained baseline while online, and nothing published", async (t) => {

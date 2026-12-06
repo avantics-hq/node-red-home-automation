@@ -78,7 +78,7 @@ safety timer, a plug's power dropping, a wall switch or the room going vacant.
 
 ## Included nodes
 
-Thirty-five nodes in five groups of the Node-RED palette. Each links to its
+Thirty-six nodes in six groups of the Node-RED palette. Each links to its
 reference page; each group has an example flow to import.
 
 **Home lighting**
@@ -123,6 +123,10 @@ reference page; each group has an example flow to import.
 - [sony bravia](https://avantics-hq.github.io/node-red-home-automation/node-sony-bravia.html): a Sony Bravia TV's power, over its local API.
 - [denon avr](https://avantics-hq.github.io/node-red-home-automation/node-denon-avr.html): a Denon or Marantz receiver, over its local protocol.
 - [broadlink ir](https://avantics-hq.github.io/node-red-home-automation/node-broadlink-ir.html): a projector's IR power code, from a Broadlink RM4 mini.
+
+**Home alerts**
+
+- [device health policy](https://avantics-hq.github.io/node-red-home-automation/node-device-health-policy.html): alerts for Zigbee devices offline or low on battery.
 
 **Home house**
 

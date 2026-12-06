@@ -72,6 +72,12 @@
     ]
   },
   {
+    "label": "Alert nodes",
+    "items": [
+      {"label": "Device health policy", "href": "node-device-health-policy.html"}
+    ]
+  },
+  {
     "label": "House nodes",
     "items": [
       {"label": "House schedule node", "href": "node-house-schedule.html"},
