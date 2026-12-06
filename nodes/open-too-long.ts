@@ -15,6 +15,7 @@ interface OpenTooLongNodeConfig extends NodeDef {
   minutes?: string | number;
   severity?: string;
   atBedtime?: boolean | string;
+  beforeBedtime?: string | number;
   houseSchedule?: string | null;
 }
 

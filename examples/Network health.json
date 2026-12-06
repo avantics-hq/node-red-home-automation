@@ -187,7 +187,8 @@
       [
         "example-network-health-hub"
       ]
-    ]
+    ],
+    "beforeBedtime": 15
   },
   {
     "id": "example-mqtt-broker",

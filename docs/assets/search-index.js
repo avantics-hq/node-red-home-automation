@@ -2648,7 +2648,7 @@ window.DOCS_SEARCH = [
   "section": "What it raises",
   "description": "Open too long : open for its Open for minutes, raised once, titled from its Name ( Fridge door open ). Closed:",
   "url": "node-open-too-long.html#raises",
-  "text": "Open too long : open for its Open for minutes, raised once, titled from its Name ( Fridge door open ). Closed: cleared. At bedtime : with it on, open during its house schedule’s bed to wake hours (local time) raises at once. Unavailable isn’t open: it raises nothing and its clock stops; an alert already raised stays until the contact reads closed. Restarts : when the contact opened, and whether it raised, are kept in its context, so a restart neither forgets an open door nor raises it again. That needs a context store . Its alert’s id is open-too-long:<node id> , so renaming the node or the contact keeps it."
+  "text": "Open too long : open for its Open for minutes, raised once, titled from its Name ( Fridge door open ). Closed: cleared. At bedtime : with it on, open from its Check minutes before its house schedule’s bed time (15 by default) until its wake time, in local time, raises at once: early enough for an alert hub to tell it before its quiet hours begin at bed time, when it would hold it until morning. Unavailable isn’t open: it raises nothing and its clock stops; an alert already raised stays until the contact reads closed. Restarts : when the contact opened, and whether it raised, are kept in its context, so a restart neither forgets an open door nor raises it again. That needs a context store . Its alert’s id is open-too-long:<node id> , so renaming the node or the contact keeps it."
  },
  {
   "title": "Open too long",
@@ -2662,7 +2662,7 @@ window.DOCS_SEARCH = [
   "section": "Settings",
   "description": "Defaults below are from the editor definition. Editor settings and exact defaults Setting / property Default M",
   "url": "node-open-too-long.html#settings",
-  "text": "Defaults below are from the editor definition. Editor settings and exact defaults Setting / property Default Meaning Name name · string Empty Required: what’s open, such as Fridge door . It titles the alert. Area area · string Empty Optional: a label carried on its alert. Open for minutes · number 10 Minutes open before it raises, more than 0, up to a week. Severity severity · enum warning info , warning or urgent . At bedtime atBedtime · boolean false Open during bed to wake raises at once. Schedule houseSchedule · home-house-schedule None The house schedule whose bed and wake times At bedtime uses; required with it."
+  "text": "Defaults below are from the editor definition. Editor settings and exact defaults Setting / property Default Meaning Name name · string Empty Required: what’s open, such as Fridge door . It titles the alert. Area area · string Empty Optional: a label carried on its alert. Open for minutes · number 10 Minutes open before it raises, more than 0, up to a week. Severity severity · enum warning info , warning or urgent . At bedtime atBedtime · boolean false Open during bed to wake raises at once. Check beforeBedtime · number 15 With At bedtime: minutes before bed time it checks, 0 to 720. Schedule houseSchedule · home-house-schedule None The house schedule whose bed and wake times At bedtime uses; required with it."
  },
  {
   "title": "Open too long",

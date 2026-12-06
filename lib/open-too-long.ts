@@ -4,8 +4,10 @@
 // a garage door, a window at bedtime. One node per contact.
 //
 // - Open for its minutes: raised. Closed: cleared.
-// - With "at bedtime", an open contact during the house schedule's bed to wake
-//   hours (local time) raises at once.
+// - With "at bedtime", an open contact from its check before bedtime (15
+//   minutes by default) to the house schedule's wake time (local time) raises
+//   at once: early enough for the alert hub to tell it before its quiet hours
+//   begin at bed time, when it would hold it until morning.
 // - An unavailable contact isn't open: it raises nothing, and its clock stops;
 //   an alert already raised stays until the contact reads closed.
 // - Its id comes from the node (open-too-long:<node id>), so renaming the
@@ -25,6 +27,8 @@ export interface OpenTooLongConfig {
   minutes: number;
   severity: AlertSeverity;
   atBedtime: boolean;
+  // Minutes before bed time it checks.
+  beforeBedtime: number;
 }
 
 export interface OpenTooLongState {
@@ -36,7 +40,8 @@ export interface OpenTooLongState {
 
 export type OpenTooLongEvent = {kind: "contact"; state: ContactReading} | {kind: "tick"};
 
-export function normaliseOpenTooLongConfig(raw: {name?: unknown; area?: unknown; minutes?: unknown; severity?: unknown; atBedtime?: unknown}, nodeId: string): OpenTooLongConfig {
+export function normaliseOpenTooLongConfig(raw: {name?: unknown; area?: unknown; minutes?: unknown; severity?: unknown; atBedtime?: unknown; beforeBedtime?: unknown},
+  nodeId: string): OpenTooLongConfig {
   const name = typeof raw.name === "string" ? raw.name.trim() : "";
   if (!name) throw new Error("give it a Name, such as Fridge door: it titles its alert");
   const text = String(raw.minutes ?? "").trim();
@@ -44,8 +49,19 @@ export function normaliseOpenTooLongConfig(raw: {name?: unknown; area?: unknown;
   if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 7 * 24 * 60) throw new Error("Minutes open must be more than 0, up to a week");
   const severity = raw.severity === undefined || raw.severity === "" ? "warning" : raw.severity;
   if (severity !== "info" && severity !== "warning" && severity !== "urgent") throw new Error("Severity must be info, warning or urgent");
+  const before = String(raw.beforeBedtime ?? "").trim();
+  const beforeBedtime = before === "" ? 15 : Number(before);
+  if (!Number.isInteger(beforeBedtime) || beforeBedtime < 0 || beforeBedtime > 720) throw new Error("Check before bedtime must be whole minutes, 0 to 720");
   return {id: `open-too-long:${nodeId}`, name, area: typeof raw.area === "string" ? raw.area.trim() : "", minutes, severity,
-    atBedtime: raw.atBedtime === true || raw.atBedtime === "true"};
+    atBedtime: raw.atBedtime === true || raw.atBedtime === "true", beforeBedtime};
+}
+
+// Bed to wake, from its check before bed time.
+function checkHours(hours: QuietHours | null, before: number): QuietHours | null {
+  const match = hours ? /^(\d\d):(\d\d)$/.exec(hours.bedTime) : null;
+  if (!hours || !match) return hours;
+  const minutes = (Number(match[1]) * 60 + Number(match[2]) - before + 1440) % 1440;
+  return {bedTime: `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`, wakeTime: hours.wakeTime};
 }
 
 export function transitionOpenTooLong(saved: Partial<OpenTooLongState> | undefined, event: OpenTooLongEvent, config: OpenTooLongConfig, hours: QuietHours | null, now: Date) {
@@ -81,7 +97,7 @@ export function transitionOpenTooLong(saved: Partial<OpenTooLongState> | undefin
 
   if (state.openSince !== null && !state.raised) {
     const minutesOpen = (at - state.openSince) / 60_000;
-    const bedtime = config.atBedtime && isQuiet(hours, now);
+    const bedtime = config.atBedtime && isQuiet(checkHours(hours, config.beforeBedtime), now);
     if (minutesOpen >= config.minutes || bedtime) {
       const message = minutesOpen >= config.minutes
         ? `${config.name} has been open for ${Math.round(minutesOpen)} minute${Math.round(minutesOpen) === 1 ? "" : "s"}`

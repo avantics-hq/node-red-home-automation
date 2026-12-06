@@ -10,6 +10,11 @@
       minutes: {value: 10, required: true, validate: function (v) { var n = Number(v); return String(v).trim() !== "" && isFinite(n) && n > 0 && n <= 10080; }},
       severity: {value: "warning", validate: function (v) { return v === undefined || v === "info" || v === "warning" || v === "urgent"; }},
       atBedtime: {value: false},
+      // Minutes before bed time it checks, so the alert is told before quiet hours.
+      beforeBedtime: {value: 15, validate: function (v) {
+        var text = String(v === undefined || v === null ? "" : v).trim();
+        return text === "" || (/^\d+$/.test(text) && Number(text) <= 720);
+      }},
       houseSchedule: {value: "", type: "home-house-schedule", required: false, validate: function (v) {
         var bedtime = $("#node-input-atBedtime").length ? $("#node-input-atBedtime").prop("checked") : this.atBedtime === true;
         return !bedtime || (Boolean(v) && v !== "_ADD_");
@@ -39,6 +44,8 @@
   <div class="form-row"><label for="node-input-atBedtime">At bedtime</label><input type="checkbox" id="node-input-atBedtime" style="width: auto;">
     <span>open at bedtime raises at once</span></div>
   <div class="form-row home-open-too-long-schedule"><label for="node-input-houseSchedule">Schedule</label><input type="text" id="node-input-houseSchedule"></div>
+  <div class="form-row home-open-too-long-schedule"><label for="node-input-beforeBedtime">Check</label><input type="text" id="node-input-beforeBedtime" style="width: 60px;">
+    minutes before bed time</div>
 </script>
 
 <script type="text/html" data-help-name="home-alerts-open-too-long">
@@ -53,7 +60,9 @@
   <ul>
     <li>Open for its <b>Open for</b> minutes: raised, titled from its <b>Name</b> (<code>Fridge door open</code>). Closed:
       cleared.</li>
-    <li>With <b>At bedtime</b>, open during its house schedule's bed to wake hours raises at once.</li>
+    <li>With <b>At bedtime</b>, open from its <b>Check</b> minutes before its house schedule's bed time (15 by default)
+      until its wake time raises at once: early enough for an alert hub to tell it before its quiet hours begin at bed
+      time, when it would hold it until morning.</li>
     <li>An unavailable contact isn't open: it raises nothing and its clock stops; an alert already raised stays until the
       contact reads closed.</li>
   </ul>
