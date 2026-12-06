@@ -83,6 +83,8 @@ test("repeats per severity, capped; acknowledging stops them without clearing; i
   quiet.at(day(5, 1), {kind: "alert", alert: {kind: "acknowledge", all: true}});
   assert.ok(activeList(quiet.state).every(({acknowledged}) => acknowledged));
   assert.throws(() => quiet.at(day(6), {kind: "alert", alert: {kind: "acknowledge"}}), /needs an id, or all/);
+  assert.deepEqual(quiet.at(day(6), {kind: "alert", alert: {kind: "acknowledge", id: "lek"}}).unknown, ["lek"]);
+  assert.deepEqual(quiet.at(day(6), {kind: "alert", alert: {kind: "acknowledge", id: "leak"}}).unknown, [], "already acknowledged: quiet");
   assert.throws(() => quiet.at(day(6), {kind: "alert", alert: {kind: "panic", id: "x"}}), /raised, cleared or acknowledge/);
 });
 

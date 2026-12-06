@@ -90,7 +90,7 @@
     <li><code>{kind: "cleared", id}</code>: told once it has stayed cleared for the <b>Flap hold</b>; a raise within the
       hold carries on silently, so a device dropping out every few minutes is told once.</li>
     <li><code>{kind: "acknowledge", id}</code> or <code>{kind: "acknowledge", all: true}</code>: stops its repeats; it
-      stays active until it clears.</li>
+      stays active until it clears. An id that isn't active is said on its status, with a warning once per deploy.</li>
   </ul>
   <p>Anything else is refused: its status says <code>input not understood</code>, with a warning once per deploy.</p>
   <h3>When it tells</h3>
@@ -118,7 +118,8 @@
     reason and time), and <code>availability</code>. It reads <code>acknowledge/set</code>: <code>all</code>
     acknowledges every alert, any other text the alert with that id. With discovery, Home Assistant gets three fixed
     entities on the hub's device: <b>Active alerts</b> and <b>Last alert</b> sensors and an <b>Acknowledge all</b>
-    button; alerts coming and going never add or remove entities. They're announced again as its Broker connects and as
+    button; alerts coming and going never add or remove entities. A phone automation on Last alert should trigger on
+    its state with no from or to, so a repeat with the same text fires it too. They're announced again as its Broker connects and as
     Home Assistant comes back, from its context, which tells nobody anything. Deleting the hub clears them.</p>
   <h3>Status</h3>
   <p><code>2 active · 1 acknowledged</code>, or <code>no alerts</code>; <code>· quiet hours</code> while they last.</p>

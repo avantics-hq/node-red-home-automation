@@ -94,6 +94,10 @@ const registerAlertHub: NodeInitializer = (RED) => {
       const list = activeList(result.state);
       if (told.length || result.changed) send([told.length ? told : null, result.changed ? {topic: "alerts", payload: list} : null]);
       if (result.changed) lifecycle.publish(send, alertHubStateOutputs(publishing, published(result.state)));
+      if (result.unknown.length) {
+        tell("acknowledge-not-active", `acknowledge: no active alert ${result.unknown.join(", ")}: nothing acknowledged (a typo, or one already cleared?)`,
+          `acknowledge: no active alert ${result.unknown[0]}`, {ids: result.unknown}, false);
+      }
       const waiting = list.filter((alert) => !alert.acknowledged).length;
       node.status({fill: list.length ? "yellow" : "green", shape: result.state.quiet ? "ring" : "dot",
         text: (list.length ? `${list.length} active${waiting < list.length ? ` · ${list.length - waiting} acknowledged` : ""}` : "no alerts") + (result.state.quiet ? " · quiet hours" : "")});

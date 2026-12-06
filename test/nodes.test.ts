@@ -2268,6 +2268,15 @@ test("the alert hub in Home Assistant: fixed entities, what's active and the las
   assert.deepEqual((retained("home/house/alerts/active/attributes") as {alerts: Array<{id: string; acknowledged: boolean}>}).alerts.map(({id, acknowledged}) => [id, acknowledged]),
     [["door", false], ["leak", false]]);
   assert.equal(retained("home/house/alerts/last/state"), "leak problem: the leak");
+  // A retained press (left on the broker) acknowledges nothing.
+  broker.deliver("home/house/alerts/acknowledge/set", "all", true);
+  await settle();
+  assert.deepEqual((retained("home/house/alerts/active/attributes") as {alerts: Array<{acknowledged: boolean}>}).alerts.map(({acknowledged}) => acknowledged), [false, false]);
+  // An id that isn't active: said, once, on its status and in a warning.
+  for (let i = 0; i < 2; i += 1) broker.deliver("home/house/alerts/acknowledge/set", "lek");
+  await settle();
+  assert.equal(hub.warnings.filter((warning) => /^acknowledge: no active alert lek/.test(String(warning))).length, 1);
+  assert.match((hub.statuses.at(-1) as {text: string}).text, /acknowledge: no active alert lek$/);
   // Home Assistant acknowledges one by id, then all with the button.
   broker.deliver("home/house/alerts/acknowledge/set", "leak");
   await settle();
@@ -2275,8 +2284,6 @@ test("the alert hub in Home Assistant: fixed entities, what's active and the las
   broker.deliver("home/house/alerts/acknowledge/set", "all");
   await settle();
   assert.deepEqual((retained("home/house/alerts/active/attributes") as {alerts: Array<{acknowledged: boolean}>}).alerts.map(({acknowledged}) => acknowledged), [true, true]);
-  // A retained press is ignored.
-  broker.deliver("home/house/alerts/acknowledge/set", "all", true);
   // Home Assistant comes back, then the broker reconnects: announced again, nobody told.
   const told = () => (hub.sent as Array<[unknown[] | null, unknown]>).flatMap(([notify]) => notify ?? []).length;
   const before = told();
@@ -2293,7 +2300,10 @@ test("the alert hub in Home Assistant: fixed entities, what's active and the las
   await settle();
   hubs.flowNodeIds.delete("alert-hub-gone");
   const cleared = await stopped(deleted, broker, true);
-  assert.ok(cleared.some(({topic, payload, retain}) => topic === "homeassistant/button/nrha_alert-hub-gone_acknowledge_alerts/config" && payload === "" && retain));
+  const emptied = cleared.filter(({payload, retain}) => payload === "" && retain).map(({topic}) => topic);
+  for (const topic of ["homeassistant/button/nrha_alert-hub-gone_acknowledge_alerts/config", "homeassistant/sensor/nrha_alert-hub-gone_active_alerts/config",
+    "homeassistant/sensor/nrha_alert-hub-gone_last_alert/config", "home/house/alerts/active/state", "home/house/alerts/active/attributes",
+    "home/house/alerts/last/state", "home/house/alerts/last/attributes", "home/house/alerts/availability"]) assert.ok(emptied.includes(topic), topic);
   // Publishing needs an area.
   const nameless = new hubs.Constructor(withBroker({id: "alert-hub-nameless", homeAssistant: "state"}).config);
   t.after(() => close(nameless));

@@ -150,6 +150,8 @@ export function transitionAlertHub(saved: Partial<HubState> | undefined, event: 
   const at = now.getTime();
   const quiet = isQuiet(hours, now);
   const notifications: Notification[] = [];
+  // Ids acknowledged that aren't active, for the node to say so.
+  const unknown: string[] = [];
   const traces: TraceEntry[] = [];
   const trace = (kind: string, outcome: string, reason: string | null = null, details: Record<string, unknown> = {}) =>
     traces.push({event: kind, outcome, reason, details});
@@ -194,7 +196,7 @@ export function transitionAlertHub(saved: Partial<HubState> | undefined, event: 
     state.quiet = quiet;
     trace("start", "announced", null, {active: Object.keys(state.active).length});
     remember();
-    return {state, notifications, changed: true, traces};
+    return {state, notifications, changed: true, unknown, traces};
   }
 
   if (event.kind === "alert") {
@@ -205,7 +207,11 @@ export function transitionAlertHub(saved: Partial<HubState> | undefined, event: 
       if (!ids.length && input.all !== true) throw new Error("an acknowledge needs an id, or all: true");
       for (const id of ids) {
         const alert = state.active[id];
-        if (alert && !alert.acknowledged) {
+        if (!alert) {
+          // Not active (a typo, or a stale id): said, never dropped silently.
+          unknown.push(id);
+          trace("alert", "ignored", "acknowledge-not-active", {id});
+        } else if (!alert.acknowledged) {
           alert.acknowledged = true;
           changed = true;
           trace("alert", "acknowledged", null, {id});
@@ -288,7 +294,7 @@ export function transitionAlertHub(saved: Partial<HubState> | undefined, event: 
   }
   state.quiet = quiet;
   if (remember()) changed = true;
-  return {state, notifications, changed, traces};
+  return {state, notifications, changed, unknown, traces};
 }
 
 // A notification's text, for any notifier.
