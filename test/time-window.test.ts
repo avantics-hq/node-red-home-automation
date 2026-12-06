@@ -15,7 +15,7 @@ const iso = (date: Date | null) => date?.toISOString() ?? null;
 
 test("time window settings: clock times, days, both dates or neither, and what it sends", () => {
   assert.deepEqual(normaliseTimeWindowConfig({onTime: "16:00", offTime: "23:30", days: every}),
-    {on: {kind: "time", minutes: 960}, off: {kind: "time", minutes: 1410}, place: null, days: [0, 1, 2, 3, 4, 5, 6], from: null, to: null, send: "boolean"});
+    {mode: "window", on: {kind: "time", minutes: 960}, off: {kind: "time", minutes: 1410}, onStart: "state", place: null, days: [0, 1, 2, 3, 4, 5, 6], from: null, to: null, send: "boolean"});
   const christmas = normaliseTimeWindowConfig({onTime: "16:00", offTime: "01:00", days: "fri, sat", fromDate: "1 Dec", toDate: "6 January", send: "scene"});
   assert.deepEqual([christmas.days, christmas.from, christmas.to, christmas.send], [[5, 6], {month: 11, day: 1}, {month: 0, day: 6}, "scene"]);
   assert.deepEqual(dayOfYear("29 Feb"), {month: 1, day: 29});
@@ -213,4 +213,30 @@ test("the sun and a clock time: a clock Off before 12:00 is after midnight, from
   const late = normaliseTimeWindowConfig({onTime: "06:00", offKind: "sunrise", days: every}, london);
   assert.equal(windowAt(late, new Date(2026, 5, 21, 6, 30)).open, false);
   assert.match(sunNote(late, new Date(2026, 5, 21, 6, 30))!, /^closed today: sunrise \d\d:\d\d is before 06:00$/);
+});
+
+test("start only: no Off, its next start at each On, across the clock changes; On start and Mode default as saved before", () => {
+  const coffee = normaliseTimeWindowConfig({mode: "start", onTime: "06:30", days: "mon,tue,wed,thu,fri"});
+  assert.deepEqual([coffee.mode, coffee.off, coffee.onStart], ["start", null, "state"]);
+  // Saved before: a window, sending its state.
+  const saved = normaliseTimeWindowConfig({onTime: "06:30", offTime: "07:00", days: every});
+  assert.deepEqual([saved.mode, saved.onStart], ["window", "state"]);
+  assert.equal(normaliseTimeWindowConfig({onTime: "06:30", offTime: "07:00", days: every, onStart: "nothing"}).onStart, "nothing");
+  assert.throws(() => normaliseTimeWindowConfig({mode: "pulse", onTime: "06:30", days: every}), /Mode must be window or start/);
+  assert.throws(() => normaliseTimeWindowConfig({onTime: "06:30", offTime: "07:00", days: every, onStart: "maybe"}), /On start must be state or nothing/);
+  // Never open; the next start is the next On, weekdays only.
+  assert.deepEqual(windowAt(coffee, new Date(2026, 2, 27, 6, 30)), {open: false, next: new Date(2026, 2, 30, 6, 30)});
+  // Through the spring and autumn changes: 06:30 local each time.
+  let now = new Date(2026, 2, 20, 12, 0);
+  const starts: string[] = [];
+  while (now < new Date(2026, 10, 1)) {
+    now = windowAt(coffee, now).next!;
+    starts.push(`${now.getDay()} ${now.getHours()}:${now.getMinutes()}`);
+  }
+  assert.ok(starts.every((start) => /^[1-5] 6:30$/.test(start)), starts.find((start) => !/^[1-5] 6:30$/.test(start)));
+  assert.equal(windowStatus(windowAt(coffee, new Date(2026, 2, 27, 7, 0)), new Date(2026, 2, 27, 7, 0), "start"), "next start 06:30 Mon");
+  // At sunrise + 10, with a Location.
+  const water = normaliseTimeWindowConfig({mode: "start", onKind: "sunrise", onOffset: 10, days: every}, london);
+  assert.equal(windowAt(water, new Date(2026, 5, 21, 0, 0)).next!.getTime(), sun(london, 2026, 6, 21).sunrise! + minutes(10));
+  assert.equal(normaliseTimeWindowConfig({mode: "start", onTime: "06:30", offKind: "sunset", days: every}).place, null, "its Off isn't used");
 });

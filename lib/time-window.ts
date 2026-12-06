@@ -37,9 +37,17 @@ export interface DayOfYear {
 // by minutes (negative: before).
 export type Boundary = {kind: "time"; minutes: number} | {kind: "sunrise" | "sunset"; offset: number};
 
+// "window": open from On to Off. "start": one message at each On, no Off,
+// for things started rather than held (a coffee machine, a watering run).
+export type TimeWindowMode = "window" | "start";
+
 export interface TimeWindowConfig {
+  mode: TimeWindowMode;
   on: Boundary;
-  off: Boundary;
+  // null in start only.
+  off: Boundary | null;
+  // As the flows start: send its state, or nothing (start only never sends then).
+  onStart: "state" | "nothing";
   // Where the sun is worked out: required with sunrise or sunset.
   place: Place | null;
   // The days it opens on, 0 = Sunday, as Date.getDay().
@@ -51,6 +59,10 @@ export interface TimeWindowConfig {
 }
 
 export interface TimeWindowRaw {
+  // "window" (or missing, as saved before) or "start".
+  mode?: unknown;
+  // "state" (or missing) or "nothing".
+  onStart?: unknown;
   // "time" (or missing, as saved before sunrise and sunset), "sunrise" or "sunset".
   onKind?: unknown;
   onTime?: unknown;
@@ -99,11 +111,15 @@ function boundary(kind: unknown, time: unknown, offset: unknown, label: "On" | "
   return {kind: which, offset: minutes};
 }
 
-const usesSun = (config: {on: Boundary; off: Boundary}) => config.on.kind !== "time" || config.off.kind !== "time";
+const usesSun = (config: {on: Boundary; off: Boundary | null}) => config.on.kind !== "time" || (config.off !== null && config.off.kind !== "time");
 
 export function normaliseTimeWindowConfig(raw: TimeWindowRaw, place: Place | null = null): TimeWindowConfig {
+  const mode = raw.mode === undefined || raw.mode === null || raw.mode === "" ? "window" : raw.mode;
+  if (mode !== "window" && mode !== "start") throw new Error("Mode must be window or start");
+  const onStart = raw.onStart === undefined || raw.onStart === null || raw.onStart === "" ? "state" : raw.onStart;
+  if (onStart !== "state" && onStart !== "nothing") throw new Error("On start must be state or nothing");
   const on = boundary(raw.onKind, raw.onTime, raw.onOffset, "On");
-  const off = boundary(raw.offKind, raw.offTime, raw.offOffset, "Off");
+  const off = mode === "start" ? null : boundary(raw.offKind, raw.offTime, raw.offOffset, "Off");
   if (JSON.stringify(on) === JSON.stringify(off)) throw new Error("the On and Off times must differ");
   if (usesSun({on, off}) && !place) throw new Error("choose its Location, a home location configuration node, for sunrise or sunset");
   const names = String(raw.days ?? "").split(",").map((day) => day.trim().toLowerCase()).filter(Boolean);
@@ -120,7 +136,7 @@ export function normaliseTimeWindowConfig(raw: TimeWindowRaw, place: Place | nul
   if (toText && !to) throw new Error(`the To date must be a day and month, such as 6 Jan; not ${toText}`);
   const send = raw.send === undefined || raw.send === "" ? "boolean" : raw.send;
   if (send !== "boolean" && send !== "scene") throw new Error("Send must be boolean or scene");
-  return {on, off, place: usesSun({on, off}) ? place : null, days, from, to, send};
+  return {mode, on, off, onStart, place: usesSun({on, off}) ? place : null, days, from, to, send};
 }
 
 function inRange(config: TimeWindowConfig, month: number, day: number): boolean {
@@ -150,8 +166,8 @@ function boundaryOn(config: TimeWindowConfig, which: Boundary, year: number, mon
 const NOON = 12 * 60;
 
 // Whether the Off of a window opening on a day is the next day's, as above.
-function closesNextDay(config: TimeWindowConfig, opens: Date, sameDay: Date | null): boolean {
-  const {on, off} = config;
+function closesNextDay(config: TimeWindowConfig, off: Boundary, opens: Date, sameDay: Date | null): boolean {
+  const {on} = config;
   if (on.kind === "time" && off.kind === "time") return off.minutes < on.minutes;
   if (off.kind === "time") return off.minutes < NOON;
   if (on.kind === "time") return off.kind === "sunrise" && on.minutes >= NOON;
@@ -166,9 +182,12 @@ function dayOf(config: TimeWindowConfig, year: number, month: number, day: numbe
   if (!config.days.includes(date.getDay()) || !inRange(config, date.getMonth(), date.getDate())) return null;
   const opens = boundaryOn(config, config.on, year, month, day);
   if (!opens) return {missing: config.on.kind as "sunrise" | "sunset"};
-  const sameDay = boundaryOn(config, config.off, year, month, day);
-  const closes = closesNextDay(config, opens, sameDay) ? boundaryOn(config, config.off, year, month, day + 1) : sameDay;
-  if (!closes) return {missing: config.off.kind as "sunrise" | "sunset"};
+  // Start only: a moment, never open.
+  if (!config.off) return {opens, closes: opens};
+  const off = config.off;
+  const sameDay = boundaryOn(config, off, year, month, day);
+  const closes = closesNextDay(config, off, opens, sameDay) ? boundaryOn(config, off, year, month, day + 1) : sameDay;
+  if (!closes) return {missing: off.kind as "sunrise" | "sunset"};
   // Two clock times on a clock-change day may meet: no window, as before.
   if (closes <= opens) return {opens, closes, shut: true};
   return {opens, closes};
@@ -191,7 +210,7 @@ export function sunNote(config: TimeWindowConfig, now: Date): string | null {
   if (!window) return null;
   if ("missing" in window) return `no ${window.missing} today`;
   if (!("shut" in window)) return null;
-  const [sun, other] = config.on.kind !== "time" ? [{which: config.on, at: window.opens}, window.closes] : [{which: config.off, at: window.closes}, window.opens];
+  const [sun, other] = config.on.kind !== "time" ? [{which: config.on, at: window.opens}, window.closes] : [{which: config.off!, at: window.closes}, window.opens];
   return `closed today: ${named(sun.which)} ${clock(sun.at)} is ${sun.which === config.on ? "after" : "before"} ${clock(other)}`;
 }
 
@@ -226,15 +245,16 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 // "open until 01:00", "closed until 16:00 Fri", "closed until 1 Dec".
-export function windowStatus(state: WindowState, now: Date): string {
-  const word = state.open ? "open" : "closed";
-  if (!state.next) return word;
+export function windowStatus(state: WindowState, now: Date, mode: TimeWindowMode = "window"): string {
+  // Start only: "next start 07:00 Fri".
+  const lead = mode === "start" ? "next start" : `${state.open ? "open" : "closed"} until`;
+  if (!state.next) return mode === "start" ? "no start ahead" : state.open ? "open" : "closed";
   const next = state.next;
   const ahead = next.getTime() - now.getTime();
   const time = `${pad(next.getHours())}:${pad(next.getMinutes())}`;
-  if (ahead < 20 * 3_600_000) return `${word} until ${time}`;
-  if (ahead < 6 * 86_400_000) return `${word} until ${time} ${WEEKDAYS[next.getDay()]}`;
-  return `${word} until ${next.getDate()} ${MONTHS[next.getMonth()]}`;
+  if (ahead < 20 * 3_600_000) return `${lead} ${time}`;
+  if (ahead < 6 * 86_400_000) return `${lead} ${time} ${WEEKDAYS[next.getDay()]}`;
+  return `${lead} ${next.getDate()} ${MONTHS[next.getMonth()]}`;
 }
 
 // What it sends for a state: true or false, or a scene's start or end.
@@ -245,4 +265,11 @@ export function windowMessage(config: TimeWindowConfig, state: WindowState, now:
   if (config.send === "boolean") return {topic: name, payload: state.open, window};
   if (deploy && !state.open) return null;
   return {topic: name, scene: {kind: state.open ? "start" : "end", by: "time window"}, window};
+}
+
+// Start only, at its On: true, or a scene's start; with its next start.
+export function startMessage(config: TimeWindowConfig, next: Date | null, now: Date, name: string) {
+  const window = {open: true, at: now.toISOString(), next: next ? next.toISOString() : null};
+  if (config.send === "boolean") return {topic: name, payload: true, window};
+  return {topic: name, scene: {kind: "start", by: "time window"}, window};
 }
