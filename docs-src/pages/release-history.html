@@ -1,11 +1,25 @@
 <!--{
  "title": "Release history",
  "lead": "Every release's notes, newest first, as written when it came out: what changed, and what to do when updating from the one before.",
- "description": "The notes of every release from 3.0.1 to 7.2.0: changes, fixes and what to do when updating.",
+ "description": "The notes of every release from 3.0.1 to 7.3.0: changes, fixes and what to do when updating.",
  "htmlTitle": "Release history · Node-RED Home Automation"
 }-->
 <div class="meta"><span class="tag">Project</span><a class="tag" href="releases.html">Releases and upgrading →</a><a class="tag" href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub release notes ↗</a></div>
 <section id="about"><h2>About these notes</h2><p>Each release’s notes, newest first, as written when it came out. For what each major version asks of you, step by step, start at <a href="releases.html">Releases and upgrading</a>; for 7.0, <a href="upgrade-7.html">Upgrade to 7.0</a>. Older notes describe nodes by the names and settings they had then.</p></section>
+<section id="730"><h2>7.3.0</h2>
+<p>Nothing to migrate from 7.2.0: everything in 7.3 is new, or a fix. The new nodes are in a new <strong>home alerts</strong> palette group.</p>
+<ul><li><strong>Door and window contacts:</strong> the zigbee2mqtt sensor node’s new third output gives a contact sensor’s reading as open, closed or unavailable (Zigbee2MQTT’s own <code>true</code> means closed), for the open too long and cover comfort policies, with no function node.</li>
+<li><strong>ntfy:</strong> a new node that pushes the alert hub’s notifications to phones through ntfy (ntfy.sh or your own server), with priority by severity, one retry, and a failed send said, never silent.</li>
+<li><strong>Leak:</strong> a new alert policy: urgent the moment a leak sensor reads wet, latched until it reads dry and a person clears it. The zigbee2mqtt sensor node’s third output now gives a leak sensor’s reading too (wet, dry or unavailable).</li>
+<li><strong>Appliance finished:</strong> a new alert policy that follows an appliance’s run from its plug’s power, riding over mid-cycle dips, and raises an alert when it has finished (“Dishwasher finished”). Or, for an appliance that reports its own state, from a flow’s running and finished.</li>
+<li><strong>Open too long:</strong> a new alert policy for a door or window left open: raised after its minutes (a fridge door after 10), or at once at bedtime with a house schedule, and cleared when it closes.</li>
+<li><strong>Nothing refused silently:</strong> a Home Assistant set a node can’t use (not <code>ON</code> or <code>OFF</code>, not a time, not a position), a message a scene or the theatre activity controller can’t use, is now said, in a warning once per deploy and a note on the node’s status, where it was only traced or dropped. Nothing else changes.</li>
+<li><strong>Alert hub:</strong> one place for every alert: deduplicated, held through flapping, repeated per severity until acknowledged, and quiet from the house schedule’s bed time to its wake time, with one summary at wake. Its notifications carry ready-made text for any notifier. In Home Assistant, through its Broker: Active alerts and Last alert sensors and an Acknowledge all button.</li>
+<li><strong>Device health policy:</strong> a new node, in a new <strong>home alerts</strong> palette group, that raises and clears alerts (<code>msg.alert</code>) for Zigbee devices offline or low on battery, from the network health node’s readings. What’s already wrong is raised once at first start, and remembered across restarts.</li>
+<li><strong>zigbee2mqtt network health:</strong> a new node that reads every device on a Zigbee2MQTT network, whether it’s online and its battery, and says so as neutral health readings, by listening only: it publishes nothing. The first part of alerts.</li>
+<li><strong>Time window: start only, and On start:</strong> a start-only mode sends one message at each On time and nothing else, for things that are started rather than held (a coffee machine, a watering run); a window’s new <strong>On start</strong> can send nothing as the flows start, so a restart inside the window doesn’t start anything again. Saved windows are unchanged.</li>
+<li><strong>Time window at sunrise or sunset:</strong> its On and Off can each be sunrise or sunset with an offset in minutes (on at sunset + 20, off at sunrise - 10), from a home location; saved windows keep their clock times. The Christmas lights example now turns on after sunset.</li></ul>
+</section>
 <section id="720"><h2>7.2.0</h2>
 <p>Nothing to migrate from 7.1.0: everything in 7.2 is new, or a fix.</p>
 <ul><li><strong>Time window</strong> (<code>home-house-time-window</code>): sends as a daily window of local clock times opens and closes (16:00 to 01:00, say), on chosen days and, optionally, between two dates each year (1 Dec to 6 Jan, across the year end). It sends <code>true</code> or <code>false</code>, or a scene’s start and end, and its state as the flows start; a closed window never ends a scene it didn’t start, and ends one it did if its off time passed while Node-RED was down (with a context store). Clock changes never move its times. A new <strong>Christmas lights</strong> example: a time window, a scene, a room, a WLED tree and a Zigbee socket.</li>

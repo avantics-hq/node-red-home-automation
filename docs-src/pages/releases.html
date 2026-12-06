@@ -33,8 +33,8 @@
 <p>Each <a href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub Release</a> also attaches the package tarball and its SHA-256 checksum, which <strong>Manage palette → Install → Upload module</strong> accepts.</p>
 </section>
 <section id="v7"><h2>Version 7</h2>
-<h3>7.3</h3>
-<p><strong>In progress, not yet released.</strong> Nothing to migrate from 7.2.</p>
+<h3>7.3: alerts</h3>
+<p>Nothing to migrate from 7.2: everything in 7.3 is new, or a fix.</p>
 <ul>
 <li><strong>Door and window contacts:</strong> the zigbee2mqtt sensor node’s new third output gives a contact sensor’s reading as open, closed or unavailable (Zigbee2MQTT’s own <code>true</code> means closed), for the open too long and cover comfort policies, with no function node.</li>
 <li><strong>ntfy:</strong> a new node that pushes the alert hub’s notifications to phones through ntfy (ntfy.sh or your own server), with priority by severity, one retry, and a failed send said, never silent.</li>
