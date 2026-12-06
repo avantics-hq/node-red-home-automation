@@ -203,7 +203,7 @@ test("an open window: the policy goes no lower than the safe position, and a win
   assert.deepEqual(bedtime.moves.filter(({time}) => time >= "21:40"), []);
   assert.ok(bedtime.decisions.some(({reason}) => reason === "held: moved by hand until the window is closed"));
   assert.equal(bedtime.decisions.at(-1)!.rule, "night");
-  // An unavailable sensor doesn't keep a hold, and doesn't raise the blind either (the person, 2026-12-05): closed by
+  // An unavailable sensor doesn't keep a hold, and doesn't raise the blind either (#313): closed by
   // hand at 21:40, sensor down from 22:00, bedtime ends the hold and the blind stays closed.
   const dead = simulate({date: "2026-06-21", facing: SOUTH, config: {bedTime: "22:30"}, contact: (h) => (h >= 22 ? "unavailable" : "closed"),
     events: [["21:40", () => ({kind: "cover", requestId: "button-8", source: null, position: 0, observedPosition: 0, manual: false})]]});
@@ -370,7 +370,7 @@ test("a restart with a saved state: the warm-up begins again, the old cover and 
   assert.deepEqual([started.state.hold, started.state.lastMoveAt, started.state.moves], [saved.hold, saved.lastMoveAt, saved.moves]);
   // A tick before anything is read asks nothing.
   assert.equal(transitionComfort(started.state, {kind: "tick"}, config, at + 60_000).request, null);
-  // The window and the cover read: the person's hold from before the restart still stands.
+  // The window and the cover read: a person's hold from before the restart still stands.
   const shut = transitionComfort(started.state, {kind: "contact", state: "closed"}, config, at + 60_000);
   const read = transitionComfort(shut.state, {kind: "cover", requestId: "button-10", source: null, position: 100, observedPosition: 30, manual: false}, config, at + 90_000);
   assert.deepEqual([read.request, read.rule], [null, "person"]);
@@ -405,7 +405,7 @@ test("a night restart with the window not yet read leaves a closed blind closed:
   assert.equal(read.target, 0);
 });
 
-test("a window sensor that dies never raises a closed blind, and stops the policy lowering one below where it is (the person, 2026-12-05)", () => {
+test("a window sensor that dies never raises a closed blind, and stops the policy lowering one below where it is", () => {
   // Closed by the policy at sunset; the sensor goes unavailable at 23:00: the blind stays closed all night.
   const night = simulate({date: "2026-06-21", facing: SOUTH, contact: (h) => (h >= 23 ? "unavailable" : "closed")});
   assert.deepEqual(night.moves.filter(({time}) => time >= "23:00"), []);

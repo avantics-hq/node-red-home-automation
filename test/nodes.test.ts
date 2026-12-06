@@ -3629,7 +3629,7 @@ test("cover comfort policy: asks the cover controller only when its target chang
   t.mock.timers.tick(30 * 60_000);
   assert.deepEqual(node.sent.splice(0).map((out) => (out as Array<{payload: unknown}>)[0]!.payload), [20]);
   await receive(node, coverState("r3", own, 20));
-  // A button opens it fully: the person's move holds until the evening.
+  // A button opens it fully: a person's move holds until the evening.
   assert.deepEqual(await receive(node, coverState("r4", null, 100)), []);
   assert.deepEqual(node.statuses.at(-1), {fill: "yellow", shape: "dot", text: "held: moved by hand until 21:21"});
   t.mock.timers.tick(60 * 60_000);

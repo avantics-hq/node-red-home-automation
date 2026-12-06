@@ -368,8 +368,8 @@ export function transitionComfort(saved: Partial<ComfortState> | undefined, even
   // A contact that may be open but can't say so: not read since the start
   // (a restart, or a sensor that reports only on a change), or unavailable
   // (a dead sensor). The policy asks for nothing lower than the cover is now,
-  // up to the safe position, and raises nothing for it (#313; the person,
-  // 2026-12-05: a dead sensor doesn't raise a closed blind). Open floors at
+  // up to the safe position, and raises nothing for it (#313: a dead sensor
+  // must not raise a closed blind). Open floors at
   // the safe position.
   const contactUnread = config.hasContact && state.contact === null;
   const contactUnsure = contactUnread || (config.hasContact && state.contact?.state === "unavailable");
