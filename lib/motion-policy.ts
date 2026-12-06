@@ -47,6 +47,7 @@ export interface MotionState {
   offTargetsOn: Record<string, boolean>;
 }
 
+// compat: motion-removed-inputs
 // Inputs removed in 7.0, ignored here (the node says so): the house-wide
 // global-enabled (send area-enabled to each policy), and a light's state as
 // a device's own report on source "light" (wire its msg.light reading).

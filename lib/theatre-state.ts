@@ -141,6 +141,7 @@ export function emptyRefreshPending(
 ): Record<TheatreTarget, RefreshPending | null> {
   return Object.fromEntries(TARGETS.map((target) => {
     const entry = saved[target];
+    // compat: saved-state
     // Saved before retries existed: pending with no send time, so it retries.
     if (entry === true) return [target, {sentAt: 0, attempts: 1, exhausted: false}];
     if (entry && typeof entry === "object" && Number.isFinite(entry.sentAt) && Number.isInteger(entry.attempts)) {

@@ -138,6 +138,7 @@ const registerActivityLightingController: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-theatre-lighting-controller", HomeActivityLightingController);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-activity-lighting-controller", newType: "home-theatre-lighting-controller"}, HomeActivityLightingController as never);
 };

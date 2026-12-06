@@ -1,5 +1,6 @@
 "use strict";
 
+// compat: backlighting-device-messages
 // A WLED light strip as a light on the light contract, for its Target: a
 // command's ON or OFF becomes WLED's, and what WLED publishes becomes the
 // light's readings, for any light consumer (the backlighting controller
@@ -75,6 +76,7 @@ export interface WledMessage {
   light?: {kind?: unknown; target?: unknown; state?: unknown; id?: unknown};
 }
 
+// compat: backlighting-device-messages
 // A backlighting command, the device contract removed in 7.0: refused.
 export const BACKLIGHTING_COMMAND_REMOVED = "backlighting-command-removed";
 

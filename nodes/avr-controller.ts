@@ -46,6 +46,7 @@ interface AvrControllerConfig extends NodeDef {
   maxAttempts?: number | string;
   minVolumeDb?: number | string;
   maxVolumeDb?: number | string;
+  // compat: avr-receiver-units
   // Before 5.0, in the receiver's own 0-98, removed in 6.0: present without
   // the dB ones, an invalid configuration.
   minVolume?: number | string;
@@ -112,6 +113,7 @@ const registerAvrController: NodeInitializer = (RED) => {
       return;
     }
 
+    // compat: avr-denon-text
     // Writing Denon's text itself was removed in 7.0. A node saved with
     // Receiver commands "denon", or none (which meant it), still has a TCP
     // node on output 1 that can't use the neutral commands: it sends the
@@ -148,6 +150,7 @@ const registerAvrController: NodeInitializer = (RED) => {
       }), delay);
     }
 
+    // compat: avr-receiver-units
     // As the reducer restores it, so a state saved before 5.0 is published in dB.
     function observed() {
       const saved = context.get("state") as Partial<AvrState> | undefined;
@@ -185,6 +188,7 @@ const registerAvrController: NodeInitializer = (RED) => {
       // told without filling the log.
       if (!warnedRemovedVolume && result.events.some(({avr}) => avr.kind === "volume_rejected" && avr.reason === REMOVED_VOLUME_VALUE)) {
         warnedRemovedVolume = true;
+        // compat: avr-receiver-units
         node.warn("volume requests with value in the receiver's own 0-98 were removed in 6.0 and are rejected: " +
           "send valueDb (dB, where the receiver's 80 is 0 dB) instead");
       }
@@ -241,6 +245,7 @@ const registerAvrController: NodeInitializer = (RED) => {
         }), VOLUME_SET_SETTLE_MS);
         return;
       }
+      // compat: avr-denon-text
       // A Denon line read from a TCP node (removed in 7.0): said, and not
       // read (the reducer ignores it).
       const avr = objectField<{kind?: unknown; line?: unknown}>(msg, "avr");
@@ -270,6 +275,7 @@ const registerAvrController: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-theatre-avr-controller", HomeAvrController);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-avr-controller", newType: "home-theatre-avr-controller"}, HomeAvrController as never);
 };

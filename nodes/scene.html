@@ -28,6 +28,7 @@
     }
     // A name or area as topics and Home Assistant IDs read it (lib/topic-names.ts areaId).
     function topicName(v) { return String(v || "").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^[_-]+|[_-]+$/g, ""); }
+    // compat: publish-old-settings
     // Its Publish choice (off, state or discovery), from the open dialog or
     // its saved settings: a node saved before the choice reads its two old
     // settings (lib/home-assistant-setting.ts).
@@ -38,6 +39,7 @@
       if (node.homeAssistant === "off" || node.homeAssistant === "state" || node.homeAssistant === "discovery") return node.homeAssistant;
       return !on(node.publishState) ? "off" : on(node.discovery) ? "discovery" : "state";
     }
+    // compat: publish-through-output
     // Whether it published through its output before 7.0: a node saved
     // before the Publish choice that published, or one opened and saved since
     // without a broker (publishesThroughOutput). Only its tip, saying what to
@@ -46,6 +48,7 @@
       if (node.publishesThroughOutput === true) return true;
       return (node.homeAssistant === null || node.homeAssistant === undefined) && (node.publishState === true || node.publishState === "true");
     }
+    // compat: publish-old-settings
     // Its area is needed while it publishes, and for a node saved before the
     // choice whenever either old setting was on, as the runtime checks.
     function needsArea(node) {
@@ -96,6 +99,7 @@
         broker: {value: "", type: "mqtt-broker", required: false},
         publishState: {value: false},
         discovery: {value: false},
+        // compat: publish-through-output
         // true for a node that published through its output before 7.0
         // and was saved without a broker: kept so the editor keeps the key and
         // its tip says what to delete. No form row.
@@ -243,6 +247,7 @@
 </script>
 
 <script type="text/javascript">
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x (resources/renamed.js).
   HomeRenamed.register("home-scene", "home-lighting-scene");
 </script>

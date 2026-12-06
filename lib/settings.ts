@@ -1,5 +1,6 @@
 "use strict";
 
+// compat: saved-state
 // A numeric node setting, read from the editor's value. A setting absent from
 // a flow saved before it existed takes its default. Anything else must be a
 // number: an emptied field, null or text is an error naming the setting, so
@@ -64,6 +65,7 @@ export function optionalChoiceSetting<Choice extends string>(value: unknown, lab
   throw new Error(`${label} must be ${choices.slice(0, -1).join(", ")}${choices.length > 1 ? " or " : ""}${choices.at(-1)}`);
 }
 
+// compat: saved-state
 // The rule for a value set at runtime (from Home Assistant, say) over a
 // setting: it lasts until the node is deployed with a different setting,
 // which then applies. `savedSetting` is the setting the saved value was

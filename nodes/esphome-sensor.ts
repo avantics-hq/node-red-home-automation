@@ -14,6 +14,7 @@ interface EsphomeSensorNodeConfig extends NodeDef {
   broker?: string;
 }
 
+// compat: renamed-types
 // One node type per ESPHome device: its entity names belong to its
 // product's firmware, so the model is the node's, not a setting. Each
 // device's node registers this with its model (see ESPHOME_MODELS).

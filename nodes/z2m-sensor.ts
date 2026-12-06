@@ -79,6 +79,7 @@ const registerZ2mSensor: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-device-z2m-sensor", HomeZ2mSensor);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-z2m-sensor", newType: "home-device-z2m-sensor"}, HomeZ2mSensor as never);
 };

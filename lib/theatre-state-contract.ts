@@ -316,6 +316,7 @@ export function transitionTheatreStateContract(
     state.published = {};
     trace("startup", "discovery", null, {publications: publications.length});
   } else if (msg.topic === theatreTopic(config.baseTopic, "request") || isRequest(msg.theatre)) {
+    // compat: lasting-history
     // A flow's request: msg.theatre = {kind: "request", requestId, activity,
     // requestedAt?}. Home Assistant's, on the request topic (by wire too, in
     // 6.x, deprecated: publishing-side.ts says so).

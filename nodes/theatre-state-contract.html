@@ -12,6 +12,7 @@
       if (node.homeAssistant === "state" || node.homeAssistant === "discovery") return node.homeAssistant;
       return on(node.discovery) ? "discovery" : "state";
     }
+    // compat: publish-through-output
     // Whether it published through its output before 7.0: a node saved
     // before the Publish choice that published, or one opened and saved since
     // without a broker (publishesThroughOutput). Only its tip, saying what to
@@ -28,6 +29,7 @@
         // A marker only a node new from the palette has, as core nodes do: import
         // and paste keep the saved name, so onadd leaves a saved node's settings.
         name: {value: "_DEFAULT_"},
+        // compat: area-named-entities
         // Required for the default base topic home/<area>/theatre, and for the
         // discovery of a contract saved before node IDs; when set, it needs a
         // letter or digit, from which topics and IDs are made.
@@ -36,6 +38,7 @@
           var discovery = publishChoice(this) === "discovery";
           var baseTopic = dialog ? $("#node-input-baseTopic").val() : this.baseTopic;
           var area = String(v || "").trim();
+          // compat: area-named-entities
           // Needed for the default base topic, and for the entities of a
           // contract saved before node IDs.
           var needed = !baseTopic || (discovery && this.idScheme !== "node");
@@ -45,6 +48,7 @@
         // this setting, which keeps publishing discovery. New nodes start with
         // it off (onadd).
         discovery: {value: null},
+        // compat: publish-through-output
         // true for a node that published through its output before 7.0
         // and was saved without a broker: kept so the editor keeps the key and
         // its tip says what to delete. No form row.

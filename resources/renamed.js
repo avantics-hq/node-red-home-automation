@@ -1,3 +1,4 @@
+// compat: renamed-types
 // The node types 7.0 renamed, in the editor. Node-RED serves this from the
 // package's resources/ folder, and loads it before the package's node
 // definitions run (5.0.10 red.js appendConfig).
@@ -101,6 +102,7 @@
   function banner(node, newType) {
     var count = renamedNodes().length;
     var row = $("<div class='form-row home-renamed'></div>").css({border: "1px solid #c33", borderRadius: "4px", padding: "8px"});
+    // compat: renamed-types
     $("<p></p>").text("This node type was renamed to " + newType + " in 7.0. It still works through 7.x, and 8.0 removes the old name. " +
       "Replace keeps its settings, wires and Broker.").appendTo(row);
     $("<button type='button' class='red-ui-button' id='home-renamed-one'></button>").text("Replace this node").appendTo(row)
@@ -117,6 +119,7 @@
     if (!definition) throw new Error("HomeRenamed: " + newType + " isn't registered");
     var dropped = options && options.dropped;
     var renamed = $.extend({}, definition, {
+      // compat: renamed-types
       category: "deprecated",
       paletteLabel: "renamed · " + (definition.paletteLabel || newType),
       label: function () {

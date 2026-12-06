@@ -9,6 +9,7 @@
       pollMs: {value: 2000, required: true, validate: RED.validators.number()},
       confirmationTimeoutMs: {value: 15000, required: true, validate: RED.validators.number()},
       maxAttempts: {value: 2, required: true, validate: RED.validators.number()},
+      // compat: backlighting-device-messages
       // What it drives: a light (a new node's). Its own backlighting
       // messages, or none (a node saved before 6.8), were removed in 7.0:
       // the node sends the backlight nothing until switched. The old choice
@@ -27,6 +28,7 @@
     icon: "font-awesome/fa-television",
     label: function() { return this.name || "TV backlighting"; },
     oneditprepare: function () {
+      // compat: backlighting-device-messages
       // A node saved before 6.8 has no Drives: it uses backlighting messages.
       if (this.drives === undefined || this.drives === null || this.drives === "") $("#node-input-drives").val("backlighting");
       var target = $("#node-input-target").closest(".form-row");
@@ -79,6 +81,7 @@
 </script>
 
 <script type="text/javascript">
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x (resources/renamed.js).
   HomeRenamed.register("home-backlighting-controller", "home-theatre-backlighting-controller");
 </script>

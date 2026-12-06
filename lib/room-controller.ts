@@ -6,6 +6,7 @@ import {backlightIdGeneration} from "./backlight-light";
 import {isLightReading, type LightCommandMessage, type LightField, type LightRoomMessage} from "./light-contract";
 import {REMOVED_LIGHT_FIELDS} from "./z2m-light";
 import {areaId} from "./topic-names";
+// compat: saved-state
 import {addOwner, heldOff as holdHeldOff, legacyHold, newHold, releaseOwner, savedHolds, setOwnerSpec, type LightHold} from "./room-holds";
 import {ECHO_WINDOW_MS, checkStateReport, commandSent, commandSkipped, rememberCommand, type ExpectedCommand} from "./command-echo";
 
@@ -58,6 +59,7 @@ export type TargetControl = {state: "manual"} | {state: "overridden"; owner: str
 
 export type {HeldSpec, LightHold} from "./room-holds";
 
+// compat: light-units-6
 // Traced when an intent gives brightness or color_temp, Zigbee2MQTT's own
 // units, removed in 6.0: left out of the command, and the node warns.
 export const REMOVED_LIGHT_UNITS = "removed-light-units";
@@ -78,6 +80,7 @@ export const COLOUR_AND_TEMPERATURE = "colour-and-temperature";
 // off: they are left out, and the node warns.
 export const ON_OFF_ONLY = "on-off-only";
 
+// compat: room-pre-6
 // The settings a room had for circadian lighting before 6.0, now the
 // circadian lighting policy's. A room whose saved settings still have any of
 // them hasn't been migrated: it is an invalid configuration, so it can't
@@ -93,6 +96,7 @@ export function movedCircadianSettings(config: Record<string, unknown>): string[
   return MOVED_CIRCADIAN_SETTINGS.filter((key) => config[key] !== undefined && config[key] !== null && config[key] !== "");
 }
 
+// compat: room-pre-6
 // The targets of a room saved before 6.0, which named each light's
 // Zigbee2MQTT topics (stateTopic, commandTopic): they move to a light
 // adapter each, so such a room hasn't been migrated either. Their ids.
@@ -195,6 +199,7 @@ function savedControl(saved: Partial<RoomState> & {manual?: Record<string, boole
   if (saved.control) {
     return Object.fromEntries(Object.entries(saved.control).map(([target, entry]) => [target, {...entry}]));
   }
+  // compat: saved-state
   // State saved before control states existed: manual: true means manual.
   return Object.fromEntries(Object.entries(saved.manual || {})
     .filter(([, manual]) => manual === true)
@@ -234,6 +239,7 @@ function numberValue(value: unknown): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
+// compat: light-units-6
 // An intent's values for a light: brightnessPct and colorTempKelvin as
 // numbers, colour as {hue, saturation} and transitionSeconds. brightness
 // and color_temp, Zigbee2MQTT's own units removed in 6.0, are `removed`;
@@ -278,6 +284,7 @@ export function intentValues(values: Record<string, unknown>) {
   return {brightnessPct, colorTempKelvin, colour, transitionSeconds, unknown, removed, invalid, conflict};
 }
 
+// compat: saved-state
 // A style as received or saved, or null if it isn't one. State saved before
 // 6.0 has none.
 function savedStyle(style: unknown): RoomStyle | null {
@@ -340,6 +347,7 @@ export function transitionRoom(
     });
   }
 
+  // compat: saved-state
   // An overridden light's owners. A light held under state saved before 6.1
   // has its one owner, with nothing known of what it was before.
   function holdOf(targetId: string): LightHold {

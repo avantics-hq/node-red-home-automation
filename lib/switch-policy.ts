@@ -46,6 +46,7 @@ export type SwitchPolicyEffect =
   | {kind: "send"; message: SwitchLightingIntent};
 
 export function createSwitchPolicyState(saved: Partial<SwitchPolicyState> = {}): SwitchPolicyState {
+  // compat: saved-state
   const legacy = saved as Partial<SwitchPolicyState> & {
     switchStateKnown?: boolean;
     switchState?: boolean;

@@ -77,6 +77,7 @@ const registerWled: NodeInitializer = (RED) => {
       side.publish(result.publications);
       if (result.lights.length) send([result.lights.map((light) => ({payload: undefined, light}))]);
       if (result.traces.some(({reason}) => reason === BACKLIGHTING_COMMAND_REMOVED)) {
+        // compat: backlighting-device-messages
         tell(BACKLIGHTING_COMMAND_REMOVED, "a backlighting command (msg.backlightingCommand) was removed in 7.0 and isn't acted " +
           "on: set the backlighting controller's Drives to a light, with this node's Target, and wire it to this node and back",
           "backlighting command not used: send msg.light", {}, false);
@@ -98,6 +99,7 @@ const registerWled: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-device-wled", HomeWled);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-wled", newType: "home-device-wled"}, HomeWled as never);
 };

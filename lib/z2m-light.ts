@@ -62,6 +62,7 @@ function numberValue(value: unknown): number | null {
 // The package's own value fields and the Zigbee2MQTT field each becomes.
 const NEUTRAL_FIELDS = {brightnessPct: "brightness", colorTempKelvin: "color_temp"} as const;
 
+// compat: light-units-6
 // The fields in Zigbee2MQTT's own units that 5.x still took, removed in 6.0.
 export const REMOVED_LIGHT_FIELDS = ["brightness", "color_temp"] as const;
 

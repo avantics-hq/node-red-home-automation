@@ -114,6 +114,7 @@ export function normaliseSceneConfig(raw: {owner: string; lights?: unknown; safe
   });
   const hours = numberSetting(raw.safetyHours, "safety timer", DEFAULT_SAFETY_HOURS);
   if (hours < 0) throw new Error("safety timer must be 0 (off) or more hours");
+  // compat: lasting-defaults
   // Optional: empty (or a scene saved before it) means no power end.
   const below = raw.endBelowWatts === undefined || raw.endBelowWatts === null || String(raw.endBelowWatts).trim() === ""
     ? null : numberSetting(raw.endBelowWatts, "end below", 0);

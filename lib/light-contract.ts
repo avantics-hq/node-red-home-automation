@@ -20,6 +20,7 @@ export interface LightCommandMessage {
   transitionSeconds?: number;
   // A colour: hue in degrees (0-360) and saturation in percent (0-100).
   colour?: {hue: number; saturation: number};
+  // compat: light-fields-7
   // Other fields an intent gave, not named by this contract, passed on as
   // they are: deprecated (the room warns), refused from 7.0.
   extra?: Record<string, unknown>;

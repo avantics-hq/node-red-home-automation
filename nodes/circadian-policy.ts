@@ -197,6 +197,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
         process({kind: "tick"}, send);
         return;
       }
+      // compat: lasting-history
       // Home Assistant's set topics become the policy's own events; a flow
       // sends the same shapes the room controller took before 6.0.
       const inbound = circadianInbound(msg, publishing);
@@ -227,6 +228,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-lighting-circadian-policy", HomeCircadianLightingPolicy);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-circadian-lighting-policy", newType: "home-lighting-circadian-policy"}, HomeCircadianLightingPolicy as never);
 };

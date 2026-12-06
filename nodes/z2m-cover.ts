@@ -67,6 +67,7 @@ const registerZ2mCover: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-device-z2m-cover", HomeZ2mCover);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-z2m-cover", newType: "home-device-z2m-cover", droppedFirstOutput: true}, HomeZ2mCover as never);
 };

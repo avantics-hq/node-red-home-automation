@@ -23,6 +23,7 @@
       learnSeconds: {value: 30, required: true, validate: function (v) {
         return isFinite(Number(v)) && Number(v) >= 5;
       }},
+      // compat: lasting-defaults
       // A projector that takes a second press to switch off: how long after
       // the first, in ms. Empty (and not set, saved before it): one press.
       confirmMs: {value: "", validate: function (v) {

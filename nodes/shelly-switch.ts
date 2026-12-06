@@ -87,6 +87,7 @@ const registerShellySwitch: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-device-shelly-switch", HomeShellySwitch);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-shelly-switch", newType: "home-device-shelly-switch", droppedFirstOutput: true}, HomeShellySwitch as never);
 };

@@ -57,6 +57,7 @@ const registerTheatreStateContract: NodeInitializer = (RED) => {
       controllerConfig = normaliseStateContractConfig({
         topicRoot: topicRoot(RED),
         nodeId: node.id,
+        // compat: area-named-entities
         // Not set: a node saved before node IDs, which keeps its area-named
         // entities. The editor gives new nodes "node".
         idScheme: optionalChoiceSetting(config.idScheme, "ID scheme", ID_SCHEMES) ?? "area",
@@ -65,6 +66,7 @@ const registerTheatreStateContract: NodeInitializer = (RED) => {
         // area, and an empty base topic is home/<area>/theatre.
         displayName: config.displayName || area,
         baseTopic: config.baseTopic || "",
+        // compat: lasting-defaults
         // Publish (MQTT state, or MQTT state and Home Assistant discovery)
         // replaced the discovery setting. Neither set (null, or absent from
         // a flow saved before the setting) means on, so an older flow keeps

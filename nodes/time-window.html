@@ -9,6 +9,7 @@
       var month = match ? MONTHS.indexOf(match[2].toLowerCase()) : -1;
       return month >= 0 && Number(match[1]) >= 1 && Number(match[1]) <= MONTH_DAYS[month];
     }
+    // compat: lasting-defaults
     // A setting's value: the dialog's while it is open, else the node's.
     // Kinds missing (a node saved before sunrise and sunset) are clock times.
     function value(self, name) {
@@ -59,6 +60,7 @@
           return clock(v) && !(kind(this, "on") === "time" && String(v).trim() === String(value(this, "onTime") || "").trim());
         }},
         offOffset: {value: 0, validate: function (v) { return startOnly(this) || kind(this, "off") === "time" || offset(v); }},
+        // compat: lasting-defaults
         // window: open from On to Off; start: one message at each On, no Off.
         // Missing (saved before): window.
         mode: {value: "window", validate: function (v) { return v === undefined || v === "window" || v === "start"; }},

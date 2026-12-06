@@ -12,6 +12,7 @@ import {deadlineTimer} from "./deadline-timer";
 import {inputNotice} from "./input-notice";
 
 interface TimeWindowNodeConfig extends NodeDef {
+  // compat: lasting-defaults
   // "time", "sunrise" or "sunset"; missing in a node saved before them: time.
   onKind?: string;
   onTime?: string;
@@ -21,6 +22,7 @@ interface TimeWindowNodeConfig extends NodeDef {
   offOffset?: string | number;
   // A home location configuration node, for sunrise and sunset.
   location?: string;
+  // compat: lasting-defaults
   // window (missing: as saved before) or start; state (missing) or nothing.
   mode?: string;
   onStart?: string;

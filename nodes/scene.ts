@@ -161,6 +161,7 @@ const registerScene: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-lighting-scene", HomeScene);
+  // compat: renamed-types
   // Its name before 7.0, still working through 7.x.
   registerRenamed(RED, {oldType: "home-scene", newType: "home-lighting-scene"}, HomeScene as never);
 };

@@ -66,6 +66,7 @@ export function roomRetainedTopics(config: PublishingRoomConfig): string[] {
   return topics;
 }
 
+// compat: room-pre-6
 // The state topics of the circadian lighting policy, which a room published
 // before 6.0 and may still have in its record of what it published. They are
 // never the room's to clear now: a circadian node with the same area
@@ -90,6 +91,7 @@ export function roomPublishesDiscovery(config: PublishSettings): boolean {
 // 6.0, cleared at every start: the circadian lighting policy publishes its
 // own, and no 6.0 node publishes these, so clearing them is always safe.
 function oldCircadianClears(config: PublishingRoomConfig): RoomOutput[] {
+  // compat: room-pre-6
   // A room that publishes nothing cleared them itself before 6.0, when its
   // publishing was switched off.
   if (areaId(config.area) === "" || !roomPublishesState(config)) return [];

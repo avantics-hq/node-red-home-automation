@@ -1,5 +1,6 @@
 "use strict";
 
+// compat: publish-old-settings
 // The one publishing setting a node has, Publish in the editor: off ("Don't
 // publish"), state ("MQTT state": its state and availability as retained
 // MQTT topics, plain MQTT) or discovery ("MQTT state and Home Assistant
@@ -12,6 +13,7 @@ import {optionalBooleanSetting, optionalChoiceSetting} from "./settings";
 export const HOME_ASSISTANT_CHOICES = ["off", "state", "discovery"] as const;
 export type HomeAssistantChoice = typeof HOME_ASSISTANT_CHOICES[number];
 
+// compat: publish-old-settings
 // The choice, or for a node saved before it, its two old settings: off/off
 // is off, on/off state only, on/on state and discovery (discovery needs the
 // state). `unsetMeans` is what an old setting not set at all meant for this
@@ -27,6 +29,7 @@ export function homeAssistantSetting(
   return !state ? "off" : discovery ? "discovery" : "state";
 }
 
+// compat: publish-old-settings
 // The choice as a node's publishing reads it, and whether it needs an area:
 // with the choice set, unless off; for a node saved before it, whenever
 // either old setting was on, even discovery alone, which published nothing:
