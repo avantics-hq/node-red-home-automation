@@ -46,6 +46,7 @@
   <p>A network error, a timeout, or ntfy busy or failing is tried once more after 5 seconds, never more. A refusal (a
     wrong token or topic) isn't retried. A failed send shows on its status (<code>send failed 21:04: http_401</code>), with
     a warning once per deploy: nothing fails silently.</p>
+  <p>Tested with ntfy server 2.38.3; the phone apps aren't part of that test.</p>
   <h3>Input</h3>
   <p><code>msg.alert</code> with <code>kind: "notify"</code>, from the hub. Anything else is refused: its status says
     <code>input not understood</code>, with a warning once per deploy.</p>
