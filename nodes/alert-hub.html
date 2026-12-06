@@ -6,6 +6,7 @@
         return text === "" || (/^\d+$/.test(text) && Number(text) <= max);
       };
     }
+    function publishing() { return $("#node-input-homeAssistant").length ? $("#node-input-homeAssistant").val() !== "off" : this.homeAssistant === "state" || this.homeAssistant === "discovery"; }
     RED.nodes.registerType("home-alerts-hub", {
       category: "home alerts",
       color: "#f3b567",
@@ -19,7 +20,14 @@
         warningEveryMinutes: {value: 1440, validate: count(10080)},
         warningRepeats: {value: 2, validate: count(100)},
         infoEveryMinutes: {value: 0, validate: count(10080)},
-        infoRepeats: {value: 0, validate: count(100)}
+        infoRepeats: {value: 0, validate: count(100)},
+        // Home Assistant, through its Broker: off until chosen.
+        homeAssistant: {value: "off"},
+        broker: {value: "", type: "mqtt-broker", required: false},
+        // Its name in topics, home/<area>/alerts/...: needed to publish, no default.
+        area: {value: "", validate: function (v) { return !publishing.call(this) || /[a-z0-9]/i.test(String(v || "")); }},
+        discoveryPrefix: {value: "homeassistant", required: true, validate: function (v) { var prefix = String(v || "").trim().replace(/^\/+|\/+$/g, ""); return Boolean(prefix) && !/[+#]/.test(prefix); }},
+        idScheme: {value: "node"}
       },
       inputs: 1,
       outputs: 2,
@@ -27,7 +35,19 @@
       outputLabels: ["notifications: msg.payload text, msg.alert", "the active list (msg.payload)"],
       icon: "font-awesome/fa-bell",
       label: function () { return this.name || "alert hub"; },
-      paletteLabel: "alert hub"
+      paletteLabel: "alert hub",
+      oneditprepare: function () {
+        // The broker and area only while it publishes, the prefix only with discovery.
+        function publishRows(event) {
+          var choice = $("#node-input-homeAssistant").val();
+          $(".publish-broker").toggle(choice !== "off");
+          $(".publish-discovery").toggle(choice === "discovery");
+          $("#node-input-area").trigger("change");
+          if (!event || event.target.id !== "node-input-broker") $("#node-input-broker").trigger("change");
+        }
+        $("#node-input-homeAssistant, #node-input-broker").on("change", publishRows);
+        publishRows();
+      }
     });
   })();
 </script>
@@ -44,6 +64,18 @@
   <div class="form-row"><label for="node-input-infoEveryMinutes">Info</label>every <input type="text" id="node-input-infoEveryMinutes" style="width: 60px;"> minutes,
     <input type="text" id="node-input-infoRepeats" style="width: 40px;"> times</div>
   <div class="form-tips">Repeats until acknowledged, at most that many times after the first; 0 minutes: never.</div>
+  <div class="form-row">
+    <label for="node-input-homeAssistant">Publish</label>
+    <select id="node-input-homeAssistant">
+      <option value="off">Don't publish</option>
+      <option value="state">MQTT state</option>
+      <option value="discovery">MQTT state and Home Assistant discovery</option>
+    </select>
+  </div>
+  <div class="form-row publish-broker"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
+  <div class="form-row publish-broker"><label for="node-input-area">Area</label><input type="text" id="node-input-area" placeholder="its name in topics, such as house"></div>
+  <div class="form-tips publish-broker">It publishes what's active and its last alert, and reads Acknowledge all, only through its broker.</div>
+  <div class="form-row publish-discovery"><label for="node-input-discoveryPrefix">Discovery prefix</label><input type="text" id="node-input-discoveryPrefix"></div>
 </script>
 
 <script type="text/html" data-help-name="home-alerts-hub">
@@ -79,6 +111,15 @@
     <li>The active list, on every change and at start: <code>msg.payload</code> an array of
       <code>{id, severity, title, message, area, since, acknowledged}</code>, oldest first.</li>
   </ol>
+  <h3>Home Assistant</h3>
+  <p>With <b>Publish</b> set and a <b>Broker</b>, under <code>home/&lt;area&gt;/alerts/</code>, retained:
+    <code>active/state</code> (how many are active) and <code>active/attributes</code> (<code>{alerts: [...]}</code>, the
+    list), <code>last/state</code> (the last notification's text) and <code>last/attributes</code> (its id, severity,
+    reason and time), and <code>availability</code>. It reads <code>acknowledge/set</code>: <code>all</code>
+    acknowledges every alert, any other text the alert with that id. With discovery, Home Assistant gets three fixed
+    entities on the hub's device: <b>Active alerts</b> and <b>Last alert</b> sensors and an <b>Acknowledge all</b>
+    button; alerts coming and going never add or remove entities. They're announced again as its Broker connects and as
+    Home Assistant comes back, from its context, which tells nobody anything. Deleting the hub clears them.</p>
   <h3>Status</h3>
   <p><code>2 active · 1 acknowledged</code>, or <code>no alerts</code>; <code>· quiet hours</code> while they last.</p>
 </script>

@@ -64,6 +64,8 @@ export interface HubState {
   overnight: number;
   // Whether it was quiet hours at the last event.
   quiet: boolean;
+  // The last notification, for Home Assistant's Last alert.
+  last: {text: string; id: string | null; severity: Severity; reason: Notification["reason"]; at: string} | null;
 }
 
 export interface Notification {
@@ -128,7 +130,7 @@ const severityOf = (value: unknown): Severity => (SEVERITIES as readonly unknown
 const plain = (value: unknown, fallback: string) => typeof value === "string" && value.trim() ? value.trim().slice(0, 250) : fallback;
 
 export function emptyHubState(): HubState {
-  return {active: {}, clearing: {}, overnight: 0, quiet: false};
+  return {active: {}, clearing: {}, overnight: 0, quiet: false, last: null};
 }
 
 function restore(saved: Partial<HubState> | undefined): HubState {
@@ -138,6 +140,7 @@ function restore(saved: Partial<HubState> | undefined): HubState {
     if (saved.clearing && typeof saved.clearing === "object") state.clearing = structuredClone(saved.clearing);
     if (typeof saved.overnight === "number") state.overnight = saved.overnight;
     if (typeof saved.quiet === "boolean") state.quiet = saved.quiet;
+    if (saved.last && typeof saved.last === "object") state.last = {...saved.last};
   }
   return state;
 }
@@ -174,6 +177,14 @@ export function transitionAlertHub(saved: Partial<HubState> | undefined, event: 
     state.overnight = 0;
   }
 
+  // The last notification, for Home Assistant's Last alert.
+  function remember(): boolean {
+    const latest = notifications.at(-1);
+    if (!latest) return false;
+    state.last = {text: notificationText(latest), id: latest.id, severity: latest.severity, reason: latest.reason, at: now.toISOString()};
+    return true;
+  }
+
   if (event.kind === "start") {
     // Nothing told: the list again, and what was due waits a full interval.
     for (const alert of Object.values(state.active)) if (alert.toldAt !== null) alert.toldAt = at;
@@ -182,6 +193,7 @@ export function transitionAlertHub(saved: Partial<HubState> | undefined, event: 
     if (!quiet && Object.values(state.active).some((alert) => alert.toldAt === null)) summarise();
     state.quiet = quiet;
     trace("start", "announced", null, {active: Object.keys(state.active).length});
+    remember();
     return {state, notifications, changed: true, traces};
   }
 
@@ -275,6 +287,7 @@ export function transitionAlertHub(saved: Partial<HubState> | undefined, event: 
     trace("alert", "repeated", null, {id: alert.id, repeats: alert.repeats});
   }
   state.quiet = quiet;
+  if (remember()) changed = true;
   return {state, notifications, changed, traces};
 }
 
