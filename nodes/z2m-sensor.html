@@ -65,7 +65,8 @@
     <li><code>contact</code> → <code>{source: "contact", payload: "open" | "closed"}</code> on output 3. Zigbee2MQTT's
       <code>contact</code> is <code>true</code> when the contact is made, that is <b>closed</b>; this node turns it the right
       way round. While the device is offline, <code>"unavailable"</code>. A retained contact (with retain set for the
-      device) is the door's position when last reported, so it is passed on.</li>
+      device) is the door's position when last reported, so it is passed on. After each start, its first contact is
+      passed on even if it hasn't changed, as a policy waits for a fresh reading after a restart.</li>
     <li>Only a value that changed is sent, so a battery or temperature report sends nothing.</li>
     <li>A retained occupancy or presence (with retain set for the device in Zigbee2MQTT) is never acted on: after a
       restart it is an old reading. The next report the sensor sends is passed on.</li>

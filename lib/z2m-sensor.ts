@@ -83,7 +83,10 @@ export function z2mSensorTopics(config: Z2mSensorConfig) {
 export function transitionZ2mSensor(
   saved: Partial<Z2mSensorState> | undefined,
   msg: Z2mSensorMessage,
-  config: Z2mSensorConfig
+  config: Z2mSensorConfig,
+  // No contact passed on since this start: the first is passed on even if the
+  // saved one is the same, as a policy waits for a fresh reading after a start.
+  contactFresh = false
 ) {
   const state: Z2mSensorState = {
     motion: typeof saved?.motion === "boolean" ? saved.motion : null,
@@ -97,7 +100,7 @@ export function transitionZ2mSensor(
   const light: SensorReading[] = [];
   const contact: ContactOutput[] = [];
   const reading = (value: ContactReading) => {
-    if (state.contact === value) return;
+    if (state.contact === value && !contactFresh) return;
     state.contact = value;
     contact.push({source: "contact", payload: value});
     trace("contact", "changed", null, {value});

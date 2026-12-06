@@ -40,8 +40,12 @@ const registerZ2mSensor: NodeInitializer = (RED) => {
     const topics = z2mSensorTopics(device);
     const side = deviceSide(node, broker, topics.device, [topics.device, topics.availability], trace, (msg, send) => handle(msg, send));
 
+    // Whether a contact has been passed on since this start (see contactFresh).
+    let contactSent = false;
+
     function handle(msg: InputMessage, send: Send) {
-      const result = runReducer(node, trace, (saved: Partial<Z2mSensorState> | undefined) => transitionZ2mSensor(saved, msg, device));
+      const result = runReducer(node, trace, (saved: Partial<Z2mSensorState> | undefined) => transitionZ2mSensor(saved, msg, device, !contactSent));
+      if (result.contact.length) contactSent = true;
       // Output 1: motion and presence, for occupancy fusion. Output 2: the
       // light level, for the motion lighting policy. Output 3: a door or
       // window contact, for the open too long or cover comfort policy.

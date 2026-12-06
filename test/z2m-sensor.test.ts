@@ -65,5 +65,9 @@ test("a contact: Zigbee2MQTT's true is closed, false is open; offline is unavail
   assert.deepEqual(apply(undefined, door(true, true)).contact, [{source: "contact", payload: "closed"}]);
   // A motion sensor going offline says nothing of a contact it doesn't have; no contact field, nothing.
   assert.deepEqual(apply(undefined, {topic: "z2m/hall/motion/availability", payload: "offline"}).contact, []);
+  // After a start, the first contact is passed on even if the saved one matches.
+  const saved = apply(undefined, door(false)).state;
+  assert.deepEqual(transitionZ2mSensor(saved, door(false), config, true).contact, [{source: "contact", payload: "open"}]);
+  assert.deepEqual(transitionZ2mSensor(saved, door(false), config, false).contact, []);
   assert.deepEqual(apply(undefined, report({occupancy: true})).contact, []);
 });

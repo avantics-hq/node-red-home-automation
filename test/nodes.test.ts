@@ -2392,6 +2392,31 @@ test("a zigbee2mqtt contact through the sensor's third output: open too long and
   assert.deepEqual(comfort.warnings, []);
 });
 
+test("after a restart with a context store, a zigbee2mqtt sensor passes on its first contact even if unchanged, so cover comfort reads its window", async (t) => {
+  const broker = fakeBroker();
+  builtNodes.set("broker-contact-restart", broker);
+  const sensors = runtime(registerZ2mSensor, {}, STORE);
+  const config = {id: "window-sensor", baseTopic: "z2m", friendlyName: "bedroom/window", broker: "broker-contact-restart"};
+  const contacts = (node: RuntimeNode) => (node.sent as unknown[][]).map((envelope) => envelope[2]).filter(Boolean).flat() as Array<{payload: string}>;
+  const before = new sensors.Constructor(config);
+  broker.connect();
+  broker.deliver("z2m/bedroom/window", "{\"contact\":true}");
+  assert.deepEqual(contacts(before).map(({payload}) => payload), ["closed"]);
+  await close(before);
+  const after = new sensors.Constructor(config);
+  t.after(() => close(after));
+  assert.equal((after.context().get("state") as {contact: string}).contact, "closed", "saved");
+  // The same reading after the restart: passed on, once.
+  broker.deliver("z2m/bedroom/window", "{\"contact\":true}");
+  broker.deliver("z2m/bedroom/window", "{\"contact\":true}");
+  assert.deepEqual(contacts(after).map(({payload}) => payload), ["closed"]);
+  // Cover comfort, started afresh (#313), reads its window from it.
+  const comfort = new (runtime(registerCoverComfort).Constructor)({id: "comfort-restart-contact", location: londonLocation("comfort-location-restart-contact"), facing: "180"});
+  t.after(() => close(comfort));
+  for (const msg of contacts(after)) await receive(comfort, msg as unknown as Record<string, unknown>);
+  assert.equal((comfort.context().get("state") as {contact: {state: string}}).contact.state, "closed");
+});
+
 test("open too long: a contact open for its minutes raises, a restart carries its clock on, closing clears, other input is refused", async (t) => {
   t.mock.timers.enable({apis: ["setInterval", "Date"], now: Date.UTC(2026, 6, 1, 12, 0)});
   const policies = runtime(registerOpenTooLong, {}, STORE);
