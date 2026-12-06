@@ -41,7 +41,8 @@
   <div class="form-row"><label for="node-input-severity">Severity</label><select id="node-input-severity">
     <option value="info">info</option><option value="warning">warning</option><option value="urgent">urgent</option></select></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area" placeholder="optional: a label for its alert"></div>
-  <div class="form-tips">Finished's minutes ride over a dip mid-cycle: make them longer than the appliance's longest pause.</div>
+  <div class="form-tips">Finished's minutes ride over a dip mid-cycle: make them longer than the appliance's longest pause. A
+    dishwasher draws only a few watts while drying, and a washer pauses to soak: give those 20 to 30 minutes.</div>
 </script>
 
 <script type="text/html" data-help-name="home-alerts-appliance-finished">
@@ -51,7 +52,9 @@
   <ul>
     <li><b>Running</b>: its power at or above the running watts for the running minutes, so a short blip isn't a run.</li>
     <li><b>Finished</b>: then below the finished watts for the finished minutes. A dip shorter than that (a dishwasher
-      drying, a washer soaking) is still the run.</li>
+      drying, a washer soaking) is still the run. A dishwasher draws only a few watts through its drying, and a washer pauses
+      to soak, so with the defaults (below 5 W for 5 minutes) finished may come as drying starts or mid-soak: for these,
+      set the finished minutes to 20 or 30, or the finished watts just under what drying draws.</li>
     <li>Finished raises its alert (<code>info</code> by default). It clears when acknowledged, after <b>Clear after</b>
       minutes (0: never by itself), or as the next run starts.</li>
   </ul>

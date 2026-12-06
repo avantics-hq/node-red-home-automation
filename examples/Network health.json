@@ -213,7 +213,7 @@
     "startWatts": 10,
     "startMinutes": 2,
     "idleWatts": 5,
-    "idleMinutes": 5,
+    "idleMinutes": 25,
     "clearAfterMinutes": 60,
     "severity": "info",
     "x": 490,
