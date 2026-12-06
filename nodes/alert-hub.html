@@ -26,7 +26,7 @@
         broker: {value: "", type: "mqtt-broker", required: false},
         // Its name in topics, home/<area>/alerts/...: needed to publish, no default.
         area: {value: "", validate: function (v) { return !publishing.call(this) || /[a-z0-9]/i.test(String(v || "")); }},
-        discoveryPrefix: {value: "homeassistant", required: true, validate: function (v) { var prefix = String(v || "").trim().replace(/^\/+|\/+$/g, ""); return Boolean(prefix) && !/[+#]/.test(prefix); }},
+        /* include: discovery-prefix-setting */,
         idScheme: {value: "node"}
       },
       inputs: 1,
@@ -64,18 +64,11 @@
   <div class="form-row"><label for="node-input-infoEveryMinutes">Info</label>every <input type="text" id="node-input-infoEveryMinutes" style="width: 60px;"> minutes,
     <input type="text" id="node-input-infoRepeats" style="width: 40px;"> times</div>
   <div class="form-tips">Repeats until acknowledged, at most that many times after the first; 0 minutes: never.</div>
-  <div class="form-row">
-    <label for="node-input-homeAssistant">Publish</label>
-    <select id="node-input-homeAssistant">
-      <option value="off">Don't publish</option>
-      <option value="state">MQTT state</option>
-      <option value="discovery">MQTT state and Home Assistant discovery</option>
-    </select>
-  </div>
-  <div class="form-row publish-broker"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
+  <!-- include: publish-select -->
+  <!-- include: broker-row -->
   <div class="form-row publish-broker"><label for="node-input-area">Area</label><input type="text" id="node-input-area" placeholder="its name in topics, such as house"></div>
   <div class="form-tips publish-broker">It publishes what's active and its last alert, and reads Acknowledge all, only through its broker.</div>
-  <div class="form-row publish-discovery"><label for="node-input-discoveryPrefix">Discovery prefix</label><input type="text" id="node-input-discoveryPrefix"></div>
+  <!-- include: discovery-prefix-row -->
 </script>
 
 <script type="text/html" data-help-name="home-alerts-hub">

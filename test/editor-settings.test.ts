@@ -20,7 +20,7 @@ interface Definition {
 // Runs a node's editor script against a stand-in RED and returns its
 // definition. Outside an open edit dialog, jQuery finds no inputs.
 function editorDefinition(file: string, $: unknown = () => ({length: 0})): Definition {
-  const html = readFileSync(resolve(__dirname, "../../nodes", file), "utf8");
+  const html = readFileSync(resolve(__dirname, "../nodes", file), "utf8");
   const script = /<script type="text\/javascript">([\s\S]*?)<\/script>/.exec(html)![1]!;
   let definition: Definition | undefined;
   const RED = {
@@ -40,7 +40,7 @@ function newNode(definition: Definition): Record<string, unknown> {
 }
 
 test("scene: a name another scene has, compared as in its topics, is marked in the editor", () => {
-  const html = readFileSync(resolve(__dirname, "../../nodes/scene.html"), "utf8");
+  const html = readFileSync(resolve(__dirname, "../nodes/scene.html"), "utf8");
   const script = /<script type="text\/javascript">([\s\S]*?)<\/script>/.exec(html)![1]!;
   const flow = [{id: "s1", type: "home-scene", name: "Bath"}, {id: "s2", type: "home-scene", name: "Exercise mode"}, {id: "r1", type: "home-room-lighting-controller", name: "Gym"}];
   let definition: Definition | undefined;
@@ -476,7 +476,7 @@ test("a room saved before 6.0 keeps its circadian settings through the editor, s
 // The room's editor script with a stand-in for the editor's node store: what
 // the "Create Zigbee2MQTT light nodes" button adds, links and records.
 function roomEditorWith(store: {nodes: Array<Record<string, unknown>>; links: Array<{source: unknown; sourcePort: number; target: unknown}>}) {
-  const html = readFileSync(resolve(__dirname, "../../nodes/room-controller.html"), "utf8");
+  const html = readFileSync(resolve(__dirname, "../nodes/room-controller.html"), "utf8");
   const script = /<script type="text\/javascript">([\s\S]*?)<\/script>/.exec(html)![1]!;
   let definition: (Definition & Record<string, unknown>) | undefined;
   const history: unknown[] = [];
@@ -598,7 +598,7 @@ test("7.0: a publishing node's MQTT output is removed where it was the last; the
     const definition = editorDefinition(file);
     assert.equal(definition.outputs, outputs, file);
     assert.ok(!(definition.outputLabels as string[]).some((label) => /unused/.test(label)), file);
-    const html = readFileSync(resolve(__dirname, "../../nodes", file), "utf8");
+    const html = readFileSync(resolve(__dirname, "../nodes", file), "utf8");
     const old = /HomeRenamed\.register\("[^"]+", "[^"]+", \{dropped: \{outputs: (\d+), outputLabels: (\[[^\]]*\])\}\}\);/.exec(html);
     assert.ok(old, `${file}: its name before 7.0 keeps its first output`);
     const labels = JSON.parse(old[2]!) as string[];

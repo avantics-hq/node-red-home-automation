@@ -36,7 +36,7 @@
         mode: {value: "dry-run"},
         homeAssistant: {value: "off"},
         broker: {value: "", type: "mqtt-broker", required: false},
-        discoveryPrefix: {value: "homeassistant", required: true, validate: function (v) { var prefix = String(v || "").trim().replace(/^\/+|\/+$/g, ""); return Boolean(prefix) && !/[+#]/.test(prefix); }},
+        /* include: discovery-prefix-setting */,
         idScheme: {value: "node"}
       },
       oneditprepare: function () {
@@ -104,17 +104,10 @@
   <div class="form-row"><label for="node-input-dailyCap">Moves a day</label><input type="number" id="node-input-dailyCap"></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area" placeholder="needed when publishing"></div>
   <div class="form-row"><label for="node-input-coverName">Cover name</label><input type="text" id="node-input-coverName" placeholder="needed when publishing"></div>
-  <div class="form-row">
-    <label for="node-input-homeAssistant">Publish</label>
-    <select id="node-input-homeAssistant">
-      <option value="off">Don't publish</option>
-      <option value="state">MQTT state</option>
-      <option value="discovery">MQTT state and Home Assistant discovery</option>
-    </select>
-  </div>
-  <div class="form-row publish-broker"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
+  <!-- include: publish-select -->
+  <!-- include: broker-row -->
   <div class="form-tips publish-broker">It publishes its switch and reason, and reads the switch, only through its broker.</div>
-  <div class="form-row publish-discovery"><label for="node-input-discoveryPrefix">Discovery prefix</label><input type="text" id="node-input-discoveryPrefix"></div>
+  <!-- include: discovery-prefix-row -->
 </script>
 
 <script type="text/html" data-help-name="home-cover-comfort-policy">
