@@ -1,0 +1,84 @@
+<script type="text/javascript">
+  (function () {
+    function count(max) {
+      return function (v) {
+        var text = String(v === undefined || v === null ? "" : v).trim();
+        return text === "" || (/^\d+$/.test(text) && Number(text) <= max);
+      };
+    }
+    RED.nodes.registerType("home-alerts-hub", {
+      category: "home alerts",
+      color: "#f3b567",
+      defaults: {
+        name: {value: ""},
+        // Optional: quiet hours from its bed time to its wake time.
+        houseSchedule: {value: "", type: "home-house-schedule", required: false},
+        flapMinutes: {value: 10, validate: count(1440)},
+        urgentEveryMinutes: {value: 60, validate: count(10080)},
+        urgentRepeats: {value: 3, validate: count(100)},
+        warningEveryMinutes: {value: 1440, validate: count(10080)},
+        warningRepeats: {value: 2, validate: count(100)},
+        infoEveryMinutes: {value: 0, validate: count(10080)},
+        infoRepeats: {value: 0, validate: count(100)}
+      },
+      inputs: 1,
+      outputs: 2,
+      inputLabels: "alerts (msg.alert): raised, cleared, acknowledge",
+      outputLabels: ["notifications: msg.payload text, msg.alert", "the active list (msg.payload)"],
+      icon: "font-awesome/fa-bell",
+      label: function () { return this.name || "alert hub"; },
+      paletteLabel: "alert hub"
+    });
+  })();
+</script>
+
+<script type="text/html" data-template-name="home-alerts-hub">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
+  <div class="form-row"><label for="node-input-houseSchedule">Quiet hours</label><input type="text" id="node-input-houseSchedule"></div>
+  <div class="form-tips">Quiet hours run from the house schedule's bed time to its wake time; none: no quiet hours.</div>
+  <div class="form-row"><label for="node-input-flapMinutes">Flap hold</label><input type="text" id="node-input-flapMinutes" style="width: 60px;"> minutes</div>
+  <div class="form-row"><label for="node-input-urgentEveryMinutes">Urgent</label>every <input type="text" id="node-input-urgentEveryMinutes" style="width: 60px;"> minutes,
+    <input type="text" id="node-input-urgentRepeats" style="width: 40px;"> times</div>
+  <div class="form-row"><label for="node-input-warningEveryMinutes">Warning</label>every <input type="text" id="node-input-warningEveryMinutes" style="width: 60px;"> minutes,
+    <input type="text" id="node-input-warningRepeats" style="width: 40px;"> times</div>
+  <div class="form-row"><label for="node-input-infoEveryMinutes">Info</label>every <input type="text" id="node-input-infoEveryMinutes" style="width: 60px;"> minutes,
+    <input type="text" id="node-input-infoRepeats" style="width: 40px;"> times</div>
+  <div class="form-tips">Repeats until acknowledged, at most that many times after the first; 0 minutes: never.</div>
+</script>
+
+<script type="text/html" data-help-name="home-alerts-hub">
+  <p>One place for every alert: wire policies (a <b>device health policy</b>) and your own flows into it as
+    <code>msg.alert</code>, and its first output to whatever tells you (a phone notification, a speaker, an email).
+    It decides when to tell, and keeps the list of what's active.</p>
+  <h3>Input</h3>
+  <ul>
+    <li><code>msg.alert = {kind: "raised", id, severity, title, message, area, since, source}</code>: a new id is told;
+      a raise of an id already active only updates its words. <code>severity</code> is <code>info</code>,
+      <code>warning</code> (the default) or <code>urgent</code>.</li>
+    <li><code>{kind: "cleared", id}</code>: told once it has stayed cleared for the <b>Flap hold</b>; a raise within the
+      hold carries on silently, so a device dropping out every few minutes is told once.</li>
+    <li><code>{kind: "acknowledge", id}</code> or <code>{kind: "acknowledge", all: true}</code>: stops its repeats; it
+      stays active until it clears.</li>
+  </ul>
+  <p>Anything else is refused: its status says <code>input not understood</code>, with a warning once per deploy.</p>
+  <h3>When it tells</h3>
+  <p>As an alert is raised, then again every so often until acknowledged, at most so many times: by default urgent
+    hourly, 3 times; warning daily, twice; info never. During <b>Quiet hours</b>, from the house schedule's bed time to
+    its wake time (local time), warnings and info wait and urgent goes through. At wake time it sends one summary of
+    what's still active, with a count of what was raised and cleared overnight, which isn't told on its own.</p>
+  <p>A deploy or restart tells nothing: its list goes out again, and a repeat that came due meanwhile waits a full
+    interval. The one exception: if it was down at wake time with alerts held overnight, it sends the summary it
+    missed as it starts. It keeps its alerts in its context, which a restart keeps only with a context store set in Node-RED's
+    settings.</p>
+  <h3>Outputs</h3>
+  <ol>
+    <li>Notifications: <code>msg.payload</code> a ready-made text for any notifier, <code>msg.topic</code> the alert's id
+      (or <code>summary</code>), and <code>msg.alert = {kind: "notify", reason, id, severity, title, message, area,
+      since}</code>, <code>reason</code> being <code>raised</code>, <code>repeat</code>, <code>cleared</code> or
+      <code>summary</code> (with <code>alerts</code>, the list).</li>
+    <li>The active list, on every change and at start: <code>msg.payload</code> an array of
+      <code>{id, severity, title, message, area, since, acknowledged}</code>, oldest first.</li>
+  </ol>
+  <h3>Status</h3>
+  <p><code>2 active · 1 acknowledged</code>, or <code>no alerts</code>; <code>· quiet hours</code> while they last.</p>
+</script>

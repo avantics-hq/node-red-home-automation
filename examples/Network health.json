@@ -3,7 +3,7 @@
     "id": "example-network-health-comment",
     "type": "comment",
     "name": "Network health example",
-    "info": "Every device on your Zigbee2MQTT network, online or not and its battery. Choose your broker; turn on Zigbee2MQTT's availability. It only listens: it publishes nothing. The device health policy raises an alert for each device offline or low on battery, once, and clears it when put right.",
+    "info": "Every device on your Zigbee2MQTT network, online or not and its battery. Choose your broker; turn on Zigbee2MQTT's availability. It only listens: it publishes nothing. The device health policy raises an alert for each device offline or low on battery, once, and clears it when put right. The alert hub tells each once, repeats until acknowledged, and keeps quiet overnight: wire its first output to your notifier.",
     "x": 180,
     "y": 40,
     "wires": []
@@ -49,7 +49,8 @@
     "y": 200,
     "wires": [
       [
-        "example-network-health-alerts"
+        "example-network-health-alerts",
+        "example-network-health-hub"
       ]
     ]
   },
@@ -65,6 +66,57 @@
     "targetType": "msg",
     "x": 740,
     "y": 200,
+    "wires": []
+  },
+  {
+    "id": "example-network-health-hub",
+    "type": "home-alerts-hub",
+    "name": "",
+    "houseSchedule": "",
+    "flapMinutes": 10,
+    "urgentEveryMinutes": 60,
+    "urgentRepeats": 3,
+    "warningEveryMinutes": 1440,
+    "warningRepeats": 2,
+    "infoEveryMinutes": 0,
+    "infoRepeats": 0,
+    "x": 740,
+    "y": 280,
+    "wires": [
+      [
+        "example-network-health-notify"
+      ],
+      [
+        "example-network-health-active"
+      ]
+    ]
+  },
+  {
+    "id": "example-network-health-notify",
+    "type": "debug",
+    "name": "to your notifier (msg.payload)",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 1010,
+    "y": 260,
+    "wires": []
+  },
+  {
+    "id": "example-network-health-active",
+    "type": "debug",
+    "name": "active alerts",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 970,
+    "y": 300,
     "wires": []
   },
   {

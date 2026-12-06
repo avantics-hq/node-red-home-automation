@@ -33,6 +33,7 @@ import registerZ2mSensor from "../nodes/z2m-sensor";
 import registerZ2mPower from "../nodes/z2m-power";
 import registerZ2mNetworkHealth from "../nodes/z2m-network-health";
 import registerDeviceHealthPolicy from "../nodes/device-health-policy";
+import registerAlertHub from "../nodes/alert-hub";
 import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
 import registerEverythingPresenceOne from "../nodes/everything-presence-one";
 import registerScene from "../nodes/scene";
@@ -2210,6 +2211,38 @@ test("the device health policy: network health's readings raise alerts once, a r
   const bad = new policies.Constructor({id: "device-health-bad", filter: "include", devices: ""});
   t.after(() => close(bad));
   assert.match(String(bad.errors.at(-1)), /list the devices to include/);
+});
+
+test("the alert hub: a raise is told and listed, a restart tells nothing and lists again, its timer repeats, other input is refused", async (t) => {
+  t.mock.timers.enable({apis: ["setInterval", "Date"], now: Date.UTC(2026, 6, 1, 12, 0)});
+  const hubs = runtime(registerAlertHub, {}, STORE);
+  const config = {id: "alert-hub", urgentEveryMinutes: "15", urgentRepeats: "1"};
+  const before = new hubs.Constructor(config);
+  assert.deepEqual(before.errors, []);
+  hubs.events.emit("flows:started");
+  assert.deepEqual(before.sent, [[null, {topic: "alerts", payload: []}]]);
+  const sent = await receive<unknown[]>(before, {alert: {kind: "raised", id: "zigbee:0xfake000000000002/offline", severity: "urgent", title: "hall/contact offline",
+    message: "hall/contact is offline", source: "device-health"}});
+  const [told, list] = sent[0] as [Array<{topic: string; payload: string; alert: {reason: string}}>, {payload: Array<{id: string}>}];
+  assert.deepEqual(told.map(({topic, payload, alert}) => [topic, payload, alert.reason]),
+    [["zigbee:0xfake000000000002/offline", "hall/contact offline: hall/contact is offline", "raised"]]);
+  assert.deepEqual(list.payload.map(({id}) => id), ["zigbee:0xfake000000000002/offline"]);
+  assert.deepEqual(before.statuses.at(-1), {fill: "yellow", shape: "dot", text: "1 active"});
+  await close(before);
+  // Restarted with its context: the list again, nothing told; 15 minutes on, one repeat.
+  const after = new hubs.Constructor(config);
+  t.after(() => close(after));
+  hubs.events.emit("flows:started");
+  const started = after.sent.splice(0) as Array<[unknown, {payload: unknown[]}]>;
+  assert.deepEqual(started.map(([notify, listed]) => [notify, listed.payload.length]), [[null, 1]]);
+  t.mock.timers.tick(15 * 60_000);
+  const repeats = (after.sent as Array<[Array<{alert: {reason: string}}> | null, unknown]>).flatMap(([notify]) => notify ?? []).map(({alert}) => alert.reason);
+  assert.deepEqual(repeats, ["repeat"]);
+  for (let i = 0; i < 2; i += 1) await receive(after, {payload: "hello"});
+  assert.equal(after.warnings.filter((warning) => /takes msg\.alert/.test(String(warning))).length, 1);
+  const lost = new hubs.Constructor({id: "alert-hub-lost", houseSchedule: "no-such-schedule"});
+  t.after(() => close(lost));
+  assert.match(String(lost.errors.at(-1)), /house schedule isn't running/);
 });
 
 test("an Apollo R PRO-1 through a broker: its entities, a retained baseline while online, and nothing published", async (t) => {
