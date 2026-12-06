@@ -24,6 +24,11 @@
 // observe with no report yet reads WLED's own local JSON API instead (its
 // documentation, JSON API: GET /json/state answers its state, with "on" and
 // the brightness "bri", 0-255).
+//
+// With an On preset, turning on applies that WLED preset (its colours and
+// effect, such as a Christmas tree's or a TV backlight's): WLED's JSON API
+// over MQTT, {"on": true, "ps": <id>} on <device>/api (its documentation,
+// MQTT and JSON API: "ps" applies the preset with that id).
 
 import type {TraceEntry} from "./bounded-trace";
 import {isObject, type MqttPublication} from "./mqtt-message";
@@ -40,6 +45,8 @@ export interface WledConfig {
   // The light contract's id for it, required since 7.0: it takes msg.light
   // for that target and says what it shows as msg.light readings.
   target: string;
+  // The WLED preset applied as it turns on, 1-250; null: just on.
+  onPreset: number | null;
 }
 
 export type WledPower = "on" | "off";
@@ -53,6 +60,8 @@ export interface WledState {
   // The light contract's last command: its power and id, for showsLast.
   lightOn?: boolean | null;
   lightId?: string | null;
+  // The preset its last on command applied, for its status.
+  lightPreset?: number | null;
 }
 
 export interface WledMessage {
@@ -69,7 +78,10 @@ export interface WledMessage {
 // A backlighting command, the device contract removed in 7.0: refused.
 export const BACKLIGHTING_COMMAND_REMOVED = "backlighting-command-removed";
 
-export function normaliseWledConfig(config: {deviceTopic?: unknown; host?: unknown; target?: unknown}): WledConfig {
+// WLED numbers its presets 1-250.
+export const WLED_PRESETS = {min: 1, max: 250};
+
+export function normaliseWledConfig(config: {deviceTopic?: unknown; host?: unknown; target?: unknown; onPreset?: unknown}): WledConfig {
   const deviceTopic = String(config.deviceTopic ?? "").trim().replace(/^\/+|\/+$/g, "");
   // The user's own device's: no default.
   if (!deviceTopic) throw new Error("WLED's device topic is required");
@@ -80,7 +92,12 @@ export function normaliseWledConfig(config: {deviceTopic?: unknown; host?: unkno
     throw new Error("its Target is required since 7.0: give the light's id, as the backlighting controller (Drives a light) " +
       "or a room names it; the backlighting device messages without one were removed");
   }
-  return {deviceTopic, host: address ? host(address, "WLED's host") : null, target};
+  const presetText = String(config.onPreset ?? "").trim();
+  const onPreset = presetText === "" ? null : Number(presetText);
+  if (onPreset !== null && !(Number.isInteger(onPreset) && onPreset >= WLED_PRESETS.min && onPreset <= WLED_PRESETS.max)) {
+    throw new Error(`the On preset must be a WLED preset id, ${WLED_PRESETS.min} to ${WLED_PRESETS.max}, or empty`);
+  }
+  return {deviceTopic, host: address ? host(address, "WLED's host") : null, target, onPreset};
 }
 
 // WLED's state from its local JSON API: on, and the brightness 0-255.
@@ -93,7 +110,7 @@ export async function readWledState(address: string, fetch: typeof globalThis.fe
 
 export function wledTopics(config: WledConfig) {
   const device = config.deviceTopic;
-  return {device, brightness: `${device}/g`, status: `${device}/status`};
+  return {device, brightness: `${device}/g`, status: `${device}/status`, api: `${device}/api`};
 }
 
 function text(payload: unknown): string {
@@ -112,7 +129,8 @@ export function transitionWled(
     observedAt: typeof saved?.observedAt === "string" ? saved.observedAt : null,
     online: typeof saved?.online === "boolean" ? saved.online : null,
     lightOn: typeof saved?.lightOn === "boolean" ? saved.lightOn : null,
-    lightId: typeof saved?.lightId === "string" ? saved.lightId : null
+    lightId: typeof saved?.lightId === "string" ? saved.lightId : null,
+    lightPreset: typeof saved?.lightPreset === "number" ? saved.lightPreset : null
   };
   const topics = wledTopics(config);
   const publications: MqttPublication[] = [];
@@ -158,9 +176,14 @@ export function transitionWled(
       } else {
         state.lightOn = on;
         state.lightId = id;
-        publications.push({topic: topics.device, payload: on ? "ON" : "OFF"});
+        // On, with its preset where it has one; off is just off.
+        const preset = on ? config.onPreset : null;
+        state.lightPreset = preset;
+        publications.push(preset === null
+          ? {topic: topics.device, payload: on ? "ON" : "OFF"}
+          : {topic: topics.api, payload: JSON.stringify({on: true, ps: preset})});
         lights.push({kind: "command_result", target: config.target, id, ok: true});
-        trace("light", "sent", null, {id, power: on ? "on" : "off"});
+        trace("light", "sent", null, {id, power: on ? "on" : "off", ...(preset === null ? {} : {preset})});
       }
     }
   } else if (msg.backlightingCommand !== undefined) {

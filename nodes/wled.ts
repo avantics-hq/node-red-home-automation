@@ -16,6 +16,8 @@ interface WledNodeConfig extends NodeDef {
   host?: string;
   // The light contract's id for it: required since 7.0.
   target?: string;
+  // The WLED preset applied as it turns on; empty: just on.
+  onPreset?: string | number;
   // Node-RED's mqtt-broker node, to subscribe and publish itself.
   broker?: string;
 }
@@ -81,7 +83,11 @@ const registerWled: NodeInitializer = (RED) => {
       }
       const state = result.state;
       if (state.online === false) node.status({fill: "grey", shape: "ring", text: "offline"});
-      else if (state.power) node.status({fill: state.power === "on" ? "green" : "grey", shape: "dot", text: state.power});
+      else if (state.power) {
+        // On at the preset it asked for, it says which.
+        const preset = state.power === "on" && state.lightOn === true && state.lightPreset ? ` · preset ${state.lightPreset}` : "";
+        node.status({fill: state.power === "on" ? "green" : "grey", shape: "dot", text: state.power + preset});
+      }
       if (result.read) readOverHttp();
     }
     onInput(node, (msg, send) => {
