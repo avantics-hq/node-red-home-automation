@@ -1994,6 +1994,22 @@ test("Christmas lights: a time window starts a scene, the room switches on the t
   assert.equal(window.sent.length, sent);
 });
 
+test("a time window at sunset + 20 from its Location: open after, with its status; without a Location, invalid", async (t) => {
+  // 4 Dec, London: sunset about 15:52 GMT.
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: Date.UTC(2026, 11, 4, 16, 30)});
+  const windowRuntime = runtime(registerTimeWindow);
+  const config = {id: "sunset-window", name: "Christmas", onKind: "sunset", onOffset: "20", offKind: "time", offTime: "23:30", days: "mon,tue,wed,thu,fri,sat,sun", send: "boolean"};
+  const window = new windowRuntime.Constructor({...config, location: londonLocation("sunset-location")});
+  t.after(() => close(window));
+  assert.deepEqual(window.errors, []);
+  windowRuntime.events.emit("flows:started");
+  assert.deepEqual((window.sent as Array<{payload: unknown}>).map(({payload}) => payload), [true]);
+  assert.equal((window.statuses.at(-1) as {text: string}).text, "open until 23:30");
+  const lost = new windowRuntime.Constructor({...config, id: "sunset-no-location"});
+  t.after(() => close(lost));
+  assert.match(String(lost.errors.at(-1)), /choose its Location/);
+});
+
 test("a time window ends the scene it started when its off time passed while Node-RED was down, and never one it didn't start", async (t) => {
   t.mock.timers.enable({apis: ["setTimeout", "Date"], now: new Date(2026, 11, 4, 16, 0).getTime()});
   const windowRuntime = runtime(registerTimeWindow, {}, STORE);

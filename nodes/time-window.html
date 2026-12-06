@@ -9,6 +9,26 @@
       var month = match ? MONTHS.indexOf(match[2].toLowerCase()) : -1;
       return month >= 0 && Number(match[1]) >= 1 && Number(match[1]) <= MONTH_DAYS[month];
     }
+    // A setting's value: the dialog's while it is open, else the node's.
+    // Kinds missing (a node saved before sunrise and sunset) are clock times.
+    function value(self, name) {
+      var input = $("#node-input-" + name);
+      return input.length ? input.val() : self[name];
+    }
+    function kind(self, which) {
+      var v = value(self, which + "Kind");
+      return v === "sunrise" || v === "sunset" ? v : "time";
+    }
+    function offset(v) {
+      var text = String(v === undefined || v === null ? "" : v).trim();
+      return text === "" || (/^[+-]?\d+$/.test(text) && Math.abs(Number(text)) <= 720);
+    }
+    function describe(node, which) {
+      var k = kind(node, which);
+      if (k === "time") return node[which + "Time"] || "";
+      var minutes = Number(node[which + "Offset"] || 0);
+      return k + (minutes ? (minutes > 0 ? "+" : "") + minutes : "");
+    }
     // Both dates, or neither for all year.
     function dates(other) {
       return function (v) {
@@ -22,12 +42,22 @@
       color: "#ffd27f",
       defaults: {
         name: {value: ""},
-        // No default times: they're the user's own.
-        onTime: {value: "", required: true, validate: clock},
-        offTime: {value: "", required: true, validate: function (v) {
-          var on = String($("#node-input-onTime").length ? $("#node-input-onTime").val() : this.onTime || "").trim();
-          return clock(v) && String(v).trim() !== on;
+        // Each of On and Off: a clock time (no default: the user's own), or
+        // sunrise or sunset with an offset in minutes, at its Location.
+        onKind: {value: "time", validate: function (v) {
+          return (v === undefined || v === "time" || v === "sunrise" || v === "sunset") && (kind(this, "on") === "time" && kind(this, "off") === "time" || !!value(this, "location"));
         }},
+        onTime: {value: "", validate: function (v) { return kind(this, "on") !== "time" || clock(v); }},
+        onOffset: {value: 0, validate: function (v) { return kind(this, "on") === "time" || offset(v); }},
+        offKind: {value: "time", validate: function (v) {
+          return (v === undefined || v === "time" || v === "sunrise" || v === "sunset") && (kind(this, "on") === "time" && kind(this, "off") === "time" || !!value(this, "location"));
+        }},
+        offTime: {value: "", validate: function (v) {
+          if (kind(this, "off") !== "time") return true;
+          return clock(v) && !(kind(this, "on") === "time" && String(v).trim() === String(value(this, "onTime") || "").trim());
+        }},
+        offOffset: {value: 0, validate: function (v) { return kind(this, "off") === "time" || offset(v); }},
+        location: {value: "", type: "home-location", required: false},
         days: {value: "mon,tue,wed,thu,fri,sat,sun", validate: function (v) {
           var names = String(v || "").split(",").filter(Boolean);
           return names.length > 0 && names.every(function (day) { return DAYS.indexOf(day) >= 0; });
@@ -40,9 +70,25 @@
       outputs: 1,
       outputLabels: function () { return this.send === "scene" ? "msg.scene start and end, to a scene" : "msg.payload true or false"; },
       icon: "font-awesome/fa-clock-o",
-      label: function () { return this.name || (this.onTime && this.offTime ? this.onTime + "–" + this.offTime : "time window"); },
+      label: function () {
+        var on = describe(this, "on");
+        var off = describe(this, "off");
+        return this.name || (on && off ? on + "–" + off : "time window");
+      },
       paletteLabel: "time window",
       oneditprepare: function () {
+        if (!this.onKind) $("#node-input-onKind").val("time");
+        if (!this.offKind) $("#node-input-offKind").val("time");
+        function show() {
+          ["on", "off"].forEach(function (which) {
+            var sun = $("#node-input-" + which + "Kind").val() !== "time";
+            $("#node-input-" + which + "Time").toggle(!sun);
+            $(".home-time-window-" + which + "-offset").toggle(sun);
+          });
+          $(".home-time-window-location").toggle($("#node-input-onKind").val() !== "time" || $("#node-input-offKind").val() !== "time");
+        }
+        $("#node-input-onKind, #node-input-offKind").on("change", show);
+        show();
         var days = String(this.days || "").split(",");
         DAYS.forEach(function (day) { $("#node-input-day-" + day).prop("checked", days.indexOf(day) >= 0); });
         $(".home-time-window-day").on("change", function () {
@@ -55,8 +101,15 @@
 
 <script type="text/html" data-template-name="home-house-time-window">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name" placeholder="time window"></div>
-  <div class="form-row"><label for="node-input-onTime">On time</label><input type="text" id="node-input-onTime" placeholder="16:00" style="width: 80px;">
-    <label for="node-input-offTime" style="margin-left: 20px; width: auto;">Off time</label> <input type="text" id="node-input-offTime" placeholder="23:30" style="width: 80px;"></div>
+  <div class="form-row"><label for="node-input-onKind">On</label><select id="node-input-onKind" style="width: 120px;">
+      <option value="time">clock time</option><option value="sunrise">sunrise</option><option value="sunset">sunset</option></select>
+    <input type="text" id="node-input-onTime" placeholder="16:00" style="width: 80px;">
+    <span class="home-time-window-on-offset"><input type="text" id="node-input-onOffset" placeholder="0" style="width: 60px;"> minutes</span></div>
+  <div class="form-row"><label for="node-input-offKind">Off</label><select id="node-input-offKind" style="width: 120px;">
+      <option value="time">clock time</option><option value="sunrise">sunrise</option><option value="sunset">sunset</option></select>
+    <input type="text" id="node-input-offTime" placeholder="23:30" style="width: 80px;">
+    <span class="home-time-window-off-offset"><input type="text" id="node-input-offOffset" placeholder="0" style="width: 60px;"> minutes</span></div>
+  <div class="form-row home-time-window-location"><label for="node-input-location">Location</label><input type="text" id="node-input-location"></div>
   <div class="form-row"><label>Days</label><input type="hidden" id="node-input-days">
     <span style="display: inline-flex; gap: 8px; flex-wrap: wrap;">
       <label style="width: auto;"><input type="checkbox" class="home-time-window-day" id="node-input-day-mon" style="width: auto;"> Mon</label>
@@ -73,17 +126,23 @@
     <option value="boolean">true or false (msg.payload)</option>
     <option value="scene">a scene's start and end (msg.scene)</option>
   </select></div>
-  <div class="form-tips">Local clock times. An Off time earlier than the On time closes the next morning. Leave From and To
+  <div class="form-tips">Local clock times, or sunrise or sunset with minutes after (or, negative, before) at its
+    Location. An Off earlier than the On closes the next morning. Leave From and To
     empty for all year; To before From runs across the year end.</div>
 </script>
 
 <script type="text/html" data-help-name="home-house-time-window">
-  <p>A daily window of fixed clock times: it sends as the window opens and as it closes. Christmas lights from 16:00 to
+  <p>A daily window of clock times, or of sunrise or sunset with an offset: it sends as the window opens and as it closes. Christmas lights from 16:00 to
     01:00 between 1 Dec and 6 Jan, say, or garden lighting every evening.</p>
   <h3>Settings</h3>
   <dl class="message-properties">
-    <dt>On time, Off time <span class="property-type">HH:MM</span></dt>
-    <dd>Local clock times, 24-hour. An Off time earlier than the On time closes the next day.</dd>
+    <dt>On, Off</dt>
+    <dd>Each a local clock time, 24-hour (<code>HH:MM</code>), or sunrise or sunset with an offset in minutes, after it
+      or, negative, before it (-720 to 720): on at sunset + 20, off at sunrise - 10. An Off earlier than the On closes
+      the next day: for two clock times by the clock, and with the sun by that day's times.</dd>
+    <dt>Location</dt>
+    <dd>A home location configuration node, required with sunrise or sunset: where the sun is worked out. A day with
+      no sunrise or sunset there (near the poles) doesn't open, and its status says <code>no sunset today</code>.</dd>
     <dt>Days</dt>
     <dd>The days it opens on; every day by default. An overnight window that opens on Saturday closes on Sunday.</dd>
     <dt>From, To <span class="property-type">day and month</span></dt>

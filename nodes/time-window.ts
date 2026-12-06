@@ -5,13 +5,21 @@
 // One timer to its next change, worked out again at each, so it never drifts.
 
 import type {Node, NodeDef, NodeInitializer} from "node-red";
-import {normaliseTimeWindowConfig, windowAt, windowMessage, windowStatus, type TimeWindowConfig, type WindowState} from "../lib/time-window";
+import {normaliseTimeWindowConfig, sunNote, windowAt, windowMessage, windowStatus, type TimeWindowConfig, type WindowState} from "../lib/time-window";
+import type {HomeLocation} from "./home-location";
 import {guarded, invalidConfig, onInput, whenFlowsStarted, type InputMessage, type Send} from "./adapter";
 import {inputNotice} from "./input-notice";
 
 interface TimeWindowNodeConfig extends NodeDef {
+  // "time", "sunrise" or "sunset"; missing in a node saved before them: time.
+  onKind?: string;
   onTime?: string;
+  onOffset?: string | number;
+  offKind?: string;
   offTime?: string;
+  offOffset?: string | number;
+  // A home location configuration node, for sunrise and sunset.
+  location?: string;
   // The days it opens on: sun,mon,...
   days?: string;
   // "1 Dec" and "6 Jan", or both empty for all year.
@@ -30,7 +38,9 @@ const registerTimeWindow: NodeInitializer = (RED) => {
     const node = this;
     let window: TimeWindowConfig;
     try {
-      window = normaliseTimeWindowConfig(config);
+      const location = typeof config.location === "string" && config.location
+        ? RED.nodes.getNode(config.location) as (Node & Partial<HomeLocation>) | null : null;
+      window = normaliseTimeWindowConfig(config, typeof location?.place === "function" ? location.place() : null);
     } catch (error) {
       invalidConfig(node, error);
       return;
@@ -42,7 +52,9 @@ const registerTimeWindow: NodeInitializer = (RED) => {
     let last: boolean | null = null;
 
     function show(state: WindowState, now: Date) {
-      node.status({fill: state.open ? "green" : "grey", shape: state.open ? "dot" : "ring", text: windowStatus(state, now)});
+      // Near the poles, a day with no sunrise or sunset doesn't open: it says so.
+      const note = sunNote(window, now);
+      node.status({fill: state.open ? "green" : "grey", shape: state.open ? "dot" : "ring", text: windowStatus(state, now) + (note ? ` · ${note}` : "")});
     }
 
     // Its state now, sent if it changed (or `deploy`, or asked for again).

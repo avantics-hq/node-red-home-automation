@@ -3,7 +3,7 @@
     "id": "example-christmas-comment",
     "type": "comment",
     "name": "Christmas lights example",
-    "info": "A time window starts the Christmas scene each evening from 1 Dec to 6 Jan; the scene turns on the tree (a WLED light, at its On preset) and a Zigbee socket through the room, and as the window closes hands them back, off.",
+    "info": "A time window starts the Christmas scene each evening from 20 minutes after sunset from 1 Dec to 6 Jan; the scene turns on the tree (a WLED light, at its On preset) and a Zigbee socket through the room, and as the window closes hands them back, off.",
     "x": 170,
     "y": 40,
     "wires": []
@@ -12,7 +12,7 @@
     "id": "example-christmas-window",
     "type": "home-house-time-window",
     "name": "Christmas",
-    "onTime": "16:00",
+    "onTime": "",
     "offTime": "23:30",
     "days": "mon,tue,wed,thu,fri,sat,sun",
     "fromDate": "1 Dec",
@@ -24,7 +24,12 @@
       [
         "example-christmas-scene"
       ]
-    ]
+    ],
+    "onKind": "sunset",
+    "onOffset": 20,
+    "offKind": "time",
+    "offOffset": 0,
+    "location": "example-christmas-location"
   },
   {
     "id": "example-christmas-scene",
@@ -135,5 +140,12 @@
     "willMsg": {},
     "userProps": "",
     "sessionExpiry": ""
+  },
+  {
+    "id": "example-christmas-location",
+    "type": "home-location",
+    "name": "your home",
+    "latitude": "51.5",
+    "longitude": "-0.12"
   }
 ]

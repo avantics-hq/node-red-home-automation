@@ -134,7 +134,7 @@ reference page; each group has an example flow to import.
 - [house schedule](https://avantics-hq.github.io/node-red-home-automation/node-house-schedule.html): one wake and bed time for the whole house (a configuration node).
 - [house schedule mqtt](https://avantics-hq.github.io/node-red-home-automation/node-house-schedule-mqtt.html): the house schedule in Home Assistant.
 - [home location](https://avantics-hq.github.io/node-red-home-automation/node-home-location.html): where the home is, for the sun (a configuration node).
-- [time window](https://avantics-hq.github.io/node-red-home-automation/node-time-window.html): on and off at fixed clock times, on chosen days and dates: Christmas lights, garden lighting.
+- [time window](https://avantics-hq.github.io/node-red-home-automation/node-time-window.html): on and off at clock times or around sunrise and sunset, on chosen days and dates: Christmas lights, garden lighting.
 ## Works with
 
 [Zigbee2MQTT](https://www.zigbee2mqtt.io) lights, covers, buttons, sensors and
