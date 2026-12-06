@@ -2245,6 +2245,71 @@ test("the alert hub: a raise is told and listed, a restart tells nothing and lis
   assert.match(String(lost.errors.at(-1)), /house schedule isn't running/);
 });
 
+test("the alert hub in Home Assistant: fixed entities, what's active and the last alert, Acknowledge all and by id, re-announced telling nothing, cleared when deleted", async (t) => {
+  t.mock.timers.enable({apis: ["setInterval", "Date"], now: Date.UTC(2026, 6, 1, 12, 0)});
+  const hubs = runtime(registerAlertHub, {}, STORE);
+  const {config, broker} = withBroker({id: "alert-hub-ha", area: "House", homeAssistant: "discovery"});
+  const hub = new hubs.Constructor(config);
+  t.after(() => close(hub));
+  assert.deepEqual(hub.errors, []);
+  broker.connect();
+  hubs.events.emit("flows:started");
+  await settle();
+  const entries = mqttOut(broker).filter(({topic}) => topic.endsWith("/config")).map(({topic}) => topic).sort();
+  assert.deepEqual(entries, ["homeassistant/button/nrha_alert-hub-ha_acknowledge_alerts/config", "homeassistant/sensor/nrha_alert-hub-ha_active_alerts/config",
+    "homeassistant/sensor/nrha_alert-hub-ha_last_alert/config"]);
+  const retained = (topic: string) => mqttOut(broker).filter((message) => message.topic === topic).at(-1)?.payload;
+  assert.equal(retained("home/house/alerts/active/state"), "0");
+  assert.equal(retained("home/house/alerts/last/state"), "none");
+  assert.ok(broker.subscriptions.has("home/house/alerts/acknowledge/set"));
+  // Two alerts: the count, the list, the last.
+  for (const id of ["door", "leak"]) await receive(hub, {alert: {kind: "raised", id, severity: id === "leak" ? "urgent" : "warning", title: `${id} problem`, message: `the ${id}`}});
+  assert.equal(retained("home/house/alerts/active/state"), "2");
+  assert.deepEqual((retained("home/house/alerts/active/attributes") as {alerts: Array<{id: string; acknowledged: boolean}>}).alerts.map(({id, acknowledged}) => [id, acknowledged]),
+    [["door", false], ["leak", false]]);
+  assert.equal(retained("home/house/alerts/last/state"), "leak problem: the leak");
+  // A retained press (left on the broker) acknowledges nothing.
+  broker.deliver("home/house/alerts/acknowledge/set", "all", true);
+  await settle();
+  assert.deepEqual((retained("home/house/alerts/active/attributes") as {alerts: Array<{acknowledged: boolean}>}).alerts.map(({acknowledged}) => acknowledged), [false, false]);
+  // An id that isn't active: said, once, on its status and in a warning.
+  for (let i = 0; i < 2; i += 1) broker.deliver("home/house/alerts/acknowledge/set", "lek");
+  await settle();
+  assert.equal(hub.warnings.filter((warning) => /^acknowledge: no active alert lek/.test(String(warning))).length, 1);
+  assert.match((hub.statuses.at(-1) as {text: string}).text, /acknowledge: no active alert lek$/);
+  // Home Assistant acknowledges one by id, then all with the button.
+  broker.deliver("home/house/alerts/acknowledge/set", "leak");
+  await settle();
+  assert.deepEqual((retained("home/house/alerts/active/attributes") as {alerts: Array<{acknowledged: boolean}>}).alerts.map(({acknowledged}) => acknowledged), [false, true]);
+  broker.deliver("home/house/alerts/acknowledge/set", "all");
+  await settle();
+  assert.deepEqual((retained("home/house/alerts/active/attributes") as {alerts: Array<{acknowledged: boolean}>}).alerts.map(({acknowledged}) => acknowledged), [true, true]);
+  // Home Assistant comes back, then the broker reconnects: announced again, nobody told.
+  const told = () => (hub.sent as Array<[unknown[] | null, unknown]>).flatMap(([notify]) => notify ?? []).length;
+  const before = told();
+  const from = broker.published.length;
+  broker.deliver("homeassistant/status", "online");
+  broker.disconnect();
+  broker.connect();
+  await settle();
+  assert.equal(told(), before);
+  assert.ok(mqttOut(broker, from).some(({topic, payload}) => topic === "home/house/alerts/active/state" && payload === "2"));
+  // Deleted: its entities and state cleared.
+  const deleted = new hubs.Constructor({...config, id: "alert-hub-gone"});
+  hubs.events.emit("flows:started");
+  await settle();
+  hubs.flowNodeIds.delete("alert-hub-gone");
+  const cleared = await stopped(deleted, broker, true);
+  const emptied = cleared.filter(({payload, retain}) => payload === "" && retain).map(({topic}) => topic);
+  for (const topic of ["homeassistant/button/nrha_alert-hub-gone_acknowledge_alerts/config", "homeassistant/sensor/nrha_alert-hub-gone_active_alerts/config",
+    "homeassistant/sensor/nrha_alert-hub-gone_last_alert/config", "home/house/alerts/active/state", "home/house/alerts/active/attributes",
+    "home/house/alerts/last/state", "home/house/alerts/last/attributes", "home/house/alerts/availability"]) assert.ok(emptied.includes(topic), topic);
+  // Publishing needs an area.
+  const nameless = new hubs.Constructor(withBroker({id: "alert-hub-nameless", homeAssistant: "state"}).config);
+  t.after(() => close(nameless));
+  assert.equal(nameless.errors.length, 1);
+});
+
 test("an Apollo R PRO-1 through a broker: its entities, a retained baseline while online, and nothing published", async (t) => {
   const broker = fakeBroker();
   builtNodes.set("broker-esphome", broker);

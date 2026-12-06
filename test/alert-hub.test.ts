@@ -5,6 +5,7 @@ process.env.TZ = "Europe/London";
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import {alertHubInbound, alertHubStateOutputs} from "../lib/alert-hub-publishing";
 import {activeList, normaliseAlertHubConfig, notificationText, transitionAlertHub, type HubEvent, type HubState, type QuietHours} from "../lib/alert-hub";
 
 const config = normaliseAlertHubConfig({});
@@ -82,6 +83,8 @@ test("repeats per severity, capped; acknowledging stops them without clearing; i
   quiet.at(day(5, 1), {kind: "alert", alert: {kind: "acknowledge", all: true}});
   assert.ok(activeList(quiet.state).every(({acknowledged}) => acknowledged));
   assert.throws(() => quiet.at(day(6), {kind: "alert", alert: {kind: "acknowledge"}}), /needs an id, or all/);
+  assert.deepEqual(quiet.at(day(6), {kind: "alert", alert: {kind: "acknowledge", id: "lek"}}).unknown, ["lek"]);
+  assert.deepEqual(quiet.at(day(6), {kind: "alert", alert: {kind: "acknowledge", id: "leak"}}).unknown, [], "already acknowledged: quiet");
   assert.throws(() => quiet.at(day(6), {kind: "alert", alert: {kind: "panic", id: "x"}}), /raised, cleared or acknowledge/);
 });
 
@@ -162,4 +165,27 @@ test("down at wake: a start after it sends the summary it missed, once; a start 
   jump.at(day(2, 1, 2), tick);
   const state = {...jump.state, quiet: false};
   assert.deepEqual(transitionAlertHub(state, tick, config, night, day(9, 0, 2)).notifications.map((n) => n.reason), ["summary"]);
+});
+
+test("Home Assistant's side: the acknowledge set topic reads all or an id; the last notification is kept, a start's summary too", () => {
+  const publishing = {topicRoot: "home", area: "House", publishState: true, discovery: true, discoveryPrefix: "homeassistant", nodeId: "hub", idScheme: "node" as const};
+  assert.deepEqual(alertHubInbound({topic: "home/house/alerts/acknowledge/set", payload: "all"}, publishing)?.acknowledge, {kind: "acknowledge", all: true});
+  assert.deepEqual(alertHubInbound({topic: "home/house/alerts/acknowledge/set", payload: Buffer.from(" zigbee:0xfake000000000002/offline ")}, publishing)?.acknowledge,
+    {kind: "acknowledge", id: "zigbee:0xfake000000000002/offline"});
+  assert.equal(alertHubInbound({topic: "home/house/alerts/acknowledge/set", payload: "all", retain: true}, publishing)?.traces[0]?.reason, "retained-message");
+  assert.equal(alertHubInbound({topic: "home/house/alerts/acknowledge/set", payload: " "}, publishing)?.traces[0]?.reason, "empty");
+  assert.equal(alertHubInbound({topic: "home/house/other", payload: "all"}, publishing), null);
+  assert.equal(alertHubInbound({topic: "home/house/alerts/acknowledge/set", payload: "all"}, {...publishing, publishState: false, discovery: false}), null);
+  // The last notification, and a long one cut to Home Assistant's 255.
+  const hub = runner(night);
+  hub.at(day(12), raised("door", "warning", "x".repeat(300)));
+  assert.equal(hub.state.last?.reason, "raised");
+  const outputs = alertHubStateOutputs(publishing, {active: activeList(hub.state), last: hub.state.last});
+  assert.equal(outputs.find(({topic}) => topic === "home/house/alerts/last/state")?.payload.length, 255);
+  // Held overnight, down at wake: the start's summary is the last.
+  const late = runner(night);
+  late.at(day(22), tick);
+  late.at(day(2, 0, 2), raised("window"));
+  late.at(day(8, 0, 2), {kind: "start"});
+  assert.equal(late.state.last?.reason, "summary");
 });

@@ -89,7 +89,12 @@
       [
         "example-network-health-active"
       ]
-    ]
+    ],
+    "homeAssistant": "off",
+    "broker": "example-mqtt-broker",
+    "area": "house",
+    "discoveryPrefix": "homeassistant",
+    "idScheme": "node"
   },
   {
     "id": "example-network-health-notify",
