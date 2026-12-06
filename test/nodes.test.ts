@@ -2448,6 +2448,24 @@ test("appliance finished: a plug's power through a run raises once it has finish
   assert.match(String(nameless.errors.at(-1)), /give it a Name/);
 });
 
+test("appliance finished with Input state: a flow's running and finished raise its alert; power is refused, and a state in power mode, each said", async (t) => {
+  t.mock.timers.enable({apis: ["setInterval", "Date"], now: Date.UTC(2026, 6, 1, 12, 0)});
+  const policies = runtime(registerApplianceFinished, {}, STORE);
+  const washer = new policies.Constructor({id: "washer-state", name: "Washer", input: "state"});
+  const plug = new policies.Constructor({id: "washer-power", name: "Washer"});
+  for (const node of [washer, plug]) t.after(() => close(node));
+  assert.deepEqual([washer.errors, plug.errors], [[], []]);
+  policies.events.emit("flows:started");
+  assert.deepEqual(await receive(washer, {payload: "running"}), []);
+  t.mock.timers.tick(45 * 60_000);
+  const done = await receive<unknown[]>(washer, {source: "state", payload: "finished"});
+  assert.deepEqual((done[0]![0] as Array<{alert: {kind: string; message: string}}>).map(({alert}) => [alert.kind, alert.message]), [["raised", "Washer has finished, after 45 minutes"]]);
+  for (let i = 0; i < 2; i += 1) await receive(washer, {power: {kind: "observed", watts: 5}});
+  assert.equal(washer.warnings.filter((warning) => /follows its reported state/.test(String(warning))).length, 1);
+  for (let i = 0; i < 2; i += 1) await receive(plug, {payload: "finished"});
+  assert.equal(plug.warnings.filter((warning) => /follows its power/.test(String(warning))).length, 1);
+});
+
 test("a zigbee2mqtt leak sensor into the leak policy: wet raises urgent at once, latched across a restart, cleared only dry and by a person", async (t) => {
   const broker = fakeBroker();
   builtNodes.set("broker-leak", broker);
