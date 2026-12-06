@@ -1,0 +1,51 @@
+<script type="text/javascript">
+  RED.nodes.registerType("home-alerts-leak", {
+    category: "home alerts",
+    color: "#f3b567",
+    defaults: {
+      // Required: it titles the alert ("Under the sink leak").
+      name: {value: "", required: true, validate: function (v) { return String(v || "").trim() !== ""; }},
+      area: {value: ""},
+      severity: {value: "urgent", validate: function (v) { return v === undefined || v === "info" || v === "warning" || v === "urgent"; }}
+    },
+    inputs: 1,
+    outputs: 1,
+    inputLabels: "the leak sensor (msg.payload wet, dry, unavailable), or \"clear\" from a person",
+    outputLabels: ["alerts raised and cleared (msg.alert)"],
+    icon: "font-awesome/fa-tint",
+    label: function () { return this.name ? this.name + " leak" : "leak"; },
+    paletteLabel: "leak"
+  });
+</script>
+
+<script type="text/html" data-template-name="home-alerts-leak">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name" placeholder="Under the sink"></div>
+  <div class="form-row"><label for="node-input-severity">Severity</label><select id="node-input-severity">
+    <option value="info">info</option><option value="warning">warning</option><option value="urgent">urgent</option></select></div>
+  <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area" placeholder="optional: a label for its alert"></div>
+  <div class="form-tips">Its alert stays until the sensor reads dry and a person sends <code>"clear"</code>: an inject node, or a Home
+    Assistant button through MQTT.</div>
+</script>
+
+<script type="text/html" data-help-name="home-alerts-leak">
+  <p>Raises an urgent alert the moment a leak sensor reads wet, and keeps it until the sensor reads dry <i>and</i> a person
+    clears it: water left behind matters even after the sensor dries. Acknowledging it at the <b>alert hub</b> only stops
+    its repeats. One node per sensor; wire a <b>zigbee2mqtt sensor</b>'s output 3 into it, and its output to an alert hub.</p>
+  <h3>Input</h3>
+  <ul>
+    <li>The sensor: <code>msg.payload</code> <code>"wet"</code>, <code>"dry"</code> or <code>"unavailable"</code>, or
+      <code>true</code> (wet) and <code>false</code> (dry). Unavailable raises nothing and clears nothing.</li>
+    <li>A person: <code>msg.payload = "clear"</code>, once it has dealt with it. While the sensor still reads wet (or hasn't
+      read dry since), a clear is refused: its status says <code>clear refused: still wet</code>, with a warning once per
+      deploy.</li>
+  </ul>
+  <p>Anything else is refused: <code>input not understood</code>, with a warning once per deploy. The alert is kept in its
+    context, so a restart keeps it latched; that needs a context store set in Node-RED's settings.</p>
+  <h3>Output</h3>
+  <p><code>msg.alert = {kind, id, severity, title, message, area, since, source}</code>: id <code>leak:&lt;node id&gt;</code>,
+    severity <code>urgent</code> by default (the hub tells it even in quiet hours), message <code>Water detected: Under the
+    sink is wet</code>, source <code>leak</code>.</p>
+  <h3>Status</h3>
+  <p><code>WET: alert raised</code> (red), <code>dry: clear the alert when it's dealt with</code> (yellow), <code>dry</code>
+    (green), <code>sensor unavailable</code>, or <code>waiting for the sensor</code>.</p>
+</script>

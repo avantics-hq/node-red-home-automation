@@ -334,7 +334,7 @@ test("the zigbee2mqtt sensor needs a broker and its device, defaults occupancy t
   assert.deepEqual([valid("friendlyName", ""), valid("friendlyName", "hall/motion"), valid("occupancyIs", "presence"), valid("occupancyIs", "radar")],
     [false, true, true, false]);
   assert.deepEqual([definition.outputs, definition.outputLabels],
-    [3, ["motion and presence, to occupancy fusion", "light level, to the motion lighting policy", "a door or window contact, to open too long or cover comfort"]]);
+    [3, ["motion and presence, to occupancy fusion", "light level, to the motion lighting policy", "a door or window contact, or a leak, to open too long, cover comfort or leak"]]);
 });
 
 test("the zigbee2mqtt power node needs a broker and its plug; a scene's End below is optional, and valid when a saved scene lacks it", () => {

@@ -67,7 +67,18 @@ test("a contact: Zigbee2MQTT's true is closed, false is open; offline is unavail
   assert.deepEqual(apply(undefined, {topic: "z2m/hall/motion/availability", payload: "offline"}).contact, []);
   // After a start, the first contact is passed on even if the saved one matches.
   const saved = apply(undefined, door(false)).state;
-  assert.deepEqual(transitionZ2mSensor(saved, door(false), config, true).contact, [{source: "contact", payload: "open"}]);
-  assert.deepEqual(transitionZ2mSensor(saved, door(false), config, false).contact, []);
+  assert.deepEqual(transitionZ2mSensor(saved, door(false), config, {contact: true}).contact, [{source: "contact", payload: "open"}]);
+  assert.deepEqual(transitionZ2mSensor(saved, door(false), config, {contact: false}).contact, []);
   assert.deepEqual(apply(undefined, report({occupancy: true})).contact, []);
+});
+
+test("a leak: Zigbee2MQTT's water_leak true is wet; offline is unavailable; only a change, but the first after a start", () => {
+  let result = apply(undefined, report({water_leak: true, battery: 80}));
+  assert.deepEqual([result.leak, result.contact], [[{source: "leak", payload: "wet"}], []]);
+  result = apply(result.state, report({water_leak: false}));
+  assert.deepEqual(result.leak, [{source: "leak", payload: "dry"}]);
+  assert.deepEqual(apply(result.state, report({water_leak: false})).leak, []);
+  assert.deepEqual(transitionZ2mSensor(result.state, report({water_leak: false}), config, {leak: true}).leak, [{source: "leak", payload: "dry"}]);
+  assert.deepEqual(apply(result.state, {topic: "z2m/hall/motion/availability", payload: "offline"}).leak, [{source: "leak", payload: "unavailable"}]);
+  assert.deepEqual(apply(undefined, {topic: "z2m/hall/motion/availability", payload: "offline"}).leak, [], "a device with no leak");
 });

@@ -78,7 +78,7 @@ safety timer, a plug's power dropping, a wall switch or the room going vacant.
 
 ## Included nodes
 
-Thirty-nine nodes in six groups of the Node-RED palette. Each links to its
+Forty nodes in six groups of the Node-RED palette. Each links to its
 reference page; each group has an example flow to import.
 
 **Home lighting**
@@ -130,6 +130,7 @@ reference page; each group has an example flow to import.
 - [alert hub](https://avantics-hq.github.io/node-red-home-automation/node-alert-hub.html): every alert in one place: told once, repeated until acknowledged, quiet at night.
 - [open too long](https://avantics-hq.github.io/node-red-home-automation/node-open-too-long.html): an alert when a door or window stays open too long, or is open at bedtime.
 - [appliance finished](https://avantics-hq.github.io/node-red-home-automation/node-appliance-finished.html): an alert when the dishwasher or washing machine has finished, from its plug's power.
+- [leak](https://avantics-hq.github.io/node-red-home-automation/node-leak.html): an urgent alert the moment a leak sensor reads wet, until a person clears it.
 
 **Home house**
 

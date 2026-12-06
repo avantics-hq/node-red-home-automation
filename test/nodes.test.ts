@@ -36,6 +36,7 @@ import registerDeviceHealthPolicy from "../nodes/device-health-policy";
 import registerAlertHub from "../nodes/alert-hub";
 import registerOpenTooLong from "../nodes/open-too-long";
 import registerApplianceFinished from "../nodes/appliance-finished";
+import registerLeak from "../nodes/leak";
 import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
 import registerEverythingPresenceOne from "../nodes/everything-presence-one";
 import registerScene from "../nodes/scene";
@@ -2445,6 +2446,35 @@ test("appliance finished: a plug's power through a run raises once it has finish
   const nameless = new policies.Constructor({id: "nameless-appliance"});
   t.after(() => close(nameless));
   assert.match(String(nameless.errors.at(-1)), /give it a Name/);
+});
+
+test("a zigbee2mqtt leak sensor into the leak policy: wet raises urgent at once, latched across a restart, cleared only dry and by a person", async (t) => {
+  const broker = fakeBroker();
+  builtNodes.set("broker-leak", broker);
+  const sensor = new (runtime(registerZ2mSensor).Constructor)({id: "sink-sensor", baseTopic: "z2m", friendlyName: "kitchen/leak", broker: "broker-leak"});
+  const leaks = runtime(registerLeak, {}, STORE);
+  const before = new leaks.Constructor({id: "sink-leak", name: "Under the sink"});
+  for (const node of [sensor]) t.after(() => close(node));
+  assert.deepEqual([sensor.errors, before.errors], [[], []]);
+  broker.connect();
+  broker.deliver("z2m/kitchen/leak", "{\"water_leak\":true,\"battery\":100}");
+  const third = (sensor.sent as unknown[][]).map((envelope) => envelope[2]).filter(Boolean).flat() as Array<Record<string, unknown>>;
+  assert.deepEqual(third, [{topic: "kitchen/leak", source: "leak", payload: "wet"}]);
+  const sent = await receive<unknown[]>(before, third[0]!);
+  assert.deepEqual((sent[0]![0] as Array<{alert: {kind: string; severity: string}}>).map(({alert}) => [alert.kind, alert.severity]), [["raised", "urgent"]]);
+  await close(before);
+  // Restarted: still latched, and says so.
+  const after = new leaks.Constructor({id: "sink-leak", name: "Under the sink"});
+  t.after(() => close(after));
+  assert.deepEqual(after.statuses.at(-1), {fill: "red", shape: "dot", text: "WET: alert raised"});
+  // A clear while wet: refused, said once.
+  for (let i = 0; i < 2; i += 1) assert.deepEqual(await receive(after, {payload: "clear"}), []);
+  assert.equal(after.warnings.filter((warning) => /can't be cleared while the sensor is still wet/.test(String(warning))).length, 1);
+  await receive(after, {payload: "dry"});
+  const cleared = await receive<unknown[]>(after, {payload: "clear"});
+  assert.deepEqual((cleared[0]![0] as Array<{alert: {kind: string}}>).map(({alert}) => alert.kind), ["cleared"]);
+  for (let i = 0; i < 2; i += 1) await receive(after, {payload: "damp"});
+  assert.equal(after.warnings.filter((warning) => /a leak policy takes/.test(String(warning))).length, 1);
 });
 
 test("open too long: a contact open for its minutes raises, a restart carries its clock on, closing clears, other input is refused", async (t) => {

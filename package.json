@@ -101,7 +101,8 @@
       "home-alerts-device-health-policy": "dist/nodes/device-health-policy.js",
       "home-alerts-hub": "dist/nodes/alert-hub.js",
       "home-alerts-open-too-long": "dist/nodes/open-too-long.js",
-      "home-alerts-appliance-finished": "dist/nodes/appliance-finished.js"
+      "home-alerts-appliance-finished": "dist/nodes/appliance-finished.js",
+      "home-alerts-leak": "dist/nodes/leak.js"
     }
   },
   "devDependencies": {
