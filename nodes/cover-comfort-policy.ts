@@ -253,7 +253,9 @@ const registerCoverComfortPolicy: NodeInitializer = (RED) => {
         process({kind: "temperature", scope: kind === "room-temperature" ? "room" : "outdoor", celsius}, send);
         return;
       }
-      if (kind === "window") {
+      // A window contact: "window" from a flow, or "contact" from a
+      // zigbee2mqtt sensor's contact output.
+      if (kind === "window" || kind === "contact") {
         const state = contactReading(msg.payload);
         if (state === null) {
           tell("window-unreadable", `window must be "open", "closed", "unavailable", true or false in msg.payload, not ${JSON.stringify(msg.payload)}`,
@@ -272,7 +274,7 @@ const registerCoverComfortPolicy: NodeInitializer = (RED) => {
         return;
       }
       tell("unknown-input", "not a cover comfort input: send the cover controller's state output, or msg.source " +
-        '"room-temperature", "outdoor-temperature", "window" or "enabled" with msg.payload', "input not understood", {source: kind || null});
+        '"room-temperature", "outdoor-temperature", "window" (or "contact") or "enabled" with msg.payload', "input not understood", {source: kind || null});
     }
 
     onInput(node, (msg, send) => {

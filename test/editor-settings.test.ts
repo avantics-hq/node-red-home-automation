@@ -326,7 +326,7 @@ test("each ESPHome device node needs a broker and its device name, has no model 
   }
 });
 
-test("the zigbee2mqtt sensor needs a broker and its device, defaults occupancy to motion, and labels its two outputs", () => {
+test("the zigbee2mqtt sensor needs a broker and its device, defaults occupancy to motion, and labels its three outputs", () => {
   const definition = editorDefinition("z2m-sensor.html");
   assert.deepEqual([definition.defaults.broker!.type, definition.defaults.broker!.required, definition.defaults.friendlyName!.value,
     definition.defaults.baseTopic!.value, definition.defaults.occupancyIs!.value], ["mqtt-broker", true, "", "zigbee2mqtt", "motion"]);
@@ -334,7 +334,7 @@ test("the zigbee2mqtt sensor needs a broker and its device, defaults occupancy t
   assert.deepEqual([valid("friendlyName", ""), valid("friendlyName", "hall/motion"), valid("occupancyIs", "presence"), valid("occupancyIs", "radar")],
     [false, true, true, false]);
   assert.deepEqual([definition.outputs, definition.outputLabels],
-    [2, ["motion and presence, to occupancy fusion", "light level, to the motion lighting policy"]]);
+    [3, ["motion and presence, to occupancy fusion", "light level, to the motion lighting policy", "a door or window contact, to open too long or cover comfort"]]);
 });
 
 test("the zigbee2mqtt power node needs a broker and its plug; a scene's End below is optional, and valid when a saved scene lacks it", () => {
