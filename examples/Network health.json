@@ -3,7 +3,7 @@
     "id": "example-network-health-comment",
     "type": "comment",
     "name": "Network health example",
-    "info": "Every device on your Zigbee2MQTT network, online or not and its battery. Choose your broker; turn on Zigbee2MQTT's availability. It only listens: it publishes nothing.",
+    "info": "Every device on your Zigbee2MQTT network, online or not and its battery. Choose your broker; turn on Zigbee2MQTT's availability. It only listens: it publishes nothing. The device health policy raises an alert for each device offline or low on battery, once, and clears it when put right.",
     "x": 180,
     "y": 40,
     "wires": []
@@ -18,7 +18,8 @@
     "y": 120,
     "wires": [
       [
-        "example-network-health-debug"
+        "example-network-health-debug",
+        "example-network-health-policy"
       ]
     ]
   },
@@ -34,6 +35,36 @@
     "targetType": "msg",
     "x": 510,
     "y": 120,
+    "wires": []
+  },
+  {
+    "id": "example-network-health-policy",
+    "type": "home-alerts-device-health-policy",
+    "name": "",
+    "area": "",
+    "filter": "all",
+    "devices": "",
+    "severity": "warning",
+    "x": 490,
+    "y": 200,
+    "wires": [
+      [
+        "example-network-health-alerts"
+      ]
+    ]
+  },
+  {
+    "id": "example-network-health-alerts",
+    "type": "debug",
+    "name": "alerts (msg.alert)",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "alert",
+    "targetType": "msg",
+    "x": 740,
+    "y": 200,
     "wires": []
   },
   {
