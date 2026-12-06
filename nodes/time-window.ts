@@ -32,6 +32,10 @@ interface TimeWindowNodeConfig extends NodeDef {
   send?: string;
 }
 
+// A start whose timer fires later than this (the host asleep, the event loop
+// stalled) is skipped, as a start missed while Node-RED was down is.
+const LATE_START_MS = 5 * 60_000;
+
 // setTimeout's longest wait, about 24.8 days: a later change is waited for in steps.
 const MAX_WAIT_MS = 2_147_483_647;
 
@@ -57,12 +61,14 @@ const registerTimeWindow: NodeInitializer = (RED) => {
     function show(state: WindowState, now: Date) {
       // Near the poles, a day with no sunrise or sunset doesn't open: it says so.
       const note = sunNote(window, now);
-      node.status({fill: state.open ? "green" : "grey", shape: state.open ? "dot" : "ring", text: windowStatus(state, now, window.mode) + (note ? ` · ${note}` : "")});
+      const notes = [note, window.mode === "start" ? skipped : null].filter(Boolean);
+      node.status({fill: state.open ? "green" : "grey", shape: state.open ? "dot" : "ring", text: windowStatus(state, now, window.mode) + notes.map((text) => ` · ${text}`).join("")});
     }
 
     // Its state now, sent if it changed (or `deploy`, or asked for again).
-    // Start only: the start its timer waits for.
+    // Start only: the start its timer waits for, and the last one skipped as late.
     let due: Date | null = null;
+    let skipped: string | null = null;
 
     function check(send: Send, deploy: boolean, again = false) {
       const now = new Date();
@@ -70,7 +76,17 @@ const registerTimeWindow: NodeInitializer = (RED) => {
       if (window.mode === "start") {
         // Its moment has come: one start. Never as the flows start, so a
         // restart never starts anything again.
-        if (!deploy && due && now >= due) send(startMessage(window, state.next, now, name));
+        if (!deploy && due && now >= due) {
+          const late = now.getTime() - due.getTime();
+          if (late <= LATE_START_MS) {
+            send(startMessage(window, state.next, now, name));
+            skipped = null;
+          } else {
+            const at = `${String(due.getHours()).padStart(2, "0")}:${String(due.getMinutes()).padStart(2, "0")}`;
+            skipped = `skipped the ${at} start: ${Math.round(late / 60_000)} min late`;
+            node.warn(`${skipped} (the host asleep or busy?): a start isn't sent more than ${LATE_START_MS / 60_000} minutes late`);
+          }
+        }
         due = state.next;
       } else if (deploy || again || state.open !== last) {
         // A scene it started and hasn't ended (the off time passed while

@@ -2017,6 +2017,16 @@ test("a time window's On start send nothing: a restart inside the window sends n
   t.mock.timers.tick(new Date(2026, 2, 30, 7, 0).getTime() - new Date(2026, 2, 27, 7, 0).getTime());
   assert.equal(kettle.sent.length, 2);
   assert.equal((kettle.sent.at(-1) as {window: {at: string}}).window.at, new Date(2026, 2, 30, 7, 0).toISOString());
+  // The host asleep through Tuesday's 07:00: woken at 09:00, the start is skipped, and said.
+  t.mock.timers.setTime(new Date(2026, 2, 31, 9, 0).getTime());
+  t.mock.timers.tick(1);
+  assert.equal(kettle.sent.length, 2, "no start two hours late");
+  assert.match((kettle.statuses.at(-1) as {text: string}).text, /^next start 07:00 Wed · skipped the 07:00 start: 120 min late$/);
+  assert.equal(kettle.warnings.filter((warning) => /skipped the 07:00 start/.test(String(warning))).length, 1);
+  // Wednesday's, on time: sent, and the note goes.
+  t.mock.timers.tick(new Date(2026, 3, 1, 7, 0).getTime() - Date.now());
+  assert.equal(kettle.sent.length, 3);
+  assert.equal((kettle.statuses.at(-1) as {text: string}).text, "next start 07:00 Thu");
   // Refresh in start only: refused, said.
   await receive(kettle, {payload: "refresh"});
   assert.equal(kettle.warnings.filter((warning) => /start-only time window has no state/.test(String(warning))).length, 1);

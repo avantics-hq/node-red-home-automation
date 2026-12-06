@@ -170,7 +170,8 @@
     <dd><b>window</b> (the default): on at On, off at Off. <b>start only</b>: one message at each On (<code>true</code>,
       or a scene's start), on its days and dates, and nothing else: no Off, nothing as the flows start, and
       <code>"refresh"</code> isn't used. For things that are started, not held: a coffee machine, a watering run. A
-      start missed while Node-RED was down isn't sent late.</dd>
+      start missed while Node-RED was down isn't sent late, nor one more than 5 minutes late (the host asleep): its
+      status says <code>skipped the 07:00 start: 120 min late</code>, with a warning.</dd>
     <dt>On start</dt>
     <dd>A window, as the flows start (a deploy or restart): <b>send its state</b> (the default), or <b>send nothing</b>,
       for something that mustn't start again on a restart inside the window. With send nothing it still ends a scene it
