@@ -17,6 +17,11 @@
 //   a context store) doesn't raise it again.
 // - An alert is keyed on the device's IEEE address (zigbee:<ieee>/offline),
 //   so a rename in Zigbee2MQTT only changes its title.
+// - At a restart (a deploy) what it has raised is judged again against its
+//   current settings: a device it no longer watches (excluded, say) clears
+//   what it raised for it. A device offline long enough sends no further
+//   health reading, so without this an exclusion would never clear a stale
+//   alert.
 
 import {alertText, cleared, raised, severitySetting, type Alert, type AlertSeverity, type AlertSubject} from "./alert";
 import type {TraceEntry} from "./bounded-trace";
@@ -37,6 +42,11 @@ interface Raised {
   title: string;
   message: string;
   since: string;
+  // Who raised it, so a restart can judge it again against the settings.
+  // Entries raised before these were kept have neither, and are parsed from
+  // the id and title instead.
+  name?: string;
+  ieee?: string;
 }
 
 export interface DeviceHealthState {
@@ -97,7 +107,7 @@ export function transitionDeviceHealth(saved: Partial<DeviceHealthState> | undef
     // Already raised: nothing new, however the battery drifts. Under a new
     // name (a rename), raised again with the same id: an update.
     if (before && before.title === title) return;
-    state.raised[alertId] = {title, message: body, since};
+    state.raised[alertId] = {title, message: body, since, name, ieee};
     alerts.push(raised(subject(alertId, title), body, since));
     trace("alert", before ? "updated" : "raised", null, {id: alertId});
   };
@@ -140,6 +150,38 @@ export function transitionDeviceHealth(saved: Partial<DeviceHealthState> | undef
     clear(batteryId, battery !== null ? `${name}'s battery is at ${Math.round(battery)}%` : `${name}'s battery is no longer low`);
   }
   return {state, alerts, traces};
+}
+
+// Judges what it has raised again against its settings, once at a restart (a
+// deploy): a device it no longer watches clears what was raised for it. A
+// device offline long enough sends no health reading to do this itself, so
+// without it an exclusion would leave a stale alert raised forever. An entry
+// whose device cannot be made out (no IEEE to judge by) is left alone.
+export function reconcileDeviceHealth(saved: Partial<DeviceHealthState> | undefined, config: DeviceHealthConfig) {
+  const state: DeviceHealthState = {raised: saved?.raised && typeof saved.raised === "object" ? {...saved.raised} : {}};
+  const alerts: Alert[] = [];
+  const traces: TraceEntry[] = [];
+  const trace = (event: string, outcome: string, reason: string | null = null, details: Record<string, unknown> = {}) =>
+    traces.push({event, outcome, reason, details});
+  for (const [alertId, entry] of Object.entries(state.raised)) {
+    const ieee = entry.ieee ?? (alertId.startsWith("zigbee:") ? alertId.slice("zigbee:".length).split("/")[0] : undefined);
+    if (ieee === undefined || ieee === "") continue;
+    const name = entry.name ?? titleName(entry.title);
+    if (judged(config, name, ieee)) continue;
+    delete state.raised[alertId];
+    alerts.push(cleared({id: alertId, severity: config.severity, title: entry.title, area: config.area || null, source: "device-health"},
+      `${name} is no longer watched`, entry.since));
+    trace("alert", "cleared", null, {id: alertId});
+  }
+  return {state, alerts, traces};
+}
+
+// The device's name from an alert's title ("<name> offline", "<name> battery
+// low"), for entries raised before name and ieee were kept.
+function titleName(title: string): string {
+  return title.endsWith(" offline") ? title.slice(0, -" offline".length)
+    : title.endsWith(" battery low") ? title.slice(0, -" battery low".length)
+    : title;
 }
 
 // Its status: what's active.

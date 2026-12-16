@@ -80,6 +80,27 @@ test("the device health policy: network health's readings raise alerts once, a r
   assert.match(String(bad.errors.at(-1)), /list the devices to include/);
 });
 
+test("the device health policy at a restart: what it raised is judged again, so an exclusion clears a stale alert no reading would", async (t) => {
+  const policies = runtime(registerDeviceHealthPolicy, {}, STORE);
+  const reading = {topic: "office/light/lamp", payload: false, health: {kind: "device", id: "zigbee:0xfake0000000000ff", ieee: "0xfake0000000000ff",
+    name: "office/light/lamp", batteryPowered: true, online: false, battery: null, batteryLow: null, observedAt: new Date().toISOString()}};
+  const before = new policies.Constructor({id: "device-health-restart", area: ""});
+  assert.deepEqual(before.errors, []);
+  const raised = await receive<Array<Array<{topic: string; payload: string; alert: {kind: string; id: string}}>>>(before, reading);
+  assert.deepEqual(raised.flatMap((envelope) => envelope[0]!).map(({alert}) => [alert.kind, alert.id]), [["raised", "zigbee:0xfake0000000000ff/offline"]]);
+  await close(before);
+  // Restarted with an exclusion added: the lamp stays offline too long to send
+  // a reading, so the deploy itself must clear what it raised for it.
+  const after = new policies.Constructor({id: "device-health-restart", area: "", filter: "exclude", devices: "office/light/lamp"});
+  t.after(() => close(after));
+  policies.events.emit("flows:started");
+  const cleared = (after.sent as Array<Array<{topic: string; payload: string; alert: {kind: string; message: string}}>>).flatMap((envelope) => envelope[0]!);
+  assert.deepEqual(cleared.map(({topic, payload, alert}) => [topic, payload, alert.kind, alert.message]),
+    [["zigbee:0xfake0000000000ff/offline", "cleared", "cleared", "office/light/lamp is no longer watched"]]);
+  assert.deepEqual(after.statuses.at(-1), {fill: "green", shape: "dot", text: "no alerts"});
+  assert.deepEqual(after.errors, []);
+});
+
 test("the alert hub: a raise is told and listed, a restart tells nothing and lists again, its timer repeats, other input is refused", async (t) => {
   t.mock.timers.enable({apis: ["setInterval", "Date"], now: Date.UTC(2026, 6, 1, 12, 0)});
   const hubs = runtime(registerAlertHub, {}, STORE);

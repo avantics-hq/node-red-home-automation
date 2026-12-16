@@ -4,8 +4,8 @@
 // msg.health in, msg.alert out.
 
 import type {Node, NodeDef, NodeInitializer} from "node-red";
-import {deviceHealthSummary, normaliseDeviceHealthConfig, transitionDeviceHealth, type DeviceHealthConfig, type DeviceHealthState, type HealthInput} from "../lib/device-health-policy";
-import {invalidConfig, objectField, onInput, runReducer, type InputMessage} from "./adapter";
+import {deviceHealthSummary, normaliseDeviceHealthConfig, reconcileDeviceHealth, transitionDeviceHealth, type DeviceHealthConfig, type DeviceHealthState, type HealthInput} from "../lib/device-health-policy";
+import {invalidConfig, objectField, onInput, runReducer, whenFlowsStarted, type InputMessage} from "./adapter";
 import {inputNotice} from "./input-notice";
 
 interface DeviceHealthNodeConfig extends NodeDef {
@@ -34,6 +34,15 @@ const registerDeviceHealthPolicy: NodeInitializer = (RED) => {
     };
     // What it raised before a restart, kept in its context.
     show(node.context().get("state") as Partial<DeviceHealthState> | undefined);
+
+    // And what its settings have come to mean since: a device no longer
+    // watched clears what was raised for it, though no health reading will
+    // come for it while it stays offline.
+    whenFlowsStarted(RED, node, () => {
+      const result = runReducer(node, trace, (saved: Partial<DeviceHealthState> | undefined) => reconcileDeviceHealth(saved, policy));
+      if (result.alerts.length) node.send([result.alerts.map((alert) => ({topic: alert.id, payload: alert.kind, alert}))]);
+      show(result.state);
+    });
 
     onInput(node, (msg: InputMessage, send) => {
       const health = objectField<HealthInput>(msg, "health");

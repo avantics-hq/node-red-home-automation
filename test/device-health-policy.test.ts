@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {deviceHealthSummary, normaliseDeviceHealthConfig, transitionDeviceHealth, type DeviceHealthState, type HealthInput} from "../lib/device-health-policy";
+import {deviceHealthSummary, normaliseDeviceHealthConfig, reconcileDeviceHealth, transitionDeviceHealth, type DeviceHealthState, type HealthInput} from "../lib/device-health-policy";
 
 const config = normaliseDeviceHealthConfig({});
 const at = (minutes: number) => new Date(Date.parse("2026-12-06T12:00:00Z") + minutes * 60_000);
@@ -89,4 +89,38 @@ test("a rename keeps the id, raised again with its new title; a removed device c
   const only = normaliseDeviceHealthConfig({filter: "include", devices: ieee(3)});
   assert.deepEqual(run(undefined, [health(3, {online: false}), health(4, {online: false})], only).alerts.map(({id}) => id), [`zigbee:${ieee(3)}/offline`]);
   assert.throws(() => run(undefined, [{kind: "observed"} as HealthInput]), /msg\.health must be a device's health/);
+});
+
+test("a restart judges what it raised again: an exclusion clears it, a watched device keeps it, legacy entries are judged by id and title", () => {
+  const raised = run(undefined, [health(1, {online: false}), health(2, {online: false, battery: 9})]).state;
+  const offline = `zigbee:${ieee(1)}/offline`;
+  const device2Offline = `zigbee:${ieee(2)}/offline`;
+  const battery = `zigbee:${ieee(2)}/battery`;
+  assert.deepEqual(Object.keys(raised.raised), [offline, device2Offline, battery]);
+  const since = raised.raised[offline]!.since;
+
+  // No exclusion since: everything it raised stays raised.
+  const kept = reconcileDeviceHealth(raised, config);
+  assert.deepEqual(kept.alerts, []);
+  assert.deepEqual(kept.state.raised, raised.raised);
+
+  // An exclusion added since: a device offline long enough sends no health
+  // reading to clear by, so the restart itself clears what it raised for it.
+  const excluded = normaliseDeviceHealthConfig({filter: "exclude", devices: `hall/contact 1, ${ieee(2)}`});
+  const cleared = reconcileDeviceHealth(raised, excluded);
+  assert.deepEqual(cleared.alerts.map(({kind, id, title, message, since: when}) => [kind, id, title, message, when]),
+    [["cleared", offline, "hall/contact 1 offline", "hall/contact 1 is no longer watched", since],
+     ["cleared", device2Offline, "hall/contact 2 offline", "hall/contact 2 is no longer watched", raised.raised[device2Offline]!.since],
+     ["cleared", battery, "hall/contact 2 battery low", "hall/contact 2 is no longer watched", raised.raised[battery]!.since]]);
+  assert.deepEqual(cleared.state.raised, {});
+
+  // An entry raised before name and ieee were kept: its id and title say who.
+  const legacy: Partial<DeviceHealthState> = {raised: {[offline]: {title: "hall/contact 1 offline", message: "x", since},
+    [battery]: {title: "hall/contact 2 battery low", message: "y", since}}};
+  assert.deepEqual(reconcileDeviceHealth(legacy, excluded).state.raised, {});
+  // One with nothing to judge by (not a zigbee device) is left alone.
+  const unknown: Partial<DeviceHealthState> = {raised: {"mqtt:shelly/office": {title: "office relay offline", message: "x", since}}};
+  const lonely = reconcileDeviceHealth(unknown, excluded);
+  assert.deepEqual(lonely.alerts, []);
+  assert.deepEqual(lonely.state.raised, unknown.raised);
 });
