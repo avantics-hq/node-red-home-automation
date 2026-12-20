@@ -60,6 +60,9 @@ test("a heating reading becomes the exact line protocol: values as fields, runni
   assert.equal(lineProtocol({topic: "living room, rear=1", heating: {kind: "observed", channel: "heat", mode: 'say "hi"', observedAt}}),
     `heating,channel=heat,node=living\\ room\\,\\ rear\\=1 mode="say \\"hi\\"" ${ms}\n` +
     `heating_report,channel=heat,node=living\\ room\\,\\ rear\\=1 reported=1i ${ms}`);
+  // A backslash in a string field is escaped too, before the quote.
+  assert.equal(lineProtocol({heating: {kind: "observed", channel: "heat", mode: 'a\\b"c', observedAt}})?.split("\n")[0],
+    `heating,channel=heat mode="a\\\\b\\"c" ${ms}`);
   // A reading with no value it has: still a report.
   assert.equal(lineProtocol({heating: {kind: "observed", channel: "heat", temperatureC: null, observedAt}}), `heating_report,channel=heat reported=1i ${ms}`);
   // Not a reading: nothing written.
