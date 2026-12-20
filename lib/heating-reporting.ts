@@ -5,9 +5,11 @@
 // last reported and whether it's reporting, and those two as Home
 // Assistant entities. Each node keeps its own fields and status.
 //
-// Reporting is a problem while the receiver is offline. A threshold for "it
-// stopped reporting" (no report for longer than normal) plugs in at
-// reportingProblem, once normal reporting has been measured.
+// Reporting is a problem while the receiver is offline, or once it hasn't
+// reported for longer than the node's stale setting; unknown until it first
+// reports. What a report proves is that the receiver reported: Zigbee2MQTT
+// sends its whole cached state each time, so it doesn't prove any one
+// value is new.
 
 import type {TraceEntry} from "./bounded-trace";
 import {
@@ -100,10 +102,30 @@ export interface HeatingInput {
   [field: string]: unknown;
 }
 
-// Whether reporting is a problem now: the receiver offline. The stale
-// threshold, when there is one, goes here.
-export function reportingProblem(report: ChannelReport): boolean {
-  return report.online === false;
+// Whether reporting is a problem at nowMs: true while the receiver is
+// offline, or when its last report is more than staleMs old (0: never
+// stale); false after a report within that; null before any report, as
+// nothing yet says it's reporting (an availability of online alone, which
+// a retained or replayed message can carry, doesn't).
+export function reportingProblem(report: ChannelReport, nowMs: number, staleMs: number): boolean | null {
+  if (report.online === false) return true;
+  const due = staleAt(report, staleMs);
+  if (due !== null && nowMs >= due) return true;
+  return report.lastReportedAt === null ? null : false;
+}
+
+// When the last report goes stale (ms), or null: no report, or no setting.
+export function staleAt(report: ChannelReport, staleMs: number): number | null {
+  const last = report.lastReportedAt === null ? NaN : Date.parse(report.lastReportedAt);
+  return staleMs > 0 && Number.isFinite(last) ? last + staleMs : null;
+}
+
+// What the node shows and publishes at a moment: its report with the
+// problem as of then.
+export type ShownReport = ChannelReport & {problem: boolean | null};
+
+export function shownReport(report: ChannelReport, nowMs: number, staleMs: number): ShownReport {
+  return {...report, problem: reportingProblem(report, nowMs, staleMs)};
 }
 
 // One msg.heating from the device node, for this channel: the report
@@ -126,9 +148,16 @@ export function transitionChannelReport(saved: Partial<ChannelReport> | undefine
     out = {kind: "availability", channel, online: report.online, observedAt};
     traces.push({event: "availability", outcome: report.online ? "online" : "offline", reason: null, details: {}});
   } else {
-    // A report, changed or not: it's reporting, so online.
+    // A report, changed or not: it's reporting, so online. When it was: when
+    // Zigbee2MQTT last heard the receiver, if it says, else when the message
+    // came; never earlier than a report already taken, so a cached state
+    // sent again (a Zigbee2MQTT restart) with an old last_seen refreshes
+    // nothing.
     report.online = true;
-    report.lastReportedAt = observedAt ?? report.lastReportedAt;
+    const reportedAt = typeof input.lastSeenAt === "string" && Number.isFinite(Date.parse(input.lastSeenAt)) ? input.lastSeenAt : observedAt;
+    if (reportedAt !== null && (report.lastReportedAt === null || Date.parse(reportedAt) > Date.parse(report.lastReportedAt))) {
+      report.lastReportedAt = reportedAt;
+    }
     if (kind === "observed") {
       report.reading = Object.fromEntries(fields.map((field) => [field, input[field] ?? null]));
       out = {kind: "observed", channel, ...report.reading, observedAt};
@@ -197,13 +226,14 @@ export function heatingDiscovery(config: HeatingPublishingConfig): RetainedText[
   ];
 }
 
-export function heatingStateOutputs(config: HeatingPublishingConfig, report: ChannelReport): RetainedText[] {
+export function heatingStateOutputs(config: HeatingPublishingConfig, report: ShownReport): RetainedText[] {
   if (!publishesState(config)) return [];
   return [
     // Before the first report: "None", the one payload Home Assistant's MQTT
     // sensor takes as unknown; anything else not a date makes it log a warning.
     retainedText(heatingLastReportedTopic(config), report.lastReportedAt ?? "None"),
-    retainedText(heatingReportingTopic(config), reportingProblem(report) ? "ON" : "OFF"),
+    // Unknown before the first report: "None", not a healthy OFF.
+    retainedText(heatingReportingTopic(config), report.problem === true ? "ON" : report.problem === false ? "OFF" : "None"),
     // "None" for what it hasn't said: Home Assistant's unknown, for sensors and binary sensors alike.
     ...modeOutputs(config, report.reading),
     ...(config.cylinder ? [retainedText(cylinderTemperatureTopic(config), report.cylinder ? String(report.cylinder.temperatureC) : "None")] : [])
@@ -222,13 +252,13 @@ function modeOutputs(config: HeatingPublishingConfig, reading: Record<string, un
 }
 
 // Whether what Home Assistant shows changed between two reports.
-export function heatingShownChanged(before: ChannelReport, after: ChannelReport): boolean {
-  if (before.lastReportedAt !== after.lastReportedAt || reportingProblem(before) !== reportingProblem(after)) return true;
+export function heatingShownChanged(before: ShownReport, after: ShownReport): boolean {
+  if (before.lastReportedAt !== after.lastReportedAt || before.problem !== after.problem) return true;
   if ((before.cylinder?.temperatureC ?? null) !== (after.cylinder?.temperatureC ?? null)) return true;
   return MODE_FIELDS.some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
 }
 
-const heating = publishingNode<ChannelReport, HeatingPublishingConfig>({
+const heating = publishingNode<ShownReport, HeatingPublishingConfig>({
   entries: heatingDiscovery,
   availabilityTopic: heatingAvailabilityTopic,
   stateTopics: (config) => [heatingLastReportedTopic(config), heatingReportingTopic(config), heatingModeTopic(config), heatingBoostTopic(config),

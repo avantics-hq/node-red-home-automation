@@ -31,6 +31,8 @@ function runner() {
 
 // The fields added in 7.6 for a receiver that doesn't report a hold.
 const noHold = {hold: null, holdDurationMin: null, displayMode: null, boostMinutesLeft: null};
+// And the one added in 7.7, when Zigbee2MQTT doesn't send last_seen.
+const notSeen = {lastSeenAt: null};
 
 test("heating receiver settings: its friendly name, no default; the base topic zigbee2mqtt unless changed", () => {
   assert.deepEqual(normaliseZ2mHeatingConfig({friendlyName: " boiler "}), {baseTopic: "zigbee2mqtt", friendlyName: "boiler"});
@@ -73,12 +75,12 @@ test("reports become each channel's reading: heat and water apart, on change and
     system_mode_water: "auto", running_state_water: "idle", linkquality: 80}));
   assert.deepEqual(result.readings, [
     {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, mode: "heat", running: true, observedAt: at(0).toISOString(),
-      ...noHold, boost: false},
+      ...noHold, ...notSeen, boost: false},
     {kind: "observed", channel: "water", temperatureC: null, setpointC: null, mode: "auto", running: false, observedAt: at(0).toISOString(),
-      ...noHold, boost: false}
+      ...noHold, ...notSeen, boost: false}
   ]);
   // The same again: nothing new, but it reported. Only the heat changes: only heat.
-  assert.deepEqual(run(5, report({local_temperature_heat: 19.5, running_state_heat: "heat"})).readings, [{kind: "reported", channel: "heat", observedAt: at(5).toISOString()}]);
+  assert.deepEqual(run(5, report({local_temperature_heat: 19.5, running_state_heat: "heat"})).readings, [{kind: "reported", channel: "heat", observedAt: at(5).toISOString(), ...notSeen}]);
   result = run(10, report({running_state_heat: "idle"}));
   assert.deepEqual(result.readings.map((r) => [r.channel, r.kind === "observed" && r.running, r.kind === "observed" && r.temperatureC]), [["heat", false, 19.5]]);
   // A retained report is old: not a reading, not a report.
@@ -162,4 +164,13 @@ test("hold and its duration: read only when readable, passed on raw with the dis
   result = step(4, report({temperature_setpoint_hold_heat: null, temperature_setpoint_hold_duration_heat: "soon"}));
   assert.deepEqual([(result.readings[0] as Record<string, unknown>).hold, (result.readings[0] as Record<string, unknown>).holdDurationMin,
     (result.readings[0] as Record<string, unknown>).displayMode], [null, null, null]);
+});
+
+test("last_seen, when Zigbee2MQTT sends it, is passed on as lastSeenAt: ISO or epoch ms (#5a)", () => {
+  const run = runner();
+  run(0, devices([climate("heat")]));
+  const seen = (payload: Record<string, unknown>, minutes: number) => (run(minutes, report(payload)).readings[0] as Record<string, unknown>).lastSeenAt;
+  assert.equal(seen({running_state_heat: "heat", last_seen: "2026-12-20T11:59:00+00:00"}, 1), "2026-12-20T11:59:00.000Z");
+  assert.equal(seen({running_state_heat: "idle", last_seen: Date.parse("2026-12-20T12:01:30Z")}, 2), "2026-12-20T12:01:30.000Z");
+  assert.equal(seen({running_state_heat: "heat", last_seen: "not a time"}, 3), null);
 });

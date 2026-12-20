@@ -6,6 +6,10 @@
       color: "#ffd27f",
       defaults: {
         name: {value: ""},
+        // compat: lasting-defaults
+        // Minutes without a report before reporting is a problem; 0: never. A
+        // node saved before it existed reads as 30.
+        staleMinutes: {value: 30, validate: function (v) { return v === undefined || v === "" || (/^\d+(\.\d+)?$/.test(String(v).trim())); }},
         // Home Assistant, through its Broker: off until chosen.
         homeAssistant: {value: "off"},
         broker: {value: "", type: "mqtt-broker", required: false},
@@ -39,6 +43,7 @@
 
 <script type="text/html" data-template-name="home-house-heating">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
+  <div class="form-row"><label for="node-input-staleMinutes">Stale after</label><input type="text" id="node-input-staleMinutes" style="width:80px" placeholder="30"> minutes without a report (0: never)</div>
   <!-- include: publish-select -->
   <!-- include: broker-row -->
   <div class="form-row publish-broker"><label for="node-input-area">Area</label><input type="text" id="node-input-area" placeholder="its name in topics, such as house"></div>
@@ -65,12 +70,18 @@
   <h3>Home Assistant</h3>
   <p>With <b>Publish</b> set and a <b>Broker</b>, under <code>home/&lt;area&gt;/heating/</code>, retained:
     <code>last-reported/state</code> (when the receiver last reported, ISO, from any report, changed or not) and
-    <code>reporting/state</code> (<code>ON</code> while its reporting is a problem: for now, while it's offline). With
+    <code>reporting/state</code> (<code>ON</code> while its reporting is a problem: the receiver offline, or no report for
+    longer than <b>Stale after</b>; <code>None</code> until it first reports). With
     discovery, two entities: a <b>Last reported</b> timestamp sensor and a <b>Heating reporting</b> problem sensor. No
     climate entity: Zigbee2MQTT already gives Home Assistant one. Also, read-only, with no controls:
     <code>mode/state</code>, <code>boost/state</code> and <code>boost-minutes-left/state</code>, as a <b>Mode</b> sensor
     (auto, heat or off), a <b>Boost</b> binary sensor and a <b>Boost minutes left</b> sensor; each <code>None</code>
     (unknown) while the receiver hasn't said.</p>
+  <h3>Stale after</h3>
+  <p>Minutes without a report before its reporting is a problem (default 30; 0: never), checked on its own timer. It
+    proves the receiver reported, not that a value is new: Zigbee2MQTT sends the whole cached state each time. With
+    Zigbee2MQTT's <code>last_seen</code> on, the time the receiver was last heard is taken, so a cached state sent again at a
+    Zigbee2MQTT restart refreshes nothing. Until the receiver first reports, it is unknown.</p>
   <h3>Status</h3>
-  <p><code>on 19.5°C → 20°C (heat)</code>, then <code>reported 12:04</code>; <code>offline</code> while the receiver is. While it boosts: <code>on 19.5°C → 20°C (heat) · boost 30m</code>; the mode in brackets is the displayed one, or the receiver's own when that isn't known.</p>
+  <p><code>on 19.5°C → 20°C (heat)</code>, then <code>reported 12:04</code>; <code>offline</code> while the receiver is. While it boosts: <code>on 19.5°C → 20°C (heat) · boost 30m</code>; the mode in brackets is the displayed one, or the receiver's own when that isn't known. <code>not reporting · reported 11:40</code> once stale; <code>waiting for a report</code> until the first.</p>
 </script>
