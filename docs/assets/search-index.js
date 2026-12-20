@@ -1160,9 +1160,9 @@ window.DOCS_SEARCH = [
  {
   "title": "Shelly Gen1 temperature",
   "section": "Outputs",
-  "description": "One output port Port Message 1 At each reading: {source: \"temperature\", payload: °C, unit: \"°C\", observedAt, f",
+  "description": "One output port Port Message 1 At each reading: {source: \"temperature\", payload: °C, unit: \"celsius\", observed",
   "url": "node-shelly-gen1-temperature.html#outputs",
-  "text": "One output port Port Message 1 At each reading: {source: \"temperature\", payload: °C, unit: \"°C\", observedAt, first} , first on the first after a start. On availability: {source: \"temperature\", payload: null, available, observedAt} . msg.topic is the MQTT id."
+  "text": "One output port Port Message 1 At each reading: {source: \"temperature\", payload: °C, unit: \"celsius\", observedAt} ; observedAt is when it arrived, as a Gen1 reading carries no time of its own. On availability: {source: \"temperature\", payload: null, available, observedAt} . msg.topic is the MQTT id."
  },
  {
   "title": "Shelly Gen1 temperature",

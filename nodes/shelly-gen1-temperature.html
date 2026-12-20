@@ -49,8 +49,8 @@
   </dl>
   <h3>Output</h3>
   <p>The <a href="https://avantics-hq.github.io/node-red-home-automation/contract-readings.html">readings contract</a>'s
-    temperature: <code>{source: "temperature", payload: °C, unit: "°C", observedAt, first}</code>, at each reading
-    (<code>first</code> on the first after a start), and its availability,
+    temperature: <code>{source: "temperature", payload: °C, unit: "celsius", observedAt}</code>, at each reading
+    (<code>observedAt</code> is when it arrived: a Gen1 reading carries no time of its own), and its availability,
     <code>{source: "temperature", payload: null, available}</code>, from <code>shellies/&lt;id&gt;/online</code>.
     <code>msg.topic</code> is the MQTT id. Wire it into a <b>hot water</b> node for the cylinder's temperature.</p>
   <h3>What it ignores and refuses</h3>

@@ -1,8 +1,9 @@
 "use strict";
 
 // A Shelly Gen1 device's temperature add-on probe (a DS18B20 on the add-on),
-// read over MQTT as the readings contract's temperature (lib/readings.ts).
-// Read-only: it never publishes.
+// read over MQTT as the readings contract's temperature (lib/readings.ts),
+// observedAt being when it arrived (a Gen1 reading carries no time of its
+// own). Read-only: it never publishes.
 //
 // From Shelly's Gen1 MQTT documentation, with the device's MQTT id as <id>:
 // - shellies/<id>/ext_temperature/<n>: probe n's temperature in °C, as text,
@@ -25,7 +26,7 @@ export interface ShellyGen1TemperatureConfig {
 export interface ShellyGen1TemperatureState {
   online: boolean | null;
   last: {temperatureC: number; observedAt: string} | null;
-  // A reading passed on since this start: the next isn't the first.
+  // A reading passed on since this start: until one is, its status waits.
   sentSinceStart: boolean;
 }
 
@@ -137,7 +138,7 @@ export function transitionShellyGen1Temperature(saved: Partial<ShellyGen1Tempera
   // A reading says it can be read.
   state.online = true;
   state.last = {temperatureC, observedAt};
-  readings.push(scalarReading("temperature", temperatureC, observedAt, !state.sentSinceStart));
+  readings.push(scalarReading("temperature", temperatureC, observedAt));
   state.sentSinceStart = true;
   trace("reading", "observed", null, {temperatureC});
   return {state, readings, refusals, traces};

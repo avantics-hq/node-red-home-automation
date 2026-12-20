@@ -26,7 +26,7 @@ test("settings: an MQTT id and a probe by index (0-4) or hardware ID; its topics
   assert.equal(shellyGen1TemperatureTopics({deviceId: "d1", probe: {hwId: hw(1)}}).value, "shellies/d1/ext_temperatures");
 });
 
-test("readings: 째C as the readings contract, first after start; a retained one, another topic or a non-number isn't passed on", () => {
+test("readings: celsius as the readings contract, at arrival time; a retained one, another topic or a non-number isn't passed on", () => {
   const config = normaliseShellyGen1TemperatureConfig({deviceId: "d1", probe: "0"});
   let state: Partial<ShellyGen1TemperatureState> | undefined;
   const step = (minutes: number, topic: string | null, payload?: unknown, retain = false) => {
@@ -37,17 +37,17 @@ test("readings: 째C as the readings contract, first after start; a retained one,
   step(0, null);
   assert.deepEqual(step(0, "shellies/d1/ext_temperature/0", "50.6", true).readings, [], "retained: from before");
   assert.deepEqual(step(1, "shellies/d1/ext_temperature/0", "50.6").readings,
-    [{source: "temperature", payload: 50.6, unit: "째C", observedAt: at(1).toISOString(), first: true}]);
-  assert.equal((step(2, "shellies/d1/ext_temperature/0", "50.4").readings[0] as {first: boolean}).first, false);
+    [{source: "temperature", payload: 50.6, unit: "celsius", observedAt: at(1).toISOString()}]);
+  assert.equal(step(2, "shellies/d1/ext_temperature/0", "50.4").readings[0]!.observedAt, at(2).toISOString());
   assert.deepEqual(step(3, "shellies/d1/ext_temperature_f/0", "122.7").readings, [], "째F isn't read");
   assert.deepEqual(step(3, "shellies/d1/relay/0", "on").readings, []);
   const refused = step(4, "shellies/d1/ext_temperature/0", "not-a-temp");
   assert.deepEqual([refused.readings, refused.refusals], [[], [{reason: "not-a-number", detail: '"not-a-temp"'}]]);
   assert.deepEqual(step(5, "shellies/d1/online", "false").readings, [{source: "temperature", payload: null, available: false, observedAt: at(5).toISOString()}]);
   assert.deepEqual(step(6, "shellies/d1/online", "true").readings, [{source: "temperature", payload: null, available: true, observedAt: at(6).toISOString()}]);
-  // A restart: the next is the first again.
+  // A restart: waiting again until the next reading, which carries its own time.
   step(7, null);
-  assert.equal((step(8, "shellies/d1/ext_temperature/0", "50").readings[0] as {first: boolean}).first, true);
+  assert.equal(step(8, "shellies/d1/ext_temperature/0", "50").readings[0]!.observedAt, at(8).toISOString());
 });
 
 test("by hardware ID: the probe found in ext_temperatures wherever it's plugged in; one not listed is refused", () => {
@@ -76,7 +76,7 @@ test("the node through its Broker: unknown at start, a reading and its status, �
   assert.deepEqual([node.sent.length, status().text], [0, "waiting for a reading"]);
   broker.deliver("shellies/boiler-probe/ext_temperature/0", "50.6");
   const sent = () => (node.sent as Array<Array<Array<Record<string, unknown>>>>).flatMap((envelope) => envelope[0] ?? []);
-  assert.deepEqual(sent().at(-1), {topic: "boiler-probe", source: "temperature", payload: 50.6, unit: "째C", observedAt: new Date().toISOString(), first: true});
+  assert.deepEqual(sent().at(-1), {topic: "boiler-probe", source: "temperature", payload: 50.6, unit: "celsius", observedAt: new Date().toISOString()});
   assert.deepEqual(status(), {fill: "green", shape: "dot", text: "50.6째C at 12:04"});
   // Topics it doesn't follow never reach it.
   broker.deliver("shellies/boiler-probe/ext_temperature_f/0", "123.1");
