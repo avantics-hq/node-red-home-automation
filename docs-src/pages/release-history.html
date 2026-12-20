@@ -1,11 +1,15 @@
 <!--{
  "title": "Release history",
  "lead": "Every release's notes, newest first, as written when it came out: what changed, and what to do when updating from the one before.",
- "description": "The notes of every release from 3.0.1 to 7.5.0: changes, fixes and what to do when updating.",
+ "description": "The notes of every release from 3.0.1 to 7.5.1: changes, fixes and what to do when updating.",
  "htmlTitle": "Release history · Node-RED Home Automation"
 }-->
 <div class="meta"><span class="tag">Project</span><a class="tag" href="releases.html">Releases and upgrading →</a><a class="tag" href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub release notes ↗</a></div>
 <section id="about"><h2>About these notes</h2><p>Each release’s notes, newest first, as written when it came out. For what each major version asks of you, step by step, start at <a href="releases.html">Releases and upgrading</a>; for 7.0, <a href="upgrade-7.html">Upgrade to 7.0</a>. Older notes describe nodes by the names and settings they had then.</p></section>
+<section id="751"><h2>7.5.1</h2>
+<p>Nothing to migrate from 7.5.0: a fix (#354, #355, #356).</p>
+<ul><li><strong>Theatre settles at the wanted state</strong>: the AVR controller’s manual override ends when the receiver is back as the request wanted, and it reports ready, as the backlight already did; a change away still holds it. A source an activity marks optional, such as a media player left awake under off, no longer blocks recovering that activity or makes it a manual override: it shows as degraded and is never commanded. The theatre activity controller sends <code>manual_override</code> once, when a target changes to it, rather than on every report, so a flow that recovers on it no longer runs again every few seconds.</li></ul>
+</section>
 <section id="750"><h2>7.5.0</h2>
 <p>Nothing to migrate from 7.4.0: everything in 7.5 is new, or a fix.</p>
 <ul><li><strong>Heating and hot water:</strong> two new read-only nodes, one per channel of the zigbee2mqtt heating node: they pass on its readings, show them on their status, and give Home Assistant when the receiver last reported and a problem sensor that’s on while it’s offline. The zigbee2mqtt heating node now also says when a report changed nothing (<code>kind: "reported"</code>), so the last report is known.</li>

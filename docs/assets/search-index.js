@@ -3290,7 +3290,7 @@ window.DOCS_SEARCH = [
  },
  {
   "title": "Release history",
-  "description": "The notes of every release from 3.0.1 to 7.5.0: changes, fixes and what to do when updating.",
+  "description": "The notes of every release from 3.0.1 to 7.5.1: changes, fixes and what to do when updating.",
   "url": "release-history.html",
   "text": "Every release's notes, newest first, as written when it came out: what changed, and what to do when updating from the one before."
  },
@@ -3300,6 +3300,13 @@ window.DOCS_SEARCH = [
   "description": "Each release’s notes, newest first, as written when it came out. For what each major version asks of you, step",
   "url": "release-history.html#about",
   "text": "Each release’s notes, newest first, as written when it came out. For what each major version asks of you, step by step, start at Releases and upgrading ; for 7.0, Upgrade to 7.0 . Older notes describe nodes by the names and settings they had then."
+ },
+ {
+  "title": "Release history",
+  "section": "7.5.1",
+  "description": "Nothing to migrate from 7.5.0: a fix (#354, #355, #356). Theatre settles at the wanted state : the AVR control",
+  "url": "release-history.html#751",
+  "text": "Nothing to migrate from 7.5.0: a fix (#354, #355, #356). Theatre settles at the wanted state : the AVR controller’s manual override ends when the receiver is back as the request wanted, and it reports ready, as the backlight already did; a change away still holds it. A source an activity marks optional, such as a media player left awake under off, no longer blocks recovering that activity or makes it a manual override: it shows as degraded and is never commanded. The theatre activity controller sends manual_override once, when a target changes to it, rather than on every report, so a flow that recovers on it no longer runs again every few seconds."
  },
  {
   "title": "Release history",
