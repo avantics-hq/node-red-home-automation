@@ -25,20 +25,55 @@ import {isObject, parsedPayload, type MqttPublication} from "./mqtt-message";
 export type HeatingChannel = "heat" | "water";
 export const CHANNELS: readonly HeatingChannel[] = ["heat", "water"];
 
-// The properties read for each channel, as <name>_<channel>.
-const FIELDS = ["local_temperature", "occupied_heating_setpoint", "system_mode", "running_state"] as const;
+// The properties read for each channel, as <name>_<channel>; each only if
+// the receiver exposes it readable. A setpoint hold (on some receivers, as
+// a boost or an override of the schedule) and its minutes left.
+const FIELDS = ["local_temperature", "occupied_heating_setpoint", "system_mode", "running_state",
+  "temperature_setpoint_hold", "temperature_setpoint_hold_duration"] as const;
 
 export interface Z2mHeatingConfig {
   baseTopic: string;
   friendlyName: string;
 }
 
-// What a channel last said; null where it hasn't said.
+// What a channel last said; null where it hasn't said. mode is the
+// receiver's own system mode, never relabelled.
 export interface ChannelReading {
   temperatureC: number | null;
   setpointC: number | null;
   mode: string | null;
   running: boolean | null;
+  hold: boolean | null;
+  holdDurationMin: number | null;
+}
+
+// What an app for the receiver shows, from its reading: its mode as auto,
+// heat or off, and whether it's boosting and for how much longer.
+export interface DisplayedMode {
+  displayMode: "auto" | "heat" | "off" | null;
+  boost: boolean | null;
+  boostMinutesLeft: number | null;
+}
+
+// The longest a boost is taken to run: a longer hold, or the receiver's
+// "for ever" value, is not a boost's time left.
+const BOOST_MINUTES_MAX = 360;
+
+// Off when its mode is off; heat while it boosts (emergency_heating) or
+// holds a setpoint; auto when it doesn't hold. Nothing it hasn't said is
+// assumed: an unknown mode, or an unknown hold outside off and a boost, is
+// null.
+export function displayedMode(reading: Pick<ChannelReading, "mode" | "hold" | "holdDurationMin">): DisplayedMode {
+  const {mode, hold, holdDurationMin} = reading;
+  const boost = mode === null ? null : mode === "emergency_heating";
+  const displayMode = mode === null ? null
+    : mode === "off" ? "off"
+    : boost || hold === true ? "heat"
+    : hold === false ? "auto"
+    : null;
+  const boostMinutesLeft = typeof holdDurationMin === "number" && Number.isFinite(holdDurationMin) &&
+    holdDurationMin >= 1 && holdDurationMin <= BOOST_MINUTES_MAX ? holdDurationMin : null;
+  return {displayMode, boost, boostMinutesLeft};
 }
 
 export interface Z2mHeatingState {
@@ -56,7 +91,7 @@ export interface Z2mHeatingState {
 }
 
 export type HeatingReading =
-  | ({kind: "observed"; channel: HeatingChannel; observedAt: string} & ChannelReading)
+  | ({kind: "observed"; channel: HeatingChannel; observedAt: string} & ChannelReading & DisplayedMode)
   // A report that changed nothing: it still says the receiver is reporting.
   | {kind: "reported"; channel: HeatingChannel; observedAt: string}
   | {kind: "availability"; channel: HeatingChannel; online: boolean; observedAt: string};
@@ -101,7 +136,9 @@ function restore(saved: Partial<Z2mHeatingState> | undefined): Z2mHeatingState {
     temperatureC: typeof value.temperatureC === "number" ? value.temperatureC : null,
     setpointC: typeof value.setpointC === "number" ? value.setpointC : null,
     mode: typeof value.mode === "string" ? value.mode : null,
-    running: typeof value.running === "boolean" ? value.running : null
+    running: typeof value.running === "boolean" ? value.running : null,
+    hold: typeof value.hold === "boolean" ? value.hold : null,
+    holdDurationMin: typeof value.holdDurationMin === "number" ? value.holdDurationMin : null
   } : null;
   return {
     channels: {heat: channel(saved?.channels?.heat), water: channel(saved?.channels?.water)},
@@ -116,7 +153,8 @@ function restore(saved: Partial<Z2mHeatingState> | undefined): Z2mHeatingState {
 }
 
 const sameReading = (a: ChannelReading | null, b: ChannelReading) =>
-  a !== null && a.temperatureC === b.temperatureC && a.setpointC === b.setpointC && a.mode === b.mode && a.running === b.running;
+  a !== null && a.temperatureC === b.temperatureC && a.setpointC === b.setpointC && a.mode === b.mode && a.running === b.running &&
+  a.hold === b.hold && a.holdDurationMin === b.holdDurationMin;
 
 export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined, event: Z2mHeatingEvent, config: Z2mHeatingConfig, now: Date) {
   const state = restore(saved);
@@ -180,17 +218,23 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
         const before = state.channels[channel];
         const number = (field: string, kept: number | null) => typeof value(field) === "number" && Number.isFinite(value(field)) ? value(field) as number : kept;
         const running = value("running_state");
+        // Not in this report: as it was. Reported null, or not understood: null.
+        const reported = <T>(field: string, kept: T | null, take: (raw: unknown) => T | null): T | null =>
+          value(field) === undefined ? kept : take(value(field));
         const reading: ChannelReading = {
           temperatureC: number("local_temperature", before?.temperatureC ?? null),
           setpointC: number("occupied_heating_setpoint", before?.setpointC ?? null),
           mode: typeof value("system_mode") === "string" ? value("system_mode") as string : before?.mode ?? null,
           // "idle" is off; anything else ("heat") is running.
-          running: typeof running === "string" ? running !== "idle" : before?.running ?? null
+          running: typeof running === "string" ? running !== "idle" : before?.running ?? null,
+          hold: reported("temperature_setpoint_hold", before?.hold ?? null, (raw) => typeof raw === "boolean" ? raw : null),
+          holdDurationMin: reported("temperature_setpoint_hold_duration", before?.holdDurationMin ?? null,
+            (raw) => typeof raw === "number" && Number.isFinite(raw) ? raw : null)
         };
         state.channels[channel] = reading;
         const fresh = !state.sentSinceStart.includes(channel);
         if (fresh || !sameReading(before, reading)) {
-          readings.push({kind: "observed", channel, ...reading, observedAt});
+          readings.push({kind: "observed", channel, ...reading, ...displayedMode(reading), observedAt});
           if (fresh) state.sentSinceStart = [...state.sentSinceStart, channel];
           trace("reading", fresh ? "first" : "changed", null, {channel, ...reading});
         } else {

@@ -421,8 +421,8 @@ test("heating and hot water from a zigbee2mqtt heating node: readings passed on,
   assert.deepEqual(water.statuses.at(-1), {fill: "green", shape: "dot", text: "off (auto) · reported 12:00"});
   // Passed on: the heating's readings, and the hot water's mode and on or off only.
   const out = (node: RuntimeNode) => (passedOn.get(node)! as Array<{heating: Record<string, unknown>}>).map(({heating: reading}) => reading);
-  assert.deepEqual(out(heating).at(-1), {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, mode: "heat", running: true, observedAt: new Date(2026, 11, 20, 12, 0).toISOString()});
-  assert.deepEqual(out(water).at(-1), {kind: "observed", channel: "water", mode: "auto", running: false, observedAt: new Date(2026, 11, 20, 12, 0).toISOString()});
+  assert.deepEqual(out(heating).at(-1), {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, mode: "heat", running: true, hold: null, holdDurationMin: null, displayMode: null, boost: false, boostMinutesLeft: null, observedAt: new Date(2026, 11, 20, 12, 0).toISOString()});
+  assert.deepEqual(out(water).at(-1), {kind: "observed", channel: "water", mode: "auto", running: false, hold: null, holdDurationMin: null, displayMode: null, boost: false, boostMinutesLeft: null, observedAt: new Date(2026, 11, 20, 12, 0).toISOString()});
   // Five minutes on, the same report: nothing passed on, but Last reported moves.
   t.mock.timers.setTime(new Date(2026, 11, 20, 12, 5).getTime());
   const passed = passedOn.get(heating)!.length;
@@ -447,4 +447,36 @@ test("heating and hot water from a zigbee2mqtt heating node: readings passed on,
   const nameless = new (runtime(registerHeating).Constructor)({id: "heating-nameless", homeAssistant: "state", broker: "broker-heating-house"});
   t.after(() => close(nameless));
   assert.equal(nameless.errors.length, 1);
+});
+
+test("a boost from the receiver reaches the heating node's status and Home Assistant's Mode, Boost and Boost minutes left; never a set (#8)", async (t) => {
+  t.mock.timers.enable({apis: ["Date"], now: new Date(2026, 11, 20, 12, 0).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-heating-boost", broker);
+  const receiver = new (runtime(registerZ2mHeating).Constructor)({id: "receiver-boost", baseTopic: "z2m", friendlyName: "boiler/receiver", broker: "broker-heating-boost"});
+  const heating = new (runtime(registerHeating).Constructor)({id: "heating-boost", area: "House", homeAssistant: "state", broker: "broker-heating-boost"});
+  for (const node of [receiver, heating]) t.after(() => close(node));
+  assert.deepEqual([receiver.errors, heating.errors], [[], []]);
+  broker.connect();
+  await settle();
+  const pump = async () => {
+    for (const envelope of receiver.sent.splice(0) as Array<Array<Array<Record<string, unknown>> | null>>) {
+      for (const msg of envelope[0] ?? []) await receive(heating, msg);
+    }
+  };
+  const retained = (topic: string) => broker.published.filter((message) => message.topic === topic).at(-1)?.payload;
+  assert.deepEqual(["mode", "boost", "boost-minutes-left"].map((name) => retained(`home/house/heating/${name}/state`)), ["None", "None", "None"]);
+  broker.deliver("z2m/boiler/receiver", JSON.stringify({local_temperature_heat: 19.5, occupied_heating_setpoint_heat: 22, system_mode_heat: "emergency_heating",
+    running_state_heat: "heat", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: 30}));
+  await pump();
+  assert.deepEqual(heating.statuses.at(-1), {fill: "yellow", shape: "dot", text: "on 19.5°C → 22°C (heat) · boost 30m · reported 12:00"});
+  assert.deepEqual(["mode", "boost", "boost-minutes-left"].map((name) => retained(`home/house/heating/${name}/state`)), ["heat", "ON", "30"]);
+  // The boost ends: back to the schedule.
+  broker.deliver("z2m/boiler/receiver", JSON.stringify({system_mode_heat: "heat", running_state_heat: "idle", temperature_setpoint_hold_heat: false,
+    temperature_setpoint_hold_duration_heat: 0}));
+  await pump();
+  assert.deepEqual(["mode", "boost", "boost-minutes-left"].map((name) => retained(`home/house/heating/${name}/state`)), ["auto", "OFF", "None"]);
+  assert.match(String((heating.statuses.at(-1) as {text?: string}).text), /^off 19\.5°C → 22°C \(auto\)/);
+  assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
+  assert.ok(broker.published.every(({topic}) => !topic.startsWith("z2m/") || topic === "z2m/boiler/receiver/get"));
 });

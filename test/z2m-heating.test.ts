@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {duration, heatingStatus, normaliseZ2mHeatingConfig, readableProperties, reportingSummary, transitionZ2mHeating, type Z2mHeatingEvent, type Z2mHeatingState} from "../lib/z2m-heating";
+import {duration, heatingStatus, normaliseZ2mHeatingConfig, readableProperties, reportingSummary, transitionZ2mHeating, type Z2mHeatingEvent, type Z2mHeatingState, displayedMode} from "../lib/z2m-heating";
 
 const config = normaliseZ2mHeatingConfig({baseTopic: "z2m", friendlyName: "boiler/receiver"});
 const at = (minutes: number) => new Date(Date.UTC(2026, 11, 20, 12, 0) + minutes * 60_000);
@@ -28,6 +28,9 @@ function runner() {
     return result;
   };
 }
+
+// The fields added in 7.6 for a receiver that doesn't report a hold.
+const noHold = {hold: null, holdDurationMin: null, displayMode: null, boostMinutesLeft: null};
 
 test("heating receiver settings: its friendly name, no default; the base topic zigbee2mqtt unless changed", () => {
   assert.deepEqual(normaliseZ2mHeatingConfig({friendlyName: " boiler "}), {baseTopic: "zigbee2mqtt", friendlyName: "boiler"});
@@ -69,8 +72,10 @@ test("reports become each channel's reading: heat and water apart, on change and
   let result = run(0, report({local_temperature_heat: 19.5, occupied_heating_setpoint_heat: 20, system_mode_heat: "heat", running_state_heat: "heat",
     system_mode_water: "auto", running_state_water: "idle", linkquality: 80}));
   assert.deepEqual(result.readings, [
-    {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, mode: "heat", running: true, observedAt: at(0).toISOString()},
-    {kind: "observed", channel: "water", temperatureC: null, setpointC: null, mode: "auto", running: false, observedAt: at(0).toISOString()}
+    {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, mode: "heat", running: true, observedAt: at(0).toISOString(),
+      ...noHold, boost: false},
+    {kind: "observed", channel: "water", temperatureC: null, setpointC: null, mode: "auto", running: false, observedAt: at(0).toISOString(),
+      ...noHold, boost: false}
   ]);
   // The same again: nothing new, but it reported. Only the heat changes: only heat.
   assert.deepEqual(run(5, report({local_temperature_heat: 19.5, running_state_heat: "heat"})).readings, [{kind: "reported", channel: "heat", observedAt: at(5).toISOString()}]);
@@ -101,4 +106,60 @@ test("availability on both channels; how often it reports since start: the last,
   assert.deepEqual([started.reports, reportingSummary(started).typicalMs], [0, null]);
   assert.equal(heatingStatus(run(41, message("z2m/boiler/receiver/availability", "offline")).state, () => "").text, "offline");
   assert.deepEqual([duration(45_000), duration(12 * 60_000), duration(125 * 60_000)], ["45s", "12m", "2h 5m"]);
+});
+
+test("the displayed mode: off when off, heat while boosting or holding, auto when not holding; nothing assumed", () => {
+  const shown = (mode: string | null, hold: boolean | null) => displayedMode({mode, hold, holdDurationMin: null}).displayMode;
+  assert.equal(shown("off", true), "off", "off is off, whatever the hold says");
+  assert.equal(shown("off", null), "off");
+  assert.equal(shown("emergency_heating", false), "heat", "a boost is heat");
+  assert.equal(shown("emergency_heating", null), "heat");
+  assert.equal(shown("heat", true), "heat", "a hold is heat");
+  assert.equal(shown("auto", true), "heat");
+  assert.equal(shown("heat", false), "auto", "not holding: auto, whatever the raw mode");
+  assert.equal(shown("auto", false), "auto");
+  assert.equal(shown("heat", null), null, "an unknown hold isn't taken as none");
+  assert.equal(shown(null, true), null, "an unknown mode is unknown");
+  assert.equal(shown(null, false), null);
+});
+
+test("boost is the emergency_heating mode; its minutes left are the hold duration from 1 to 360, else null", () => {
+  const boost = (mode: string | null) => displayedMode({mode, hold: null, holdDurationMin: null}).boost;
+  assert.deepEqual([boost("emergency_heating"), boost("heat"), boost("auto"), boost("off"), boost(null)], [true, false, false, false, null]);
+  const left = (holdDurationMin: unknown) => displayedMode({mode: "emergency_heating", hold: true, holdDurationMin: holdDurationMin as number | null}).boostMinutesLeft;
+  assert.deepEqual([left(0), left(1), left(30), left(360), left(361), left(65535)], [null, 1, 30, 360, null, null]);
+  assert.deepEqual([left(null), left(Number.NaN), left(Infinity), left("30"), left(undefined)], [null, null, null, null, null]);
+});
+
+test("hold and its duration: read only when readable, passed on raw with the displayed mode; missing or null stay null; mode is never relabelled", () => {
+  const step = runner();
+  const hold = (endpoint: string, access: number) => [
+    {type: "binary", name: "temperature_setpoint_hold", property: `temperature_setpoint_hold_${endpoint}`, access},
+    {type: "numeric", name: "temperature_setpoint_hold_duration", property: `temperature_setpoint_hold_duration_${endpoint}`, access}];
+  // Readable on heat, only published on water: the get asks for heat's.
+  const read = step(0, devices([climate("heat"), climate("water", false), ...hold("heat", 7), ...hold("water", 1)]));
+  const asked = Object.keys(JSON.parse(String(read.publications[0]!.payload)));
+  assert.ok(asked.includes("temperature_setpoint_hold_heat") && asked.includes("temperature_setpoint_hold_duration_heat"));
+  assert.ok(!asked.some((property) => property.startsWith("temperature_setpoint_hold") && property.endsWith("_water")));
+  assert.ok(read.publications.every(({topic}) => !topic.endsWith("/set")));
+  // A boost on heat.
+  let result = step(1, report({system_mode_heat: "emergency_heating", running_state_heat: "heat", temperature_setpoint_hold_heat: true,
+    temperature_setpoint_hold_duration_heat: 30, system_mode_water: "auto", running_state_water: "idle"}));
+  const [heat, water] = result.readings as Array<Record<string, unknown>>;
+  assert.deepEqual([heat!.mode, heat!.hold, heat!.holdDurationMin, heat!.displayMode, heat!.boost, heat!.boostMinutesLeft],
+    ["emergency_heating", true, 30, "heat", true, 30]);
+  // Water never said its hold: null, and its displayed mode unknown.
+  assert.deepEqual([water!.mode, water!.hold, water!.holdDurationMin, water!.displayMode, water!.boost, water!.boostMinutesLeft],
+    ["auto", null, null, null, false, null]);
+  // The boost ends: back to the schedule, hold off, the duration 0. A change, passed on.
+  result = step(2, report({system_mode_heat: "heat", temperature_setpoint_hold_heat: false, temperature_setpoint_hold_duration_heat: 0}));
+  assert.deepEqual(result.readings.map((reading) => [reading.kind, (reading as Record<string, unknown>).displayMode, (reading as Record<string, unknown>).boostMinutesLeft]),
+    [["observed", "auto", null]]);
+  assert.equal((result.readings[0] as Record<string, unknown>).mode, "heat", "the raw mode, as it was");
+  // A report without the hold keeps it; one that reports it null makes it unknown.
+  result = step(3, report({local_temperature_heat: 19}));
+  assert.equal((result.readings[0] as Record<string, unknown>).hold, false);
+  result = step(4, report({temperature_setpoint_hold_heat: null, temperature_setpoint_hold_duration_heat: "soon"}));
+  assert.deepEqual([(result.readings[0] as Record<string, unknown>).hold, (result.readings[0] as Record<string, unknown>).holdDurationMin,
+    (result.readings[0] as Record<string, unknown>).displayMode], [null, null, null]);
 });

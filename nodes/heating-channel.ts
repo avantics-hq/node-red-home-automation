@@ -13,6 +13,7 @@ import {
   heatingRetainedTopics,
   heatingStartingOutputs,
   heatingStateOutputs,
+  heatingShownChanged,
   heatingStoppingOutputs,
   reportingProblem,
   transitionChannelReport,
@@ -133,7 +134,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         }
         if (result.out) send({topic: spec.name, payload: result.out.kind === "availability" ? result.out.online : result.out.running, heating: result.out});
         // Home Assistant hears of a change in what it shows.
-        if (before.lastReportedAt !== result.report.lastReportedAt || reportingProblem(before) !== reportingProblem(result.report)) {
+        if (heatingShownChanged(before, result.report)) {
           lifecycle.publish(send, heatingStateOutputs(publishing, result.report));
         }
         show(result.report);

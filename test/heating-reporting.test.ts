@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {heatingDiscovery, heatingStateOutputs, reportingProblem, transitionChannelReport, type ChannelReport} from "../lib/heating-reporting";
+import {heatingDiscovery, heatingStateOutputs, modeStatus, reportingProblem, transitionChannelReport, type ChannelReport} from "../lib/heating-reporting";
 
 const fields = ["temperatureC", "setpointC", "mode", "running"];
 const t = (minutes: number) => new Date(Date.UTC(2026, 11, 20, 12, minutes)).toISOString();
@@ -39,11 +39,41 @@ test("its Home Assistant side: a Last reported timestamp and a reporting problem
   const config = {topicRoot: "home", area: "House", name: "hot-water" as const, label: "Hot water", publishState: true, discovery: true,
     discoveryPrefix: "homeassistant", nodeId: "hw1", idScheme: "node" as const};
   const entries = heatingDiscovery(config).map(({topic, payload}) => [topic, JSON.parse(payload)]);
-  assert.deepEqual(entries.map(([topic]) => topic), ["homeassistant/sensor/nrha_hw1_hot_water_last_reported/config", "homeassistant/binary_sensor/nrha_hw1_hot_water_reporting/config"]);
+  assert.deepEqual(entries.slice(0, 2).map(([topic]) => topic), ["homeassistant/sensor/nrha_hw1_hot_water_last_reported/config", "homeassistant/binary_sensor/nrha_hw1_hot_water_reporting/config"]);
   const [, lastReported] = entries[0]!; const [, reporting] = entries[1]!;
   assert.deepEqual([lastReported.device_class, lastReported.state_topic, reporting.device_class, reporting.name, reporting.state_topic],
     ["timestamp", "home/house/hot-water/last-reported/state", "problem", "Hot water reporting", "home/house/hot-water/reporting/state"]);
-  assert.deepEqual(heatingStateOutputs(config, {reading: null, online: null, lastReportedAt: null}).map(({payload}) => payload), ["None", "OFF"]);
-  assert.deepEqual(heatingStateOutputs(config, {reading: null, online: false, lastReportedAt: t(5)}).map(({payload}) => payload), [t(5), "ON"]);
+  assert.deepEqual(heatingStateOutputs(config, {reading: null, online: null, lastReportedAt: null}).slice(0, 2).map(({payload}) => payload), ["None", "OFF"]);
+  assert.deepEqual(heatingStateOutputs(config, {reading: null, online: false, lastReportedAt: t(5)}).slice(0, 2).map(({payload}) => payload), [t(5), "ON"]);
   assert.deepEqual(heatingStateOutputs({...config, publishState: false, discovery: false}, {reading: null, online: false, lastReportedAt: null}), []);
+});
+
+test("its mode, boost and boost minutes left in Home Assistant: read-only sensors, None while unknown (#8)", () => {
+  const config = {topicRoot: "home", area: "House", name: "heating" as const, label: "Heating", publishState: true, discovery: true,
+    discoveryPrefix: "homeassistant", nodeId: "h1", idScheme: "node" as const};
+  const entries = heatingDiscovery(config).map(({topic, payload}) => [topic, JSON.parse(payload)] as const);
+  const added = entries.slice(2);
+  assert.deepEqual(added.map(([topic]) => topic), ["homeassistant/sensor/nrha_h1_heating_mode/config",
+    "homeassistant/binary_sensor/nrha_h1_heating_boost/config", "homeassistant/sensor/nrha_h1_heating_boost_minutes_left/config"]);
+  const [mode, boost, minutes] = added.map(([, entity]) => entity);
+  assert.deepEqual([mode.name, mode.device_class, mode.options, mode.state_topic], ["Mode", "enum", ["auto", "heat", "off"], "home/house/heating/mode/state"]);
+  assert.deepEqual([boost.name, boost.state_topic, boost.payload_on, boost.payload_off], ["Boost", "home/house/heating/boost/state", "ON", "OFF"]);
+  assert.deepEqual([minutes.name, minutes.device_class, minutes.unit_of_measurement, minutes.state_topic],
+    ["Boost minutes left", "duration", "min", "home/house/heating/boost-minutes-left/state"]);
+  // Nothing that changes anything: no command topic on any entity, and no climate entity.
+  assert.ok(entries.every(([topic, entity]) => !("command_topic" in entity) && !topic.includes("/climate/")));
+  const states = (reading: Record<string, unknown> | null) =>
+    heatingStateOutputs(config, {reading, online: true, lastReportedAt: t(0)}).slice(2).map(({payload}) => payload);
+  assert.deepEqual(states(null), ["None", "None", "None"]);
+  assert.deepEqual(states({displayMode: "heat", boost: true, boostMinutesLeft: 25}), ["heat", "ON", "25"]);
+  assert.deepEqual(states({displayMode: "auto", boost: false, boostMinutesLeft: null}), ["auto", "OFF", "None"]);
+  assert.deepEqual(states({displayMode: null, boost: null, boostMinutesLeft: null}), ["None", "None", "None"]);
+});
+
+test("the status's mode: the displayed one, else the receiver's own, and a boost with its minutes", () => {
+  assert.equal(modeStatus({mode: "heat", displayMode: "auto", boost: false}), "(auto)");
+  assert.equal(modeStatus({mode: "emergency_heating", displayMode: "heat", boost: true, boostMinutesLeft: 30}), "(heat) · boost 30m");
+  assert.equal(modeStatus({mode: "emergency_heating", displayMode: "heat", boost: true, boostMinutesLeft: null}), "(heat) · boost");
+  assert.equal(modeStatus({mode: "heat", displayMode: null, boost: false}), "(heat)");
+  assert.equal(modeStatus({mode: null, displayMode: null, boost: null}), "");
 });

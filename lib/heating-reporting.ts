@@ -21,6 +21,18 @@ import {
 import {homeTopic} from "./topic-names";
 import type {HeatingChannel} from "./z2m-heating";
 
+// The hold, boost and displayed mode both nodes pass on (lib/z2m-heating.ts
+// displayedMode), and what their status says of them: "(auto)", the
+// displayed mode, or the receiver's own when that's unknown, then a boost
+// with its minutes: "(heat) · boost 30m".
+export const MODE_FIELDS = ["hold", "holdDurationMin", "displayMode", "boost", "boostMinutesLeft"] as const;
+
+export function modeStatus(reading: Record<string, unknown>): string {
+  const shown = typeof reading.displayMode === "string" ? reading.displayMode : typeof reading.mode === "string" ? reading.mode : null;
+  const boost = reading.boost === true ? (typeof reading.boostMinutesLeft === "number" ? `boost ${reading.boostMinutesLeft}m` : "boost") : "";
+  return [shown === null ? "" : `(${shown})`, boost].filter(Boolean).join(" · ");
+}
+
 export interface ChannelReport {
   // The fields the node keeps, as the device node last said them.
   reading: Record<string, unknown> | null;
@@ -89,6 +101,9 @@ export interface HeatingPublishingConfig extends OptInPublishingConfig {
 
 const topic = (config: HeatingPublishingConfig, path: string) => homeTopic(config, config.name, path);
 export const heatingLastReportedTopic = (config: HeatingPublishingConfig) => topic(config, "last-reported/state");
+export const heatingModeTopic = (config: HeatingPublishingConfig) => topic(config, "mode/state");
+export const heatingBoostTopic = (config: HeatingPublishingConfig) => topic(config, "boost/state");
+export const heatingBoostMinutesTopic = (config: HeatingPublishingConfig) => topic(config, "boost-minutes-left/state");
 export const heatingReportingTopic = (config: HeatingPublishingConfig) => topic(config, "reporting/state");
 export const heatingAvailabilityTopic = (config: HeatingPublishingConfig) => topic(config, "availability");
 
@@ -106,6 +121,22 @@ export function heatingDiscovery(config: HeatingPublishingConfig): RetainedText[
       state_topic: heatingReportingTopic(config),
       payload_on: "ON",
       payload_off: "OFF"
+    }}),
+    // What the receiver's own app shows: read-only, no controls.
+    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_mode`, name: "Mode", fields: {
+      device_class: "enum",
+      options: ["auto", "heat", "off"],
+      state_topic: heatingModeTopic(config)
+    }}),
+    discoveryEntry(config, device, availability, {component: "binary_sensor", id: `${id}_boost`, name: "Boost", fields: {
+      state_topic: heatingBoostTopic(config),
+      payload_on: "ON",
+      payload_off: "OFF"
+    }}),
+    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_boost_minutes_left`, name: "Boost minutes left", fields: {
+      device_class: "duration",
+      unit_of_measurement: "min",
+      state_topic: heatingBoostMinutesTopic(config)
     }})
   ];
 }
@@ -116,14 +147,34 @@ export function heatingStateOutputs(config: HeatingPublishingConfig, report: Cha
     // Before the first report: "None", the one payload Home Assistant's MQTT
     // sensor takes as unknown; anything else not a date makes it log a warning.
     retainedText(heatingLastReportedTopic(config), report.lastReportedAt ?? "None"),
-    retainedText(heatingReportingTopic(config), reportingProblem(report) ? "ON" : "OFF")
+    retainedText(heatingReportingTopic(config), reportingProblem(report) ? "ON" : "OFF"),
+    // "None" for what it hasn't said: Home Assistant's unknown, for sensors and binary sensors alike.
+    ...modeOutputs(config, report.reading)
   ];
+}
+
+function modeOutputs(config: HeatingPublishingConfig, reading: Record<string, unknown> | null): RetainedText[] {
+  const mode = reading?.displayMode;
+  const boost = reading?.boost;
+  const minutes = reading?.boostMinutesLeft;
+  return [
+    retainedText(heatingModeTopic(config), mode === "auto" || mode === "heat" || mode === "off" ? mode : "None"),
+    retainedText(heatingBoostTopic(config), boost === true ? "ON" : boost === false ? "OFF" : "None"),
+    retainedText(heatingBoostMinutesTopic(config), typeof minutes === "number" ? String(minutes) : "None")
+  ];
+}
+
+// Whether what Home Assistant shows changed between two reports.
+export function heatingShownChanged(before: ChannelReport, after: ChannelReport): boolean {
+  if (before.lastReportedAt !== after.lastReportedAt || reportingProblem(before) !== reportingProblem(after)) return true;
+  return MODE_FIELDS.some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
 }
 
 const heating = publishingNode<ChannelReport, HeatingPublishingConfig>({
   entries: heatingDiscovery,
   availabilityTopic: heatingAvailabilityTopic,
-  stateTopics: (config) => [heatingLastReportedTopic(config), heatingReportingTopic(config)],
+  stateTopics: (config) => [heatingLastReportedTopic(config), heatingReportingTopic(config), heatingModeTopic(config), heatingBoostTopic(config),
+    heatingBoostMinutesTopic(config)],
   stateOutputs: heatingStateOutputs
 });
 
