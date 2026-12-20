@@ -1,11 +1,17 @@
 <!--{
  "title": "Release history",
  "lead": "Every release's notes, newest first, as written when it came out: what changed, and what to do when updating from the one before.",
- "description": "The notes of every release from 3.0.1 to 7.3.0: changes, fixes and what to do when updating.",
+ "description": "The notes of every release from 3.0.1 to 7.4.0: changes, fixes and what to do when updating.",
  "htmlTitle": "Release history · Node-RED Home Automation"
 }-->
 <div class="meta"><span class="tag">Project</span><a class="tag" href="releases.html">Releases and upgrading →</a><a class="tag" href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub release notes ↗</a></div>
 <section id="about"><h2>About these notes</h2><p>Each release’s notes, newest first, as written when it came out. For what each major version asks of you, step by step, start at <a href="releases.html">Releases and upgrading</a>; for 7.0, <a href="upgrade-7.html">Upgrade to 7.0</a>. Older notes describe nodes by the names and settings they had then.</p></section>
+<section id="740"><h2>7.4.0</h2>
+<p>Nothing to migrate from 7.3.0: everything in 7.4 is new, or a fix.</p>
+<ul><li><strong>zigbee2mqtt heating:</strong> a new, read-only device node for a Zigbee2MQTT heating receiver: its heating and hot water channels as neutral readings on two outputs, its availability, and on its status how often it reports. It never changes the receiver’s settings.</li>
+<li><strong>Alert hub quiet hours</strong> take only real clock times (00:00 to 23:59): a bed or wake time such as 24:00 makes no quiet hours, where it was read as one. The house schedule never gives such a time.</li>
+<li><strong>Alert messages</strong> from open too long, appliance finished and leak are capped at 250 characters, as device health’s always were.</li></ul>
+</section>
 <section id="730"><h2>7.3.0</h2>
 <p>Nothing to migrate from 7.2.0: everything in 7.3 is new, or a fix. The new nodes are in a new <strong>home alerts</strong> palette group.</p>
 <ul><li><strong>Door and window contacts:</strong> the zigbee2mqtt sensor node’s new third output gives a contact sensor’s reading as open, closed or unavailable (Zigbee2MQTT’s own <code>true</code> means closed), for the open too long and cover comfort policies, with no function node.</li>
