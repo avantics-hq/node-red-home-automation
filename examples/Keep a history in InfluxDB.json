@@ -1,0 +1,119 @@
+[
+  {
+    "id": "example-history-comment",
+    "type": "comment",
+    "name": "Keep a history in InfluxDB",
+    "info": "The zigbee2mqtt heating node's readings, every report and its availability, written to InfluxDB 2 with Node-RED's own http request node: no extra palette node.\n\nSet the **Write to InfluxDB** node's URL to your InfluxDB, with your org and bucket, and its Authentication to *bearer authentication* with an API token that can write to the bucket. The token is kept in the node's credentials, never in the flow.\n\nThe guide (Keep a history in InfluxDB) explains the points and gives Flux queries for Grafana.",
+    "x": 160,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "example-history-receiver",
+    "type": "home-device-z2m-heating",
+    "name": "",
+    "baseTopic": "zigbee2mqtt",
+    "friendlyName": "your/heating-receiver",
+    "broker": "example-mqtt-broker",
+    "x": 180,
+    "y": 120,
+    "wires": [
+      [
+        "example-history-line"
+      ],
+      [
+        "example-history-line"
+      ]
+    ]
+  },
+  {
+    "id": "example-history-line",
+    "type": "function",
+    "name": "Line protocol",
+    "func": "// InfluxDB line protocol for a neutral reading (msg.heating; for another\n// reading, change READING): an observed reading's values as fields of\n// <measurement>; every report, changed or not, as a <measurement>_report\n// point, so the gaps between reports can be queried; availability as\n// <measurement>_availability. Tags: channel, and the sending node's topic.\nconst READING = \"heating\";\nconst reading = msg[READING];\nconst at = reading && typeof reading === \"object\" ? Date.parse(reading.observedAt) : NaN;\nif (!Number.isFinite(at)) {\n    node.status({fill: \"yellow\", shape: \"ring\", text: \"not a reading: msg.\" + READING + \" with observedAt\"});\n    return null;\n}\n// Line protocol escaping: measurement names escape commas and spaces; tag\n// keys and values escape equals signs as well; strings are quoted.\nconst escapeName = (text) => String(text).replace(/[, ]/g, \"\\\\$&\");\nconst escapeTag = (text) => String(text).replace(/[,= ]/g, \"\\\\$&\");\nconst value = (field) => typeof field === \"boolean\" ? (field ? \"1i\" : \"0i\")\n    : typeof field === \"number\" && Number.isFinite(field) ? String(field)\n    : typeof field === \"string\" ? '\"' + field.replace(/[\"\\\\]/g, \"\\\\$&\") + '\"'\n    : null;\nconst tags = [[\"channel\", reading.channel], [\"node\", msg.topic]]\n    .filter(([, text]) => typeof text === \"string\" && text !== \"\")\n    .map(([key, text]) => \",\" + key + \"=\" + escapeTag(text)).join(\"\");\nconst point = (measurement, fields) => escapeName(measurement) + tags + \" \" +\n    fields.map(([key, text]) => escapeTag(key) + \"=\" + text).join(\",\") + \" \" + at;\nconst report = point(READING + \"_report\", [[\"reported\", \"1i\"]]);\nconst lines = [];\nif (reading.kind === \"observed\") {\n    const fields = Object.entries(reading)\n        .filter(([key]) => ![\"kind\", \"channel\", \"observedAt\"].includes(key))\n        .map(([key, field]) => [key, value(field)])\n        .filter(([, text]) => text !== null);\n    if (fields.length) lines.push(point(READING, fields));\n    lines.push(report);\n} else if (reading.kind === \"reported\") {\n    lines.push(report);\n} else if (reading.kind === \"availability\") {\n    lines.push(point(READING + \"_availability\", [[\"online\", value(reading.online === true)]]));\n} else {\n    node.status({fill: \"yellow\", shape: \"ring\", text: \"kind \" + reading.kind + \" not stored\"});\n    return null;\n}\nmsg.payload = lines.join(\"\\n\");\nmsg.headers = {\"Content-Type\": \"text/plain; charset=utf-8\"};\nnode.status({fill: \"green\", shape: \"dot\", text: reading.kind + \" \" + new Date(at).toISOString().slice(11, 19)});\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 410,
+    "y": 120,
+    "wires": [
+      [
+        "example-history-write"
+      ]
+    ]
+  },
+  {
+    "id": "example-history-write",
+    "type": "http request",
+    "name": "Write to InfluxDB",
+    "method": "POST",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "http://influxdb.invalid:8086/api/v2/write?org=home&bucket=home&precision=ms",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "bearer",
+    "senderr": false,
+    "headers": [],
+    "x": 620,
+    "y": 120,
+    "wires": [
+      [
+        "example-history-failed"
+      ]
+    ]
+  },
+  {
+    "id": "example-history-failed",
+    "type": "function",
+    "name": "Say failed writes",
+    "func": "// InfluxDB answers a write with 204 and nothing else; anything else is said.\nif (msg.statusCode === 204) {\n    node.status({fill: \"green\", shape: \"dot\", text: \"written\"});\n    return null;\n}\nnode.status({fill: \"red\", shape: \"ring\", text: \"write failed: \" + (msg.statusCode || \"no answer\")});\nnode.warn(\"InfluxDB write failed (\" + (msg.statusCode || \"no answer\") + \"): \" + String(msg.payload).slice(0, 300));\nreturn null;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 830,
+    "y": 120,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "example-mqtt-broker",
+    "type": "mqtt-broker",
+    "name": "your MQTT broker",
+    "broker": "your-mqtt-broker",
+    "port": 1883,
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": 4,
+    "keepalive": 60,
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  }
+]

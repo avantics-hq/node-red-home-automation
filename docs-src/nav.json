@@ -17,6 +17,7 @@
       {"label": "Covers", "href": "guide-covers.html"},
       {"label": "Home theatre", "href": "home-theatre.html"},
       {"label": "Home Assistant", "href": "guide-home-assistant.html"},
+      {"label": "History in InfluxDB", "href": "guide-history-influxdb.html"},
       {"label": "Device adapters", "href": "guide-device-adapters.html"}
     ]
   },
