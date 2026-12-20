@@ -41,13 +41,22 @@
     receiver a setting. It also shows how often the receiver reports, so you can see when it stops.</p>
   <h3>Readings</h3>
   <p>For each channel, on each change, and the first after each start:
-    <code>msg.heating = {kind: "observed", channel, temperatureC, setpointC, mode, running, observedAt}</code>.
+    <code>msg.heating = {kind: "observed", channel, temperatureC, setpointC, mode, running, hold, holdDurationMin,
+    displayMode, boost, boostMinutesLeft, observedAt}</code>.
     <code>channel</code> is <code>heat</code> or <code>water</code>; <code>temperatureC</code> and
     <code>setpointC</code> come from Zigbee2MQTT's <code>local_temperature_&lt;channel&gt;</code> and
     <code>occupied_heating_setpoint_&lt;channel&gt;</code>; <code>mode</code> is its
     <code>system_mode_&lt;channel&gt;</code>, as Zigbee2MQTT says it (such as <code>heat</code>, <code>auto</code> or
     <code>off</code>); <code>running</code> is true unless its <code>running_state_&lt;channel&gt;</code> is
-    <code>idle</code>. A field the receiver hasn't reported is <code>null</code>. <code>msg.payload</code> is
+    <code>idle</code>. <code>hold</code> and <code>holdDurationMin</code> are its
+    <code>temperature_setpoint_hold_&lt;channel&gt;</code> and <code>temperature_setpoint_hold_duration_&lt;channel&gt;</code>,
+    read only when Zigbee2MQTT lists them as readable. From these: <code>displayMode</code>, as the receiver's own app shows
+    it, is <code>off</code> when <code>mode</code> is off, <code>heat</code> while it boosts or holds, <code>auto</code> when it
+    doesn't hold, and <code>null</code> when the mode, or outside off and a boost the hold, is unknown; <code>boost</code> is
+    whether <code>mode</code> is <code>emergency_heating</code>; <code>boostMinutesLeft</code> is the hold duration when it is
+    1 to 360, else <code>null</code>. <code>mode</code> itself is never relabelled. The water channel's
+    <code>temperatureC</code> is the receiver's own nominal value, not the cylinder's. A field the receiver hasn't
+    reported is <code>null</code>. <code>msg.payload</code> is
     <code>running</code>, and <code>msg.topic</code> the friendly name.</p>
   <p>A report that changed nothing still says so: <code>msg.heating = {kind: "reported", channel, observedAt}</code>, so a
     consumer (a <b>heating</b> or <b>hot water</b> node) knows when it last reported.</p>
