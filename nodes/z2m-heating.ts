@@ -43,7 +43,7 @@ const registerZ2mHeating: NodeInitializer = (RED) => {
       if (result.readings.length) {
         send(CHANNELS.map((channel) => {
           const mine = result.readings.filter((reading) => reading.channel === channel);
-          return mine.length ? mine.map((heating) => ({topic: receiver.friendlyName, payload: heating.kind === "observed" ? heating.running : heating.online, heating})) : null;
+          return mine.length ? mine.map((heating) => ({topic: receiver.friendlyName, payload: heating.kind === "observed" ? heating.running : heating.kind === "availability" ? heating.online : undefined, heating})) : null;
         }));
       }
       const status = heatingStatus(result.state, (at) => formatClock(new Date(at).getHours() * 60 + new Date(at).getMinutes()));

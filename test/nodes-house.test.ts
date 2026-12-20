@@ -3,6 +3,9 @@
 // House-wide nodes: the house schedule and its MQTT node, the home location,
 // the time window, and the shared deadline timer.
 
+import registerHeating from "../nodes/heating";
+import registerHotWater from "../nodes/hot-water";
+import registerZ2mHeating from "../nodes/z2m-heating";
 import assert from "node:assert/strict";
 import {EventEmitter} from "node:events";
 import {resolve} from "node:path";
@@ -382,4 +385,66 @@ test("the deadline timer: one timer to a deadline, a far one waited for in steps
   timer!.at(Date.now() + 500);
   t.mock.timers.tick(5000);
   assert.equal(fired.length, 3);
+});
+
+test("heating and hot water from a zigbee2mqtt heating node: readings passed on, Home Assistant's last reported and reporting problem, offline; nothing written to the receiver", async (t) => {
+  t.mock.timers.enable({apis: ["Date"], now: new Date(2026, 11, 20, 12, 0).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-heating-house", broker);
+  const receiver = new (runtime(registerZ2mHeating).Constructor)({id: "receiver", baseTopic: "z2m", friendlyName: "boiler/receiver", broker: "broker-heating-house"});
+  const heating = new (runtime(registerHeating).Constructor)({id: "heating", area: "House", homeAssistant: "discovery", broker: "broker-heating-house"});
+  const water = new (runtime(registerHotWater).Constructor)({id: "hot-water", area: "House", homeAssistant: "discovery", broker: "broker-heating-house"});
+  for (const node of [receiver, heating, water]) t.after(() => close(node));
+  assert.deepEqual([receiver.errors, heating.errors, water.errors], [[], [], []]);
+  broker.connect();
+  await new Promise((resolve) => setImmediate(resolve));
+  // The device node's outputs, wired: output 1 to heating, output 2 to hot water.
+  // What each node passes on, as receive returns it.
+  const passedOn = new Map<RuntimeNode, Array<Record<string, unknown>>>([[heating, []], [water, []]]);
+  const pump = async () => {
+    for (const envelope of receiver.sent.splice(0) as Array<Array<Array<Record<string, unknown>> | null>>) {
+      for (const [port, node] of [[0, heating], [1, water]] as const) {
+        for (const msg of envelope[port] ?? []) passedOn.get(node)!.push(...(await receive<Record<string, unknown>>(node, msg)));
+      }
+    }
+  };
+  const retained = (topic: string) => broker.published.filter((message) => message.topic === topic).at(-1)?.payload;
+  assert.ok(broker.published.some(({topic}) => topic === "homeassistant/sensor/nrha_heating_heating_last_reported/config"));
+  assert.ok(broker.published.some(({topic}) => topic === "homeassistant/binary_sensor/nrha_hot-water_hot_water_reporting/config"));
+  assert.equal(retained("home/house/heating/last-reported/state"), "None");
+  broker.deliver("z2m/boiler/receiver", JSON.stringify({local_temperature_heat: 19.5, occupied_heating_setpoint_heat: 20, system_mode_heat: "heat",
+    running_state_heat: "heat", system_mode_water: "auto", running_state_water: "idle"}));
+  await pump();
+  assert.equal(retained("home/house/heating/last-reported/state"), new Date(2026, 11, 20, 12, 0).toISOString());
+  assert.deepEqual([retained("home/house/heating/reporting/state"), retained("home/house/hot-water/reporting/state")], ["OFF", "OFF"]);
+  assert.deepEqual(heating.statuses.at(-1), {fill: "yellow", shape: "dot", text: "on 19.5°C → 20°C (heat) · reported 12:00"});
+  assert.deepEqual(water.statuses.at(-1), {fill: "green", shape: "dot", text: "off (auto) · reported 12:00"});
+  // Passed on: the heating's readings, and the hot water's mode and on or off only.
+  const out = (node: RuntimeNode) => (passedOn.get(node)! as Array<{heating: Record<string, unknown>}>).map(({heating: reading}) => reading);
+  assert.deepEqual(out(heating).at(-1), {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, mode: "heat", running: true, observedAt: new Date(2026, 11, 20, 12, 0).toISOString()});
+  assert.deepEqual(out(water).at(-1), {kind: "observed", channel: "water", mode: "auto", running: false, observedAt: new Date(2026, 11, 20, 12, 0).toISOString()});
+  // Five minutes on, the same report: nothing passed on, but Last reported moves.
+  t.mock.timers.setTime(new Date(2026, 11, 20, 12, 5).getTime());
+  const passed = passedOn.get(heating)!.length;
+  broker.deliver("z2m/boiler/receiver", JSON.stringify({local_temperature_heat: 19.5, running_state_heat: "heat"}));
+  await pump();
+  assert.equal(passedOn.get(heating)!.length, passed);
+  assert.equal(retained("home/house/heating/last-reported/state"), new Date(2026, 11, 20, 12, 5).toISOString());
+  // Offline: both nodes say so, and both reporting sensors are on.
+  broker.deliver("z2m/boiler/receiver/availability", JSON.stringify({state: "offline"}));
+  await pump();
+  assert.deepEqual([retained("home/house/heating/reporting/state"), retained("home/house/hot-water/reporting/state")], ["ON", "ON"]);
+  assert.deepEqual(heating.statuses.at(-1), {fill: "red", shape: "ring", text: "offline · reported 12:05"});
+  // Nothing ever written to the receiver: its topics are only read, but for the device node's get.
+  assert.ok(broker.published.every(({topic}) => !topic.startsWith("z2m/") || topic === "z2m/boiler/receiver/get"), JSON.stringify(broker.published.map(({topic}) => topic)));
+  assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
+  // Wired to the wrong output, or anything else: refused, said once.
+  for (let i = 0; i < 2; i += 1) await receive(water, {heating: {kind: "observed", channel: "heat", observedAt: new Date().toISOString()}});
+  assert.equal(water.warnings.filter((warning) => /takes the water channel, not heat/.test(String(warning))).length, 1);
+  for (let i = 0; i < 2; i += 1) await receive(heating, {payload: "on"});
+  assert.equal(heating.warnings.filter((warning) => /takes msg\.heating/.test(String(warning))).length, 1);
+  // Publishing needs an area.
+  const nameless = new (runtime(registerHeating).Constructor)({id: "heating-nameless", homeAssistant: "state", broker: "broker-heating-house"});
+  t.after(() => close(nameless));
+  assert.equal(nameless.errors.length, 1);
 });

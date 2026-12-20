@@ -57,6 +57,8 @@ export interface Z2mHeatingState {
 
 export type HeatingReading =
   | ({kind: "observed"; channel: HeatingChannel; observedAt: string} & ChannelReading)
+  // A report that changed nothing: it still says the receiver is reporting.
+  | {kind: "reported"; channel: HeatingChannel; observedAt: string}
   | {kind: "availability"; channel: HeatingChannel; online: boolean; observedAt: string};
 
 export type Z2mHeatingEvent = {kind: "start"} | {kind: "connect"} | {kind: "message"; topic?: unknown; payload?: unknown; retain?: unknown};
@@ -191,6 +193,9 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
           readings.push({kind: "observed", channel, ...reading, observedAt});
           if (fresh) state.sentSinceStart = [...state.sentSinceStart, channel];
           trace("reading", fresh ? "first" : "changed", null, {channel, ...reading});
+        } else {
+          // Nothing new, but it reported: a consumer can tell it from silence.
+          readings.push({kind: "reported", channel, observedAt});
         }
       }
     }

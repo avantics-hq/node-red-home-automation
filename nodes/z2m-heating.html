@@ -49,6 +49,8 @@
     <code>off</code>); <code>running</code> is true unless its <code>running_state_&lt;channel&gt;</code> is
     <code>idle</code>. A field the receiver hasn't reported is <code>null</code>. <code>msg.payload</code> is
     <code>running</code>, and <code>msg.topic</code> the friendly name.</p>
+  <p>A report that changed nothing still says so: <code>msg.heating = {kind: "reported", channel, observedAt}</code>, so a
+    consumer (a <b>heating</b> or <b>hot water</b> node) knows when it last reported.</p>
   <p>Availability goes on both outputs: <code>msg.heating = {kind: "availability", channel, online, observedAt}</code>.
     A receiver with no hot water channel leaves output 2 silent but for its availability.</p>
   <h3>Reading on start</h3>
