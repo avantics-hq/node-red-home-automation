@@ -30,6 +30,7 @@
       {"label": "Zigbee2MQTT button", "href": "node-z2m-button.html"},
       {"label": "Zigbee2MQTT power", "href": "node-z2m-power.html"},
       {"label": "Zigbee2MQTT heating", "href": "node-z2m-heating.html"},
+      {"label": "Shelly Gen1 temperature", "href": "node-shelly-gen1-temperature.html"},
       {"label": "Zigbee2MQTT network health", "href": "node-z2m-network-health.html"},
       {"label": "Shelly switch", "href": "node-shelly-switch.html"},
       {"label": "Shelly cover", "href": "node-shelly-cover.html"},

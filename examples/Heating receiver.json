@@ -3,7 +3,7 @@
     "id": "example-heating-comment",
     "type": "comment",
     "name": "Heating receiver example",
-    "info": "A Zigbee2MQTT heating receiver, read-only: its heating on output 1 and hot water on output 2. Choose your broker and set the receiver's friendly name. Its status shows how often it reports. The heating and hot water nodes follow each channel; set their Publish for Home Assistant's Last reported and reporting sensors. The hot water node also takes a cylinder probe's temperature on its input; the inject shows the shape.",
+    "info": "A Zigbee2MQTT heating receiver, read-only: its heating on output 1 and hot water on output 2. Choose your broker and set the receiver's friendly name. Its status shows how often it reports. The heating and hot water nodes follow each channel; set their Publish for Home Assistant's Last reported and reporting sensors. The shelly gen1 temperature node reads a cylinder probe on a Shelly Gen1 temperature add-on into the hot water node: set its MQTT id and probe.",
     "x": 170,
     "y": 40,
     "wires": []
@@ -87,27 +87,13 @@
     ]
   },
   {
-    "id": "example-heating-cylinder",
-    "type": "inject",
-    "name": "Cylinder probe reading (example)",
-    "props": [
-      {
-        "p": "payload"
-      },
-      {
-        "p": "source",
-        "v": "temperature",
-        "vt": "str"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "topic": "",
-    "payload": "50",
-    "payloadType": "num",
-    "x": 250,
+    "id": "example-heating-cylinder-probe",
+    "type": "home-device-shelly-gen1-temperature",
+    "name": "Cylinder probe",
+    "broker": "example-mqtt-broker",
+    "deviceId": "your-shelly-id",
+    "probe": "0",
+    "x": 220,
     "y": 280,
     "wires": [
       [
