@@ -1,11 +1,17 @@
 <!--{
  "title": "Release history",
  "lead": "Every release's notes, newest first, as written when it came out: what changed, and what to do when updating from the one before.",
- "description": "The notes of every release from 3.0.1 to 7.5.1: changes, fixes and what to do when updating.",
+ "description": "The notes of every release from 3.0.1 to 7.6.0: changes, fixes and what to do when updating.",
  "htmlTitle": "Release history · Node-RED Home Automation"
 }-->
 <div class="meta"><span class="tag">Project</span><a class="tag" href="releases.html">Releases and upgrading →</a><a class="tag" href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub release notes ↗</a></div>
 <section id="about"><h2>About these notes</h2><p>Each release’s notes, newest first, as written when it came out. For what each major version asks of you, step by step, start at <a href="releases.html">Releases and upgrading</a>; for 7.0, <a href="upgrade-7.html">Upgrade to 7.0</a>. Older notes describe nodes by the names and settings they had then.</p></section>
+<section id="760"><h2>7.6.0</h2>
+<p>Nothing to migrate from 7.5.1: everything in 7.6 is new.</p>
+<ul><li><strong>Cylinder temperature:</strong> the hot water node takes a cylinder probe’s temperature on its input (<code>{source: "temperature", payload: °C}</code> or a plain number), passes it on as <code>cylinderTemperatureC</code> with its time, shows it on its status with when it was read, and gives Home Assistant a Cylinder temperature sensor. It is never the receiver’s water temperature. Unwired, nothing changes.</li>
+<li><strong>Hold, boost and the displayed mode:</strong> the zigbee2mqtt heating node also reads a channel’s setpoint hold and its duration, when the receiver exposes them, and its readings add <code>displayMode</code> (auto, heat or off, as the receiver’s own app shows it), <code>boost</code> and <code>boostMinutesLeft</code>; the raw <code>mode</code> is unchanged. The heating and hot water nodes pass them on, show them on their status, and give Home Assistant read-only Mode, Boost and Boost minutes left sensors.</li>
+<li><strong>Keep a history in InfluxDB:</strong> a new guide and example that write the heating readings, every report and availability to InfluxDB 2 with Node-RED’s own nodes, with Flux queries for Grafana: hours on per day, temperature against setpoint, and the gaps between reports.</li></ul>
+</section>
 <section id="751"><h2>7.5.1</h2>
 <p>Nothing to migrate from 7.5.0: a fix (#354, #355, #356).</p>
 <ul><li><strong>Theatre settles at the wanted state</strong>: the AVR controller’s manual override ends when the receiver is back as the request wanted, and it reports ready, as the backlight already did; a change away still holds it. A source an activity marks optional, such as a media player left awake under off, no longer blocks recovering that activity or makes it a manual override: it shows as degraded and is never commanded. The theatre activity controller sends <code>manual_override</code> once, when a target changes to it, rather than on every report, so a flow that recovers on it no longer runs again every few seconds.</li></ul>
