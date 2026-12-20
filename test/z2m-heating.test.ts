@@ -47,6 +47,15 @@ test("on start it reads only the channel properties Zigbee2MQTT lists as readabl
   assert.deepEqual(run(1, devices([climate("heat")])).publications, []);
   run(2, {kind: "connect"});
   assert.equal(run(2, devices([climate("heat")])).publications.length, 1);
+  // A property it can only report (access 1: no get bit), as some receivers expose running_state: never in the get.
+  const reportOnly = {type: "climate", endpoint: "heat", features: [
+    {name: "local_temperature", property: "local_temperature_heat", access: 5},
+    {name: "running_state", property: "running_state_heat", access: 1}
+  ]};
+  assert.deepEqual(readableProperties([reportOnly]), ["local_temperature_heat"]);
+  const fresh = runner();
+  fresh(0, {kind: "start"});
+  assert.deepEqual(fresh(0, devices([reportOnly])).publications.map(({payload}) => JSON.parse(String(payload))), [{local_temperature_heat: ""}]);
   // Not in the list, or nothing readable: nothing asked.
   const other = runner();
   other(0, {kind: "start"});
