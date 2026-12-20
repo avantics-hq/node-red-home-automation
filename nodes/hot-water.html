@@ -64,7 +64,9 @@
     app shows it), <code>boost</code> and <code>boostMinutesLeft</code>: see the zigbee2mqtt heating node. <code>mode</code> stays
     the receiver's own. With them, <code>cylinderTemperatureC</code> and <code>cylinderObservedAt</code>, the probe's last
     reading and when it was taken (<code>null</code> before the first); a probe's reading is passed on as such a reading too,
-    with the receiver's last values. And its
+    with the receiver's last values. Its <code>observedAt</code> is then the probe's time, the newer of the two, while
+    <code>mode</code> and <code>running</code> are as the receiver last said them; to store every reading as it was taken,
+    store from the zigbee2mqtt heating node, as the InfluxDB history guide does. And its
     availability, <code>{kind: "availability", channel: "water", online, observedAt}</code>. <code>msg.payload</code> is
     <code>running</code> (or <code>online</code>).</p>
   <h3>Home Assistant</h3>
