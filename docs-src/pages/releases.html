@@ -35,6 +35,7 @@
 <section id="v7"><h2>Version 7</h2>
 <h3>7.6: in progress</h3>
 <ul>
+<li><strong>Cylinder temperature:</strong> the hot water node takes a cylinder probe’s temperature on its input (<code>{source: "temperature", payload: °C}</code> or a plain number), passes it on as <code>cylinderTemperatureC</code> with its time, shows it on its status with when it was read, and gives Home Assistant a Cylinder temperature sensor. It is never the receiver’s water temperature. Unwired, nothing changes.</li>
 <li><strong>Hold, boost and the displayed mode:</strong> the zigbee2mqtt heating node also reads a channel’s setpoint hold and its duration, when the receiver exposes them, and its readings add <code>displayMode</code> (auto, heat or off, as the receiver’s own app shows it), <code>boost</code> and <code>boostMinutesLeft</code>; the raw <code>mode</code> is unchanged. The heating and hot water nodes pass them on, show them on their status, and give Home Assistant read-only Mode, Boost and Boost minutes left sensors.</li>
 <li><strong>Keep a history in InfluxDB:</strong> a new guide and example that write the heating readings, every report and availability to InfluxDB 2 with Node-RED’s own nodes, with Flux queries for Grafana: hours on per day, temperature against setpoint, and the gaps between reports.</li>
 </ul>

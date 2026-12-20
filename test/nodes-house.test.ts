@@ -422,7 +422,8 @@ test("heating and hot water from a zigbee2mqtt heating node: readings passed on,
   // Passed on: the heating's readings, and the hot water's mode and on or off only.
   const out = (node: RuntimeNode) => (passedOn.get(node)! as Array<{heating: Record<string, unknown>}>).map(({heating: reading}) => reading);
   assert.deepEqual(out(heating).at(-1), {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, mode: "heat", running: true, hold: null, holdDurationMin: null, displayMode: null, boost: false, boostMinutesLeft: null, observedAt: new Date(2026, 11, 20, 12, 0).toISOString()});
-  assert.deepEqual(out(water).at(-1), {kind: "observed", channel: "water", mode: "auto", running: false, hold: null, holdDurationMin: null, displayMode: null, boost: false, boostMinutesLeft: null, observedAt: new Date(2026, 11, 20, 12, 0).toISOString()});
+  assert.deepEqual(out(water).at(-1), {kind: "observed", channel: "water", mode: "auto", running: false, hold: null, holdDurationMin: null, displayMode: null, boost: false, boostMinutesLeft: null, observedAt: new Date(2026, 11, 20, 12, 0).toISOString(),
+    cylinderTemperatureC: null, cylinderObservedAt: null});
   // Five minutes on, the same report: nothing passed on, but Last reported moves.
   t.mock.timers.setTime(new Date(2026, 11, 20, 12, 5).getTime());
   const passed = passedOn.get(heating)!.length;
@@ -479,4 +480,53 @@ test("a boost from the receiver reaches the heating node's status and Home Assis
   assert.match(String((heating.statuses.at(-1) as {text?: string}).text), /^off 19\.5°C → 22°C \(auto\)/);
   assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
   assert.ok(broker.published.every(({topic}) => !topic.startsWith("z2m/") || topic === "z2m/boiler/receiver/get"));
+});
+
+test("the hot water node's cylinder temperature: from a probe on its input, passed on, shown with its time, in Home Assistant; wrong input refused; unwired, as before (#9)", async (t) => {
+  t.mock.timers.enable({apis: ["Date"], now: new Date(2026, 11, 20, 12, 0).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-cylinder", broker);
+  const water = new (runtime(registerHotWater).Constructor)({id: "hot-water-cylinder", area: "House", homeAssistant: "discovery", broker: "broker-cylinder"});
+  const heating = new (runtime(registerHeating).Constructor)({id: "heating-cylinder", area: "House", homeAssistant: "discovery", broker: "broker-cylinder"});
+  for (const node of [water, heating]) t.after(() => close(node));
+  assert.deepEqual([water.errors, heating.errors], [[], []]);
+  broker.connect();
+  await settle();
+  const retained = (topic: string) => broker.published.filter((message) => message.topic === topic).at(-1)?.payload;
+  // Its sensor, announced with the rest, unknown until the first reading; the heating node has none.
+  const sensor = broker.published.find(({topic}) => topic === "homeassistant/sensor/nrha_hot-water-cylinder_hot_water_cylinder_temperature/config");
+  assert.ok(sensor);
+  assert.deepEqual((({name, device_class, unit_of_measurement, state_topic}) => [name, device_class, unit_of_measurement, state_topic])(JSON.parse(sensor!.payload)),
+    ["Cylinder temperature", "temperature", "°C", "home/house/hot-water/cylinder-temperature/state"]);
+  assert.equal(retained("home/house/hot-water/cylinder-temperature/state"), "None");
+  assert.ok(!broker.published.some(({topic}) => topic.includes("heating-cylinder") && topic.includes("cylinder_temperature")));
+  // Unwired: the receiver's reading passes on with no cylinder, and the status is as before.
+  const reading = {kind: "observed", channel: "water", mode: "auto", running: false, hold: false, holdDurationMin: 0, displayMode: "auto", boost: false,
+    boostMinutesLeft: null, temperatureC: 60, observedAt: new Date().toISOString()};
+  let out = await receive<{heating: Record<string, unknown>}>(water, {heating: reading});
+  assert.deepEqual([out[0]!.heating.cylinderTemperatureC, out[0]!.heating.cylinderObservedAt, out[0]!.heating.temperatureC], [null, null, undefined],
+    "the receiver's water temperature is never passed on, nor taken as the cylinder's");
+  assert.deepEqual(water.statuses.at(-1), {fill: "green", shape: "dot", text: "off (auto) · reported 12:00"});
+  // A probe's reading at 12:04.
+  t.mock.timers.setTime(new Date(2026, 11, 20, 12, 4).getTime());
+  out = await receive<{heating: Record<string, unknown>}>(water, {source: "temperature", payload: 52.5});
+  assert.deepEqual(out.map(({heating: h}) => [h.kind, h.channel, h.mode, h.running, h.cylinderTemperatureC, h.cylinderObservedAt]),
+    [["observed", "water", "auto", false, 52.5, new Date(2026, 11, 20, 12, 4).toISOString()]]);
+  assert.deepEqual(water.statuses.at(-1), {fill: "green", shape: "dot", text: "off (auto) · cylinder 52.5°C at 12:04 · reported 12:00"});
+  assert.equal(retained("home/house/hot-water/cylinder-temperature/state"), "52.5");
+  // A plain number is one too; and the next receiver reading carries the cylinder's.
+  await receive(water, {payload: 51});
+  out = await receive<{heating: Record<string, unknown>}>(water, {heating: {...reading, running: true}});
+  assert.deepEqual([out[0]!.heating.running, out[0]!.heating.cylinderTemperatureC], [true, 51]);
+  // Wrong input: refused, its status says so, a warning once per deploy; the value kept.
+  for (let i = 0; i < 2; i += 1) await receive(water, {source: "temperature", payload: "hot"});
+  for (let i = 0; i < 2; i += 1) await receive(water, {source: "humidity", payload: 40});
+  assert.equal(water.warnings.filter((warning) => /must be a number of °C/.test(String(warning))).length, 1);
+  assert.equal(water.warnings.filter((warning) => /not a humidity reading/.test(String(warning))).length, 1);
+  assert.equal(retained("home/house/hot-water/cylinder-temperature/state"), "51");
+  // The heating node takes no cylinder: a number is input it doesn't understand, said as before.
+  await receive(heating, {payload: 51});
+  assert.equal(heating.warnings.filter((warning) => /takes msg\.heating/.test(String(warning))).length, 1);
+  // Never a set.
+  assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
 });

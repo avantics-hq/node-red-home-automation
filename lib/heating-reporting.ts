@@ -39,6 +39,57 @@ export interface ChannelReport {
   online: boolean | null;
   // When the receiver last reported this channel (ISO), from any reading.
   lastReportedAt: string | null;
+  // The hot water cylinder's own temperature, from a probe on the node's
+  // input: never the receiver's. Its time says how old it is.
+  cylinder?: CylinderReading | null;
+}
+
+export interface CylinderReading {
+  temperatureC: number;
+  observedAt: string;
+}
+
+// A cylinder temperature on the input: {source: "temperature", payload: °C},
+// as the package's sensor readings are shaped, or a plain number. null: not
+// one (msg.heating, or nothing like it). Refused: a temperature that isn't a
+// number, or another source's reading.
+export function cylinderInput(msg: {heating?: unknown; source?: unknown; payload?: unknown}):
+  {temperatureC: number} | {refused: "not-a-number" | "wrong-source"; source?: string} | null {
+  if (msg.heating !== undefined) return null;
+  const number = typeof msg.payload === "number" && Number.isFinite(msg.payload) ? msg.payload : null;
+  if (msg.source === "temperature") return number === null ? {refused: "not-a-number"} : {temperatureC: number};
+  if (typeof msg.source === "string") return {refused: "wrong-source", source: msg.source};
+  if (typeof msg.payload === "number") return number === null ? {refused: "not-a-number"} : {temperatureC: number};
+  return null;
+}
+
+// A cylinder temperature taken: the report with it, and the water channel's
+// reading to pass on, the receiver's fields as it last said them.
+export function transitionCylinder(saved: Partial<ChannelReport> | undefined, temperatureC: number, observedAt: string, channel: HeatingChannel, fields: readonly string[]) {
+  const report = restoreReport(saved);
+  report.cylinder = {temperatureC, observedAt};
+  const reading = Object.fromEntries(fields.map((field) => [field, report.reading?.[field] ?? null]));
+  return {
+    report,
+    out: {kind: "observed", channel, ...reading, ...cylinderFields(report), observedAt} as Record<string, unknown>,
+    traces: [{event: "cylinder", outcome: "observed", reason: null, details: {temperatureC}}] as TraceEntry[]
+  };
+}
+
+// What a hot water reading carries of the cylinder: null before the first.
+export function cylinderFields(report: ChannelReport) {
+  return {cylinderTemperatureC: report.cylinder?.temperatureC ?? null, cylinderObservedAt: report.cylinder?.observedAt ?? null};
+}
+
+function restoreReport(saved: Partial<ChannelReport> | undefined): ChannelReport {
+  const cylinder = saved?.cylinder;
+  return {
+    reading: saved?.reading && typeof saved.reading === "object" ? {...saved.reading} : null,
+    online: typeof saved?.online === "boolean" ? saved.online : null,
+    lastReportedAt: typeof saved?.lastReportedAt === "string" ? saved.lastReportedAt : null,
+    cylinder: cylinder && typeof cylinder.temperatureC === "number" && typeof cylinder.observedAt === "string"
+      ? {temperatureC: cylinder.temperatureC, observedAt: cylinder.observedAt} : null
+  };
 }
 
 export interface HeatingInput {
@@ -58,11 +109,7 @@ export function reportingProblem(report: ChannelReport): boolean {
 // One msg.heating from the device node, for this channel: the report
 // updated, and what to pass on (null: nothing).
 export function transitionChannelReport(saved: Partial<ChannelReport> | undefined, input: HeatingInput, channel: HeatingChannel, fields: readonly string[]) {
-  const report: ChannelReport = {
-    reading: saved?.reading && typeof saved.reading === "object" ? {...saved.reading} : null,
-    online: typeof saved?.online === "boolean" ? saved.online : null,
-    lastReportedAt: typeof saved?.lastReportedAt === "string" ? saved.lastReportedAt : null
-  };
+  const report = restoreReport(saved);
   const traces: TraceEntry[] = [];
   const kind = input.kind;
   if (kind !== "observed" && kind !== "reported" && kind !== "availability") {
@@ -97,6 +144,8 @@ export function transitionChannelReport(saved: Partial<ChannelReport> | undefine
 export interface HeatingPublishingConfig extends OptInPublishingConfig {
   name: "heating" | "hot-water";
   label: string;
+  // A Cylinder temperature sensor too (the hot water node).
+  cylinder?: boolean;
 }
 
 const topic = (config: HeatingPublishingConfig, path: string) => homeTopic(config, config.name, path);
@@ -104,6 +153,7 @@ export const heatingLastReportedTopic = (config: HeatingPublishingConfig) => top
 export const heatingModeTopic = (config: HeatingPublishingConfig) => topic(config, "mode/state");
 export const heatingBoostTopic = (config: HeatingPublishingConfig) => topic(config, "boost/state");
 export const heatingBoostMinutesTopic = (config: HeatingPublishingConfig) => topic(config, "boost-minutes-left/state");
+export const cylinderTemperatureTopic = (config: HeatingPublishingConfig) => topic(config, "cylinder-temperature/state");
 export const heatingReportingTopic = (config: HeatingPublishingConfig) => topic(config, "reporting/state");
 export const heatingAvailabilityTopic = (config: HeatingPublishingConfig) => topic(config, "availability");
 
@@ -137,7 +187,13 @@ export function heatingDiscovery(config: HeatingPublishingConfig): RetainedText[
       device_class: "duration",
       unit_of_measurement: "min",
       state_topic: heatingBoostMinutesTopic(config)
-    }})
+    }}),
+    ...(config.cylinder ? [discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_cylinder_temperature`, name: "Cylinder temperature", fields: {
+      device_class: "temperature",
+      state_class: "measurement",
+      unit_of_measurement: "°C",
+      state_topic: cylinderTemperatureTopic(config)
+    }})] : [])
   ];
 }
 
@@ -149,7 +205,8 @@ export function heatingStateOutputs(config: HeatingPublishingConfig, report: Cha
     retainedText(heatingLastReportedTopic(config), report.lastReportedAt ?? "None"),
     retainedText(heatingReportingTopic(config), reportingProblem(report) ? "ON" : "OFF"),
     // "None" for what it hasn't said: Home Assistant's unknown, for sensors and binary sensors alike.
-    ...modeOutputs(config, report.reading)
+    ...modeOutputs(config, report.reading),
+    ...(config.cylinder ? [retainedText(cylinderTemperatureTopic(config), report.cylinder ? String(report.cylinder.temperatureC) : "None")] : [])
   ];
 }
 
@@ -167,6 +224,7 @@ function modeOutputs(config: HeatingPublishingConfig, reading: Record<string, un
 // Whether what Home Assistant shows changed between two reports.
 export function heatingShownChanged(before: ChannelReport, after: ChannelReport): boolean {
   if (before.lastReportedAt !== after.lastReportedAt || reportingProblem(before) !== reportingProblem(after)) return true;
+  if ((before.cylinder?.temperatureC ?? null) !== (after.cylinder?.temperatureC ?? null)) return true;
   return MODE_FIELDS.some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
 }
 
@@ -174,7 +232,7 @@ const heating = publishingNode<ChannelReport, HeatingPublishingConfig>({
   entries: heatingDiscovery,
   availabilityTopic: heatingAvailabilityTopic,
   stateTopics: (config) => [heatingLastReportedTopic(config), heatingReportingTopic(config), heatingModeTopic(config), heatingBoostTopic(config),
-    heatingBoostMinutesTopic(config)],
+    heatingBoostMinutesTopic(config), ...(config.cylinder ? [cylinderTemperatureTopic(config)] : [])],
   stateOutputs: heatingStateOutputs
 });
 

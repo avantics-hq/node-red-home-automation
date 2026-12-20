@@ -3,7 +3,7 @@
     "id": "example-heating-comment",
     "type": "comment",
     "name": "Heating receiver example",
-    "info": "A Zigbee2MQTT heating receiver, read-only: its heating on output 1 and hot water on output 2. Choose your broker and set the receiver's friendly name. Its status shows how often it reports. The heating and hot water nodes follow each channel; set their Publish for Home Assistant's Last reported and reporting sensors.",
+    "info": "A Zigbee2MQTT heating receiver, read-only: its heating on output 1 and hot water on output 2. Choose your broker and set the receiver's friendly name. Its status shows how often it reports. The heating and hot water nodes follow each channel; set their Publish for Home Assistant's Last reported and reporting sensors. The hot water node also takes a cylinder probe's temperature on its input; the inject shows the shape.",
     "x": 170,
     "y": 40,
     "wires": []
@@ -84,6 +84,35 @@
     "y": 240,
     "wires": [
       []
+    ]
+  },
+  {
+    "id": "example-heating-cylinder",
+    "type": "inject",
+    "name": "Cylinder probe reading (example)",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "source",
+        "v": "temperature",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "50",
+    "payloadType": "num",
+    "x": 250,
+    "y": 280,
+    "wires": [
+      [
+        "example-heating-hot-water"
+      ]
     ]
   },
   {

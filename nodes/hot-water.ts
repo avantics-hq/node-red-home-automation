@@ -13,5 +13,6 @@ export = channelNode({
   label: "Hot water",
   // Not the temperature: the receiver's is its own nominal value, not the cylinder's.
   fields: ["mode", "running", ...MODE_FIELDS],
+  cylinder: true,
   status: (reading) => [reading.running ? "on" : reading.running === false ? "off" : "", modeStatus(reading)].filter(Boolean).join(" ")
 });
