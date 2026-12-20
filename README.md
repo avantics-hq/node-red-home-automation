@@ -167,7 +167,8 @@ MQTT discovery.
    [room lighting](https://avantics-hq.github.io/node-red-home-automation/guide-room-lighting.html),
    [covers](https://avantics-hq.github.io/node-red-home-automation/guide-covers.html),
    [home theatre](https://avantics-hq.github.io/node-red-home-automation/home-theatre.html),
-   [Home Assistant](https://avantics-hq.github.io/node-red-home-automation/guide-home-assistant.html).
+   [Home Assistant](https://avantics-hq.github.io/node-red-home-automation/guide-home-assistant.html),
+   [history in InfluxDB](https://avantics-hq.github.io/node-red-home-automation/guide-history-influxdb.html).
 
 Every node has a reference page with its messages and settings, and help in the
 editor's sidebar. Installing from a release tarball, setting up a file context

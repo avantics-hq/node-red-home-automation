@@ -1,0 +1,63 @@
+<!--{
+ "title": "Keep a history in InfluxDB",
+ "lead": "Keep the heating’s readings in InfluxDB 2, so their history survives a Node-RED restart and Grafana can chart them: on-time per day, temperature against setpoint, and the gaps between reports.",
+ "description": "",
+ "htmlTitle": "Keep a history in InfluxDB · Node-RED Home Automation"
+}-->
+<div class="meta"><span class="tag">Guide</span><span class="tag">InfluxDB 2 · core nodes only</span><a class="tag" href="node-z2m-heating.html">zigbee2mqtt heating node →</a></div>
+<section id="before"><h2>Before you wire it</h2>
+<p>The package’s nodes keep only what they need now. For history, send their readings to a time-series database. This guide writes them to <strong>InfluxDB 2</strong> with Node-RED’s own nodes, a function node and an http request node, so nothing else needs installing in Node-RED.</p>
+<ul>
+<li>InfluxDB 2.x, with an organisation, a bucket, and an API token that can write to it (in InfluxDB: <i>Load Data → API Tokens</i>).</li>
+<li>A <a href="node-z2m-heating.html">zigbee2mqtt heating</a> node reading your receiver.</li>
+</ul></section>
+<section id="example"><h2>Import the example</h2>
+<p>Open <strong>Import → Examples → @avantics/node-red-home-automation → Keep a history in InfluxDB</strong>. It wires both outputs of a zigbee2mqtt heating node into <strong>Line protocol</strong>, a function node that turns each reading into InfluxDB’s line protocol, then <strong>Write to InfluxDB</strong>, an http request node, then <strong>Say failed writes</strong>, which shows a failed write on its status and warns with InfluxDB’s answer.</p>
+<ol class="steps">
+<li><strong>Set the receiver.</strong><p>In the zigbee2mqtt heating node, set the base topic and the receiver’s friendly name, and choose your MQTT broker.</p></li>
+<li><strong>Point it at InfluxDB.</strong><p>In <strong>Write to InfluxDB</strong>, set the URL to your InfluxDB with your organisation and bucket: <code>http://&lt;host&gt;:8086/api/v2/write?org=&lt;org&gt;&amp;bucket=&lt;bucket&gt;&amp;precision=ms</code>. Keep <code>precision=ms</code>: the times are in milliseconds.</p></li>
+<li><strong>Give it the token.</strong><p>Set its <strong>Authentication</strong> to <i>bearer authentication</i> and paste the API token as the token. Node-RED keeps it in the node’s credentials, not in the flow, so it isn’t in an export.</p></li>
+<li><strong>Deploy.</strong><p>Line protocol’s status shows the last reading it shaped. A wrong URL or token shows on <strong>Say failed writes</strong>, with a warning in the debug sidebar.</p></li>
+</ol>
+<p>The heating and hot water nodes pass on the same values, one channel each. The example takes them from the zigbee2mqtt heating node because only it passes on a report that changed nothing, which the gaps between reports need.</p></section>
+<section id="points"><h2>What it writes</h2>
+<p>Every point is tagged <code>channel</code> (<code>heat</code> or <code>water</code>) and <code>node</code> (the sending node’s <code>msg.topic</code>: the receiver’s friendly name). Times are the reading’s <code>observedAt</code>.</p>
+<div class="table-wrap" role="region" aria-label="Measurements and fields; scroll horizontally on a phone" tabindex="0"><table><caption>Measurements and fields</caption><thead><tr><th scope="col">Measurement</th><th scope="col">Fields</th><th scope="col">When</th></tr></thead><tbody>
+<tr><td><code>heating</code></td><td><code>temperatureC</code>, <code>setpointC</code> (floats), <code>mode</code> (a string), <code>running</code> (<code>1</code> on, <code>0</code> off)</td><td>Each change of a channel’s readings. A value the receiver doesn’t have is left out, not written as zero.</td></tr>
+<tr><td><code>heating_report</code></td><td><code>reported</code> (<code>1</code>)</td><td>Every report, changed or not, so the gaps between reports can be queried.</td></tr>
+<tr><td><code>heating_availability</code></td><td><code>online</code> (<code>1</code> or <code>0</code>)</td><td>The receiver going online or offline.</td></tr>
+</tbody></table></div>
+<p><code>mode</code> is a field, not a tag. It is the receiver’s state at a moment, read as a value (a Grafana state timeline shows it directly). As a tag, every change of mode would start a new series, splitting the temperature history into pieces.</p>
+<p>The function works for any of the package’s neutral readings: change its <code>READING</code> line from <code>"heating"</code> to the reading’s name in <code>msg</code>. Numbers become floats, true and false become 1 and 0, and text becomes a string field.</p></section>
+<section id="queries"><h2>Chart it in Grafana</h2>
+<p>Add InfluxDB to Grafana as a data source with the <strong>Flux</strong> query language and the same organisation and token. Grafana sets <code>v.timeRangeStart</code>, <code>v.timeRangeStop</code> and <code>v.windowPeriod</code> from the dashboard. Change <code>"home"</code> to your bucket.</p>
+<h3>Hours on per day</h3>
+<p>Each <code>running</code> point lasts until the next one, so each period it was <code>1</code> is added up per day (a period that crosses midnight counts towards the day it started). Use a bar chart.</p>
+<div class="code-block"><div class="code-label"><span>Flux · heating and hot water hours on per day</span></div><pre><code>import &quot;contrib/tomhollingworth/events&quot;
+
+from(bucket: &quot;home&quot;)
+  |&gt; range(start: v.timeRangeStart, stop: v.timeRangeStop)
+  |&gt; filter(fn: (r) =&gt; r._measurement == &quot;heating&quot; and r._field == &quot;running&quot;)
+  |&gt; events.duration(unit: 1s, stop: v.timeRangeStop)
+  |&gt; filter(fn: (r) =&gt; r._value == 1)
+  |&gt; map(fn: (r) =&gt; ({r with _value: float(v: r.duration) / 3600.0}))
+  |&gt; aggregateWindow(every: 1d, fn: sum, createEmpty: false, timeSrc: &quot;_start&quot;)</code></pre></div>
+<h3>Temperature against setpoint</h3>
+<p>The heating channel’s room temperature and setpoint, as two lines. Set the panel’s line interpolation to <i>step after</i>: a value holds until the next reading.</p>
+<div class="code-block"><div class="code-label"><span>Flux · room temperature and setpoint</span></div><pre><code>from(bucket: &quot;home&quot;)
+  |&gt; range(start: v.timeRangeStart, stop: v.timeRangeStop)
+  |&gt; filter(fn: (r) =&gt; r._measurement == &quot;heating&quot; and r.channel == &quot;heat&quot;)
+  |&gt; filter(fn: (r) =&gt; r._field == &quot;temperatureC&quot; or r._field == &quot;setpointC&quot;)
+  |&gt; aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)</code></pre></div>
+<h3>Gaps between reports</h3>
+<p>The longest gap between two reports from the receiver each day, in minutes, per channel. Watching it for a while shows what normal reporting looks like, before choosing how long a silence should count as a problem. Leave out the last line to see every gap.</p>
+<div class="code-block"><div class="code-label"><span>Flux · longest gap between reports per day, minutes</span></div><pre><code>from(bucket: &quot;home&quot;)
+  |&gt; range(start: v.timeRangeStart, stop: v.timeRangeStop)
+  |&gt; filter(fn: (r) =&gt; r._measurement == &quot;heating_report&quot; and r._field == &quot;reported&quot;)
+  |&gt; elapsed(unit: 1s)
+  |&gt; map(fn: (r) =&gt; ({r with _value: float(v: r.elapsed) / 60.0}))
+  |&gt; aggregateWindow(every: 1d, fn: max, createEmpty: false, timeSrc: &quot;_start&quot;)</code></pre></div>
+</section>
+<section id="alternatives"><h2>Other ways to write</h2>
+<p><strong>node-red-contrib-influxdb</strong> adds InfluxDB nodes to the palette and can write the same measurements, fields and tags. It is a separate install, which this example avoids. Shape the reading the same way, as an object of fields and an object of tags.</p></section>
+<p class="caption">Sources: examples/Keep a history in InfluxDB.json, test/example-history.test.ts, the zigbee2mqtt heating node’s reading contract.</p>
