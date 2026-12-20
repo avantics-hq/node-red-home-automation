@@ -11,6 +11,7 @@ import registerShellySwitch from "../nodes/shelly-switch";
 import registerZ2mButton from "../nodes/z2m-button";
 import registerZ2mSensor from "../nodes/z2m-sensor";
 import registerZ2mPower from "../nodes/z2m-power";
+import registerZ2mHeating from "../nodes/z2m-heating";
 import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
 import registerEverythingPresenceOne from "../nodes/everything-presence-one";
 import registerScene from "../nodes/scene";
@@ -201,4 +202,53 @@ test("shelly switch node with a Target: the room's commands switch its relay, re
   assert.deepEqual(port(report, 1).map(({light}) => [(light as {kind: string}).kind, (light as {on: boolean}).on]), [["observed", true]]);
   assert.deepEqual(port(report, 0), [], "nothing for the switch policy");
   assert.deepEqual(node.errors, []);
+});
+
+test("zigbee2mqtt heating through a broker: it reads the receiver on connect, sends heat and water readings apart, shows how often it reports, and never sets", async (t) => {
+  t.mock.timers.enable({apis: ["Date"], now: new Date(2026, 11, 20, 12, 0).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-heating", broker);
+  const receiver = new (runtime(registerZ2mHeating).Constructor)({id: "boiler", baseTopic: "z2m", friendlyName: "boiler/receiver", broker: "broker-heating"});
+  t.after(() => close(receiver));
+  assert.deepEqual(receiver.errors, []);
+  assert.deepEqual([...broker.subscriptions.keys()].sort(), ["z2m/boiler/receiver", "z2m/boiler/receiver/availability", "z2m/bridge/devices"]);
+  broker.connect();
+  // Zigbee2MQTT's retained device list: a two-channel receiver.
+  const climate = (endpoint: string) => ({type: "climate", endpoint, features: ["local_temperature", "occupied_heating_setpoint", "system_mode", "running_state"]
+    .map((name) => ({name, property: `${name}_${endpoint}`, access: name === "local_temperature" || name === "running_state" ? 5 : 7}))});
+  broker.deliver("z2m/bridge/devices", JSON.stringify([{friendly_name: "boiler/receiver", ieee_address: "0xfake000000000001",
+    definition: {exposes: [climate("heat"), climate("water")]}}]), true);
+  assert.deepEqual(broker.published.map(({topic}) => topic), ["z2m/boiler/receiver/get"]);
+  assert.deepEqual(Object.keys(JSON.parse(broker.published[0]!.payload)).sort(), ["local_temperature_heat", "local_temperature_water", "occupied_heating_setpoint_heat",
+    "occupied_heating_setpoint_water", "running_state_heat", "running_state_water", "system_mode_heat", "system_mode_water"]);
+  // Its answer, then reports five and then twenty minutes apart.
+  const outputs = () => (receiver.sent as Array<Array<Array<{payload: unknown; heating: {kind: string; channel: string; running?: boolean; temperatureC?: number; online?: boolean}}> | null>>);
+  broker.deliver("z2m/boiler/receiver", JSON.stringify({local_temperature_heat: 19.5, occupied_heating_setpoint_heat: 20, system_mode_heat: "heat",
+    running_state_heat: "heat", system_mode_water: "auto", running_state_water: "idle"}));
+  t.mock.timers.setTime(new Date(2026, 11, 20, 12, 5).getTime());
+  broker.deliver("z2m/boiler/receiver", JSON.stringify({local_temperature_heat: 19.8, running_state_heat: "heat"}));
+  t.mock.timers.setTime(new Date(2026, 11, 20, 12, 25).getTime());
+  broker.deliver("z2m/boiler/receiver", JSON.stringify({running_state_water: "heat"}));
+  const heat = outputs().flatMap((envelope) => envelope[0] ?? []).map(({payload, heating}) => [payload, heating.channel, heating.temperatureC]);
+  const water = outputs().flatMap((envelope) => envelope[1] ?? []).map(({payload, heating}) => [payload, heating.channel]);
+  assert.deepEqual(heat, [[true, "heat", 19.5], [true, "heat", 19.8]]);
+  assert.deepEqual(water, [[false, "water"], [true, "water"]]);
+  assert.deepEqual(receiver.statuses.at(-1), {fill: "yellow", shape: "dot", text: "heat on 19.8°C → 20°C · water on · last 12:25 · typical 13m, longest 20m"});
+  // Availability on both outputs.
+  receiver.sent.length = 0;
+  broker.deliver("z2m/boiler/receiver/availability", JSON.stringify({state: "offline"}));
+  assert.deepEqual(outputs().map((envelope) => envelope.map((port) => port?.map(({heating}) => [heating.channel, heating.online]))), [[[["heat", false]], [["water", false]]]]);
+  // A reconnect reads again. Nothing it ever publishes is a set: only gets.
+  broker.disconnect();
+  broker.connect();
+  broker.deliver("z2m/bridge/devices", JSON.stringify([{friendly_name: "boiler/receiver", definition: {exposes: [climate("heat")]}}]), true);
+  assert.equal(broker.published.length, 2);
+  assert.ok(broker.published.every(({topic}) => topic === "z2m/boiler/receiver/get"), JSON.stringify(broker.published.map(({topic}) => topic)));
+  assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
+  // A message by wire: refused, said once.
+  for (let i = 0; i < 2; i += 1) await receive(receiver, {payload: "on"});
+  assert.equal(receiver.warnings.filter((warning) => /takes no input/.test(String(warning))).length, 1);
+  const nameless = new (runtime(registerZ2mHeating).Constructor)({id: "heating-nameless", broker: "broker-heating"});
+  t.after(() => close(nameless));
+  assert.match(String(nameless.errors[0]), /friendly name is required/);
 });
