@@ -62,10 +62,11 @@ export type CylinderInput =
   | {kind: "refused"; reason: "not-a-number" | "wrong-unit" | "wrong-source"; detail: string};
 
 // A cylinder temperature on the input, as the readings contract
-// (lib/readings.ts) has it: {source: "temperature", payload: °C, unit,
-// observedAt, first}, or its availability; or a plain number in msg.payload.
+// (lib/readings.ts) has it: {source: "temperature", payload: °C, unit:
+// "celsius", observedAt}, or its availability; or a plain number in
+// msg.payload. Any other unit code is refused.
 // null: not one (msg.heating, or nothing like it).
-export function cylinderInput(msg: {heating?: unknown; source?: unknown; payload?: unknown; unit?: unknown; observedAt?: unknown; first?: unknown; available?: unknown}): CylinderInput | null {
+export function cylinderInput(msg: {heating?: unknown; source?: unknown; payload?: unknown; unit?: unknown; observedAt?: unknown; available?: unknown}): CylinderInput | null {
   if (msg.heating !== undefined) return null;
   if (msg.source === undefined) {
     if (typeof msg.payload !== "number") return null;

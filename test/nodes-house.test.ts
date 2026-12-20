@@ -631,14 +631,14 @@ test("the hot water node takes the readings contract: the reading's own time, an
   const cylinder = () => broker.published.filter(({topic}) => topic === "home/house/hot-water/cylinder-temperature/state").at(-1)?.payload;
   const status = () => (water.statuses.at(-1) as {text: string}).text;
   // Measured at 12:04, arriving at 12:10: shown as 12:04.
-  let out = await receive<{heating: Record<string, unknown>}>(water, {source: "temperature", payload: 50.6, unit: "°C", observedAt: new Date(2026, 11, 20, 12, 4).toISOString(), first: true});
+  let out = await receive<{heating: Record<string, unknown>}>(water, {source: "temperature", payload: 50.6, unit: "celsius", observedAt: new Date(2026, 11, 20, 12, 4).toISOString()});
   assert.deepEqual([out[0]!.heating.cylinderTemperatureC, out[0]!.heating.cylinderObservedAt, out[0]!.heating.cylinderAvailable],
     [50.6, new Date(2026, 11, 20, 12, 4).toISOString(), true]);
   assert.match(status(), /cylinder 50\.6°C at 12:04/);
   assert.equal(cylinder(), "50.6");
   // Fahrenheit: refused, said once, the value kept.
-  for (let i = 0; i < 2; i += 1) await receive(water, {source: "temperature", payload: 123.1, unit: "°F"});
-  assert.equal(water.warnings.filter((warning) => /must be in °C, not °F/.test(String(warning))).length, 1);
+  for (let i = 0; i < 2; i += 1) await receive(water, {source: "temperature", payload: 123.1, unit: "fahrenheit"});
+  assert.equal(water.warnings.filter((warning) => /must be in celsius \(unit: "celsius"\), not fahrenheit/.test(String(warning))).length, 1);
   assert.equal(cylinder(), "50.6");
   // The probe's device goes offline: no value shown as current.
   out = await receive<{heating: Record<string, unknown>}>(water, {source: "temperature", payload: null, available: false, observedAt: new Date(2026, 11, 20, 12, 10).toISOString()});
@@ -648,6 +648,6 @@ test("the hot water node takes the readings contract: the reading's own time, an
   // Back, then its next reading.
   await receive(water, {source: "temperature", payload: null, available: true});
   assert.equal(cylinder(), "None");
-  await receive(water, {source: "temperature", payload: 49.9, unit: "°C"});
+  await receive(water, {source: "temperature", payload: 49.9, unit: "celsius"});
   assert.equal(cylinder(), "49.9");
 });

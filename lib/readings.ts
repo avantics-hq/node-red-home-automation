@@ -5,16 +5,19 @@
 // already use (motion, presence, illuminance, contact, leak), so a consumer
 // that reads only those two keeps working:
 //
-//   a value:        {source, payload, unit, observedAt, first}
+//   a value:        {source, payload, unit, observedAt}
 //   availability:   {source, payload: null, available, observedAt}
 //
 // - source says what is measured; payload is the value. A scalar source
-//   states its unit (READING_UNITS) and its values are only ever in it: a
-//   reading in another unit is refused, never converted.
-// - observedAt (ISO) is when the device measured or reported it. A reading
-//   without one (the older shape) is taken as observed when it arrives.
-// - first is true on a device's first reading after its node starts, so a
-//   consumer knows a value is current, not left from before.
+//   has one unit (SOURCE_UNITS), named by a code from UNITS, and its values
+//   are only ever in it: a reading in another unit is refused, never
+//   converted. A reading without a unit is in its source's.
+// - observedAt (ISO) is when the device took the reading: its own time
+//   where it says one (such as Zigbee2MQTT's last_seen), else when the
+//   device node got it. A consumer judges how fresh a reading is from it,
+//   against its own start or a maximum age. A reading without one (the
+//   older shape) is taken as observed when it arrives. Device nodes don't
+//   pass retained replays on as readings.
 // - available: false says the device can't be read now (its payload is
 //   null); true says it can again. A value implies it's available.
 //
@@ -23,20 +26,30 @@
 // already take {source, payload}. Adding fields keeps both working; the two
 // can converge in a later major version.
 
-// Each scalar source and its unit. Humidity, moisture, rain and the rest
-// join here with theirs.
-export const READING_UNITS = {
-  temperature: "°C"
+// Every unit a reading can be in: a stable code in messages; its label and
+// what it measures here, not in each message.
+export const UNITS = {
+  celsius: {label: "°C", quantity: "temperature"},
+  percent: {label: "%", quantity: "ratio"},
+  lux: {label: "lx", quantity: "illuminance"},
+  watt: {label: "W", quantity: "power"}
 } as const;
 
-export type ScalarSource = keyof typeof READING_UNITS;
+export type UnitCode = keyof typeof UNITS;
+
+// Each scalar source and its unit. Humidity, moisture, rain and the rest
+// join here with theirs.
+export const SOURCE_UNITS = {
+  temperature: "celsius"
+} as const satisfies Record<string, UnitCode>;
+
+export type ScalarSource = keyof typeof SOURCE_UNITS;
 
 export interface ScalarReading {
   source: ScalarSource;
   payload: number;
-  unit: string;
+  unit: UnitCode;
   observedAt: string;
-  first: boolean;
 }
 
 export interface ReadingAvailability {
@@ -46,8 +59,8 @@ export interface ReadingAvailability {
   observedAt: string;
 }
 
-export function scalarReading(source: ScalarSource, value: number, observedAt: string, first: boolean): ScalarReading {
-  return {source, payload: value, unit: READING_UNITS[source], observedAt, first};
+export function scalarReading(source: ScalarSource, value: number, observedAt: string): ScalarReading {
+  return {source, payload: value, unit: SOURCE_UNITS[source], observedAt};
 }
 
 export function readingAvailability(source: ScalarSource, available: boolean, observedAt: string): ReadingAvailability {
@@ -55,14 +68,14 @@ export function readingAvailability(source: ScalarSource, available: boolean, ob
 }
 
 export type ParsedReading =
-  | {kind: "value"; value: number; observedAt: string | null; first: boolean}
+  | {kind: "value"; value: number; observedAt: string | null}
   | {kind: "availability"; available: boolean; observedAt: string | null}
   | {kind: "refused"; reason: "not-a-number" | "wrong-unit" | "wrong-source"; detail: string};
 
 // A message as one source's reading: its value or availability, refused
 // when it says that source but isn't one, or another source's; null when
 // it has no source at all (not a reading).
-export function parseReading(msg: {source?: unknown; payload?: unknown; unit?: unknown; observedAt?: unknown; first?: unknown; available?: unknown},
+export function parseReading(msg: {source?: unknown; payload?: unknown; unit?: unknown; observedAt?: unknown; available?: unknown},
   source: ScalarSource): ParsedReading | null {
   if (msg.source === undefined) return null;
   if (msg.source !== source) return {kind: "refused", reason: "wrong-source", detail: String(msg.source)};
@@ -70,11 +83,11 @@ export function parseReading(msg: {source?: unknown; payload?: unknown; unit?: u
   if (typeof msg.available === "boolean" && (msg.available === false || msg.payload === null || msg.payload === undefined)) {
     return {kind: "availability", available: msg.available, observedAt};
   }
-  if (msg.unit !== undefined && msg.unit !== READING_UNITS[source]) {
+  if (msg.unit !== undefined && msg.unit !== SOURCE_UNITS[source]) {
     return {kind: "refused", reason: "wrong-unit", detail: String(msg.unit)};
   }
   if (typeof msg.payload !== "number" || !Number.isFinite(msg.payload)) {
     return {kind: "refused", reason: "not-a-number", detail: typeof msg.payload === "string" ? JSON.stringify(msg.payload) : String(msg.payload)};
   }
-  return {kind: "value", value: msg.payload, observedAt, first: msg.first === true};
+  return {kind: "value", value: msg.payload, observedAt};
 }

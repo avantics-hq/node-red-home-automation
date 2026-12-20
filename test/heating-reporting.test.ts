@@ -105,10 +105,10 @@ test("a cylinder temperature on the input: a temperature reading or a plain numb
 test("the cylinder input follows the readings contract: its own time, °C only, availability (7.7)", () => {
   const fields = ["mode", "running"];
   // A contract reading with its time: taken at that time, not when it came.
-  let taken = transitionCylinder(undefined, cylinderInput({source: "temperature", payload: 51, unit: "°C", observedAt: t(3), first: true}) as never, t(4), "water", fields);
+  let taken = transitionCylinder(undefined, cylinderInput({source: "temperature", payload: 51, unit: "celsius", observedAt: t(3)}) as never, t(4), "water", fields);
   assert.deepEqual([taken.report.cylinder, taken.out.observedAt], [{temperatureC: 51, observedAt: t(3), available: true}, t(3)]);
   // Another unit is refused, not converted.
-  assert.deepEqual(cylinderInput({source: "temperature", payload: 123.8, unit: "°F"}), {kind: "refused", reason: "wrong-unit", detail: "°F"});
+  assert.deepEqual(cylinderInput({source: "temperature", payload: 123.8, unit: "fahrenheit"}), {kind: "refused", reason: "wrong-unit", detail: "fahrenheit"});
   // Unavailable: its value dropped, so never passed on or published as current.
   taken = transitionCylinder(taken.report, cylinderInput({source: "temperature", payload: null, available: false, observedAt: t(5)}) as never, t(5), "water", fields);
   assert.deepEqual(taken.report.cylinder, {temperatureC: null, observedAt: t(5), available: false});
