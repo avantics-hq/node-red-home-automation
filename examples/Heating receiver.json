@@ -1,0 +1,88 @@
+[
+  {
+    "id": "example-heating-comment",
+    "type": "comment",
+    "name": "Heating receiver example",
+    "info": "A Zigbee2MQTT heating receiver, read-only: its heating on output 1 and hot water on output 2. Choose your broker and set the receiver's friendly name. Its status shows how often it reports.",
+    "x": 170,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "example-heating-receiver",
+    "type": "home-device-z2m-heating",
+    "name": "",
+    "broker": "example-mqtt-broker",
+    "baseTopic": "zigbee2mqtt",
+    "friendlyName": "your/heating-receiver",
+    "x": 200,
+    "y": 120,
+    "wires": [
+      [
+        "example-heating-heat"
+      ],
+      [
+        "example-heating-water"
+      ]
+    ]
+  },
+  {
+    "id": "example-heating-heat",
+    "type": "debug",
+    "name": "heating (msg.heating)",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "heating",
+    "targetType": "msg",
+    "x": 490,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "example-heating-water",
+    "type": "debug",
+    "name": "hot water (msg.heating)",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "heating",
+    "targetType": "msg",
+    "x": 500,
+    "y": 140,
+    "wires": []
+  },
+  {
+    "id": "example-mqtt-broker",
+    "type": "mqtt-broker",
+    "name": "your MQTT broker",
+    "broker": "your-mqtt-broker",
+    "port": 1883,
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": 4,
+    "keepalive": 60,
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  }
+]

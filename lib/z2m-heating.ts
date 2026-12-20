@@ -1,0 +1,246 @@
+"use strict";
+
+// A Zigbee2MQTT heating receiver (a boiler's wireless receiver, with a
+// heating channel and, on some, a hot water channel) as neutral readings,
+// read-only: it never publishes a set. Later nodes judge the heating and the
+// hot water from these readings; this one only reports what the receiver
+// says, and how often it says it.
+//
+// From Zigbee2MQTT's documentation (MQTT topics and messages, device
+// availability, exposes):
+// - <base>/bridge/devices, retained, lists each device with its exposes: a
+//   multi-endpoint device's properties carry the endpoint as a suffix
+//   (local_temperature_heat, system_mode_water) and an access bit field, 4
+//   meaning the value can be read with a get;
+// - the device publishes its state as JSON on <base>/<name> (not retained
+//   unless set for the device);
+// - <base>/<name>/get with {"<property>": ""} asks it to report those
+//   properties: a read, never a change;
+// - availability is {"state": "online" | "offline"} on
+//   <base>/<name>/availability, retained.
+
+import type {TraceEntry} from "./bounded-trace";
+import {isObject, parsedPayload, type MqttPublication} from "./mqtt-message";
+
+export type HeatingChannel = "heat" | "water";
+export const CHANNELS: readonly HeatingChannel[] = ["heat", "water"];
+
+// The properties read for each channel, as <name>_<channel>.
+const FIELDS = ["local_temperature", "occupied_heating_setpoint", "system_mode", "running_state"] as const;
+
+export interface Z2mHeatingConfig {
+  baseTopic: string;
+  friendlyName: string;
+}
+
+// What a channel last said; null where it hasn't said.
+export interface ChannelReading {
+  temperatureC: number | null;
+  setpointC: number | null;
+  mode: string | null;
+  running: boolean | null;
+}
+
+export interface Z2mHeatingState {
+  channels: Record<HeatingChannel, ChannelReading | null>;
+  online: boolean | null;
+  // Read since this connect.
+  readSent: boolean;
+  // Since start: when it last reported, and the gaps between its reports.
+  lastReportAt: number | null;
+  intervals: number[];
+  longestMs: number;
+  reports: number;
+  // A channel's first reading since start is passed on even if unchanged.
+  sentSinceStart: HeatingChannel[];
+}
+
+export type HeatingReading =
+  | ({kind: "observed"; channel: HeatingChannel; observedAt: string} & ChannelReading)
+  | {kind: "availability"; channel: HeatingChannel; online: boolean; observedAt: string};
+
+export type Z2mHeatingEvent = {kind: "start"} | {kind: "connect"} | {kind: "message"; topic?: unknown; payload?: unknown; retain?: unknown};
+
+// The gaps kept for the typical one: enough for a week of five-minute reports.
+const INTERVALS_KEPT = 2016;
+
+export function normaliseZ2mHeatingConfig(config: {baseTopic?: unknown; friendlyName?: unknown}): Z2mHeatingConfig {
+  const baseTopic = String(config.baseTopic ?? "").trim().replace(/^\/+|\/+$/g, "") || "zigbee2mqtt";
+  // The user's own device's: no default.
+  const friendlyName = String(config.friendlyName ?? "").trim().replace(/^\/+|\/+$/g, "");
+  if (!friendlyName) throw new Error("the receiver's friendly name is required");
+  if (/[+#]/.test(baseTopic) || /[+#]/.test(friendlyName)) throw new Error("the base topic and friendly name can't contain + or #");
+  return {baseTopic, friendlyName};
+}
+
+export function z2mHeatingTopics(config: Z2mHeatingConfig) {
+  const device = `${config.baseTopic}/${config.friendlyName}`;
+  return {device, get: `${device}/get`, availability: `${device}/availability`, devices: `${config.baseTopic}/bridge/devices`};
+}
+
+// The receiver's readable channel properties, from its exposes.
+export function readableProperties(exposes: unknown): string[] {
+  const found = new Set<string>();
+  const visit = (node: unknown) => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!isObject(node)) return;
+    const property = typeof node.property === "string" ? node.property : null;
+    // 4: can be read with a get.
+    if (property && typeof node.access === "number" && (node.access & 4) &&
+      FIELDS.some((field) => CHANNELS.some((channel) => property === `${field}_${channel}`))) found.add(property);
+    if (node.features) visit(node.features);
+  };
+  visit(exposes);
+  return [...found].sort();
+}
+
+function restore(saved: Partial<Z2mHeatingState> | undefined): Z2mHeatingState {
+  const channel = (value: unknown): ChannelReading | null => isObject(value) ? {
+    temperatureC: typeof value.temperatureC === "number" ? value.temperatureC : null,
+    setpointC: typeof value.setpointC === "number" ? value.setpointC : null,
+    mode: typeof value.mode === "string" ? value.mode : null,
+    running: typeof value.running === "boolean" ? value.running : null
+  } : null;
+  return {
+    channels: {heat: channel(saved?.channels?.heat), water: channel(saved?.channels?.water)},
+    online: typeof saved?.online === "boolean" ? saved.online : null,
+    readSent: saved?.readSent === true,
+    lastReportAt: typeof saved?.lastReportAt === "number" ? saved.lastReportAt : null,
+    intervals: Array.isArray(saved?.intervals) ? saved!.intervals.filter((gap) => typeof gap === "number") : [],
+    longestMs: typeof saved?.longestMs === "number" ? saved.longestMs : 0,
+    reports: typeof saved?.reports === "number" ? saved.reports : 0,
+    sentSinceStart: Array.isArray(saved?.sentSinceStart) ? saved!.sentSinceStart.filter((c): c is HeatingChannel => CHANNELS.includes(c)) : []
+  };
+}
+
+const sameReading = (a: ChannelReading | null, b: ChannelReading) =>
+  a !== null && a.temperatureC === b.temperatureC && a.setpointC === b.setpointC && a.mode === b.mode && a.running === b.running;
+
+export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined, event: Z2mHeatingEvent, config: Z2mHeatingConfig, now: Date) {
+  const state = restore(saved);
+  const topics = z2mHeatingTopics(config);
+  const publications: MqttPublication[] = [];
+  const readings: HeatingReading[] = [];
+  const traces: TraceEntry[] = [];
+  const trace = (kind: string, outcome: string, reason: string | null = null, details: Record<string, unknown> = {}) =>
+    traces.push({event: kind, outcome, reason, details});
+  const observedAt = now.toISOString();
+
+  if (event.kind === "start") {
+    // Intervals are measured from this start; each channel's first reading is passed on.
+    Object.assign(state, {readSent: false, lastReportAt: null, intervals: [], longestMs: 0, reports: 0, sentSinceStart: []});
+    trace("start", "reset");
+    return {state, publications, readings, traces};
+  }
+  if (event.kind === "connect") {
+    // Its state isn't retained: read it once per connect, as the device list says how.
+    state.readSent = false;
+    return {state, publications, readings, traces};
+  }
+
+  const topic = typeof event.topic === "string" ? event.topic : null;
+  if (topic === topics.devices) {
+    const list = parsedPayload(event.payload);
+    const entry = Array.isArray(list) ? list.find((device) => isObject(device) && device.friendly_name === config.friendlyName) : undefined;
+    if (!isObject(entry)) {
+      trace("devices", "ignored", "not-listed");
+    } else if (!state.readSent) {
+      const properties = readableProperties(isObject(entry.definition) ? entry.definition.exposes : undefined);
+      if (properties.length) {
+        // A get: it asks the receiver to report; it changes nothing.
+        publications.push({topic: topics.get, payload: JSON.stringify(Object.fromEntries(properties.map((property) => [property, ""])))});
+        state.readSent = true;
+        trace("read", "sent", null, {properties});
+      } else {
+        trace("read", "ignored", "nothing-readable");
+      }
+    }
+  } else if (topic === topics.device) {
+    const report = parsedPayload(event.payload);
+    if (!isObject(report)) throw new Error(`${topics.device} must carry the receiver's state object`);
+    if (event.retain === true) {
+      // An old report (with retain set for the receiver): the read on connect brings a fresh one.
+      trace("report", "ignored", "retained");
+    } else {
+      state.online = true;
+      // How often it reports: the gap since its last report.
+      const at = now.getTime();
+      if (state.lastReportAt !== null) {
+        const gap = at - state.lastReportAt;
+        state.intervals = [...state.intervals, gap].slice(-INTERVALS_KEPT);
+        state.longestMs = Math.max(state.longestMs, gap);
+      }
+      state.lastReportAt = at;
+      state.reports += 1;
+      for (const channel of CHANNELS) {
+        const value = (field: string) => report[`${field}_${channel}`];
+        if (!FIELDS.some((field) => value(field) !== undefined)) continue;
+        const before = state.channels[channel];
+        const number = (field: string, kept: number | null) => typeof value(field) === "number" && Number.isFinite(value(field)) ? value(field) as number : kept;
+        const running = value("running_state");
+        const reading: ChannelReading = {
+          temperatureC: number("local_temperature", before?.temperatureC ?? null),
+          setpointC: number("occupied_heating_setpoint", before?.setpointC ?? null),
+          mode: typeof value("system_mode") === "string" ? value("system_mode") as string : before?.mode ?? null,
+          // "idle" is off; anything else ("heat") is running.
+          running: typeof running === "string" ? running !== "idle" : before?.running ?? null
+        };
+        state.channels[channel] = reading;
+        const fresh = !state.sentSinceStart.includes(channel);
+        if (fresh || !sameReading(before, reading)) {
+          readings.push({kind: "observed", channel, ...reading, observedAt});
+          if (fresh) state.sentSinceStart = [...state.sentSinceStart, channel];
+          trace("reading", fresh ? "first" : "changed", null, {channel, ...reading});
+        }
+      }
+    }
+  } else if (topic === topics.availability) {
+    // {"state": "online"}, or the plain "online" of older setups.
+    const received = parsedPayload(event.payload);
+    const value = isObject(received) ? received.state : received;
+    if (value !== "online" && value !== "offline") throw new Error(`${topics.availability} must say online or offline`);
+    state.online = value === "online";
+    for (const channel of CHANNELS) readings.push({kind: "availability", channel, online: state.online, observedAt});
+    trace("availability", value);
+  } else {
+    trace("message", "ignored", "other-topic", {topic});
+  }
+  return {state, publications, readings, traces};
+}
+
+// "45s", "12m", "2h 5m".
+export function duration(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 90) return `${seconds}s`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 90) return `${minutes}m`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+// How often it has reported since start: the median gap, the longest.
+export function reportingSummary(state: Z2mHeatingState): {typicalMs: number | null; longestMs: number | null} {
+  if (!state.intervals.length) return {typicalMs: null, longestMs: null};
+  const sorted = [...state.intervals].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const typicalMs = sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
+  return {typicalMs, longestMs: state.longestMs};
+}
+
+// Its status: the heating's reading, then how often it reports.
+export function heatingStatus(state: Z2mHeatingState, clock: (at: number) => string): {fill: "green" | "grey" | "yellow"; text: string} {
+  if (state.online === false) return {fill: "grey", text: "offline"};
+  if (state.lastReportAt === null) return {fill: "grey", text: "waiting for a report"};
+  const heat = state.channels.heat;
+  const parts: string[] = [];
+  if (heat) {
+    const temperature = heat.temperatureC !== null ? `${heat.temperatureC}°C` : "";
+    const setpoint = heat.setpointC !== null ? `→ ${heat.setpointC}°C` : "";
+    parts.push(["heat", heat.running ? "on" : heat.running === false ? "off" : "", temperature, setpoint].filter(Boolean).join(" "));
+  }
+  const water = state.channels.water;
+  if (water && water.running !== null) parts.push(`water ${water.running ? "on" : "off"}`);
+  const {typicalMs, longestMs} = reportingSummary(state);
+  parts.push(`last ${clock(state.lastReportAt)}`);
+  if (typicalMs !== null) parts.push(`typical ${duration(typicalMs)}, longest ${duration(longestMs!)}`);
+  return {fill: heat?.running ? "yellow" : "green", text: parts.join(" · ")};
+}
