@@ -552,6 +552,44 @@ test("ambiguous manual recovery holds ownership without issuing commands", () =>
   assert.equal(result.events.some(({theatre}) => theatre.kind === "recovery_ambiguous"), true);
 });
 
+test("an optional source doesn't block off: a recovery matches with the media player awake, and its override leaves off degraded (#355)", () => {
+  // Off, settled; then the receiver latches someone else's change.
+  let result = request(undefined, "off", 5);
+  result = confirmCore(result.state, 5);
+  assert.deepEqual([result.state.phase, result.state.currentActivity], ["ready", "off"]);
+  result = target(result.state, "avr", "transitioning", 5, 1.5, {classification: "manual_override"});
+  assert.equal(result.state.phase, "manual_override");
+  // Recovery, as a flow sends it: everything off but the media player, awake on its screensaver.
+  const observedAt = at(1.6).toISOString();
+  const awake = {action: "activate", sourceId: "shield"};
+  result = apply(result.state, {kind: "recover", reason: "manual_override", observations: {
+    display: {observedAt, values: {mode: "off"}},
+    avr: {observedAt, values: {power: "standby"}},
+    source: {observedAt, values: awake},
+    backlighting: {observedAt, values: {power: "off"}}
+  }}, 1.6);
+  assert.deepEqual([result.state.phase, result.state.currentActivity, result.commands.length], ["ready", "off", 0], "off, and nothing commanded");
+  // The source's own report of someone else's change: off stays, degraded, not overridden.
+  const generation = result.state.generation;
+  result = target(result.state, "source", "confirming", generation, 2, {classification: "manual_override", details: {recovery: awake}});
+  assert.deepEqual([result.state.phase, result.state.currentActivity], ["ready", "off"]);
+  assert.deepEqual(result.state.degraded.filter(({target: name}) => name === "source"), [{target: "source", reason: "confirming"}]);
+  assert.equal(result.commands.filter(({target: name}) => name === "source").length, 0, "never commanded for it");
+  // A required source still blocks: the same media player state doesn't recover tv with the wrong source.
+  const tv = confirmActivity("tv_shield", 7);
+  const held = target(tv.state, "avr", "transitioning", 7, 2, {classification: "manual_override"});
+  const recovered = apply(held.state, {kind: "recover", reason: "manual_override", observations: {
+    display: {observedAt: at(2.1).toISOString(), values: {mode: "tv"}},
+    avr: {observedAt: at(2.1).toISOString(), values: {power: "on", source: "shield"}},
+    source: {observedAt: at(2.1).toISOString(), values: {action: "deactivate"}},
+    backlighting: {observedAt: at(2.1).toISOString(), values: {power: "on"}}
+  }}, 2.1);
+  assert.equal(recovered.state.phase, "manual_override");
+  // And a required source's own override still makes the activity someone else's.
+  const taken = target(tv.state, "source", "confirming", 7, 2, {classification: "manual_override"});
+  assert.equal(taken.state.phase, "manual_override");
+});
+
 test("metrics retain transition latency, retries, fallback use and target availability", () => {
   let result = request(undefined, "tv_shield", 17);
   result = target(result.state, "display", "transitioning", 17, 1, {
@@ -747,6 +785,24 @@ test("transition time covers only the transition, not later overrides or failure
   assert.equal(failed.state.phase, "failed");
   assert.equal(failed.state.metrics.lastTransitionMs, transitionMs);
   assert.equal(failed.state.transitionCompletedAt, settled.state.transitionCompletedAt);
+});
+
+test("a target that stays someone else's is said once: its repeated reports raise no more manual_override (#356)", () => {
+  const settled = confirmActivity("tv_shield", 1);
+  let result = target(settled.state, "avr", "transitioning", 1, 60, {classification: "manual_override"});
+  assert.ok(result.events.some(({theatre}) => theatre.kind === "manual_override"), "said when it changes");
+  const kinds: string[] = [];
+  for (const seconds of [62, 64, 66, 68]) {
+    result = target(result.state, "avr", "transitioning", 1, seconds, {classification: "manual_override"});
+    kinds.push(...result.events.map(({theatre}) => String(theatre.kind)));
+  }
+  assert.deepEqual(kinds.filter((kind) => kind === "manual_override"), [], JSON.stringify(kinds));
+  assert.equal(result.state.metrics.targets.avr.manualOverrides, 1);
+  assert.equal(result.state.phase, "manual_override");
+  // Ready again, then taken over again: a new change, said again.
+  result = target(result.state, "avr", "ready", 1, 70);
+  result = target(result.state, "avr", "transitioning", 1, 72, {classification: "manual_override"});
+  assert.equal(result.events.filter(({theatre}) => theatre.kind === "manual_override").length > 0, true);
 });
 
 test("a target that stopped answering is still refreshed on later cycles", () => {
