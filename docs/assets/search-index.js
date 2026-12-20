@@ -3059,7 +3059,7 @@ window.DOCS_SEARCH = [
   "section": "Home Assistant",
   "description": "With Publish set and a Broker , retained under home/<area>/heating/ : Published state Topic suffix Payload /la",
   "url": "node-heating.html#home-assistant",
-  "text": "With Publish set and a Broker , retained under home/<area>/heating/ : Published state Topic suffix Payload /last-reported/state When the receiver last reported (ISO), from any report, changed or not; unknown before the first. /reporting/state ON while its reporting is a problem: for now, while the receiver is offline. OFF otherwise. /availability online or offline : this node’s. With discovery, two entities: a Last reported timestamp sensor and a Heating reporting problem sensor. No climate entity: Zigbee2MQTT already gives Home Assistant one. A threshold for “it stopped reporting” isn’t set yet: watching Last reported shows what normal reporting looks like first."
+  "text": "With Publish set and a Broker , retained under home/<area>/heating/ : Published state Topic suffix Payload /last-reported/state When the receiver last reported (ISO), from any report, changed or not; None before the first, which Home Assistant shows as unknown. /reporting/state ON while its reporting is a problem: for now, while the receiver is offline. OFF otherwise. /availability online or offline : this node’s. With discovery, two entities: a Last reported timestamp sensor and a Heating reporting problem sensor. No climate entity: Zigbee2MQTT already gives Home Assistant one. A threshold for “it stopped reporting” isn’t set yet: watching Last reported shows what normal reporting looks like first."
  },
  {
   "title": "Heating",
@@ -3107,7 +3107,7 @@ window.DOCS_SEARCH = [
   "section": "Home Assistant",
   "description": "With Publish set and a Broker , retained under home/<area>/hot-water/ : Published state Topic suffix Payload /",
   "url": "node-hot-water.html#home-assistant",
-  "text": "With Publish set and a Broker , retained under home/<area>/hot-water/ : Published state Topic suffix Payload /last-reported/state When the receiver last reported (ISO), from any report, changed or not; unknown before the first. /reporting/state ON while its reporting is a problem: for now, while the receiver is offline. OFF otherwise. /availability online or offline : this node’s. With discovery, two entities: a Last reported timestamp sensor and a Hot water reporting problem sensor. No climate entity: Zigbee2MQTT already gives Home Assistant one. A threshold for “it stopped reporting” isn’t set yet: watching Last reported shows what normal reporting looks like first."
+  "text": "With Publish set and a Broker , retained under home/<area>/hot-water/ : Published state Topic suffix Payload /last-reported/state When the receiver last reported (ISO), from any report, changed or not; None before the first, which Home Assistant shows as unknown. /reporting/state ON while its reporting is a problem: for now, while the receiver is offline. OFF otherwise. /availability online or offline : this node’s. With discovery, two entities: a Last reported timestamp sensor and a Hot water reporting problem sensor. No climate entity: Zigbee2MQTT already gives Home Assistant one. A threshold for “it stopped reporting” isn’t set yet: watching Last reported shows what normal reporting looks like first."
  },
  {
   "title": "Hot water",

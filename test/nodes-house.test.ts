@@ -411,7 +411,7 @@ test("heating and hot water from a zigbee2mqtt heating node: readings passed on,
   const retained = (topic: string) => broker.published.filter((message) => message.topic === topic).at(-1)?.payload;
   assert.ok(broker.published.some(({topic}) => topic === "homeassistant/sensor/nrha_heating_heating_last_reported/config"));
   assert.ok(broker.published.some(({topic}) => topic === "homeassistant/binary_sensor/nrha_hot-water_hot_water_reporting/config"));
-  assert.equal(retained("home/house/heating/last-reported/state"), "unknown");
+  assert.equal(retained("home/house/heating/last-reported/state"), "None");
   broker.deliver("z2m/boiler/receiver", JSON.stringify({local_temperature_heat: 19.5, occupied_heating_setpoint_heat: 20, system_mode_heat: "heat",
     running_state_heat: "heat", system_mode_water: "auto", running_state_water: "idle"}));
   await pump();

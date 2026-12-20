@@ -35,7 +35,7 @@ test("a channel's report: readings passed on with its fields, any report (change
   assert.throws(() => transitionChannelReport(undefined, {kind: "set"}, "heat", fields), /zigbee2mqtt heating node's reading/);
 });
 
-test("its Home Assistant side: a Last reported timestamp and a reporting problem sensor; unknown before any report", () => {
+test("its Home Assistant side: a Last reported timestamp and a reporting problem sensor; None before any report", () => {
   const config = {topicRoot: "home", area: "House", name: "hot-water" as const, label: "Hot water", publishState: true, discovery: true,
     discoveryPrefix: "homeassistant", nodeId: "hw1", idScheme: "node" as const};
   const entries = heatingDiscovery(config).map(({topic, payload}) => [topic, JSON.parse(payload)]);
@@ -43,7 +43,7 @@ test("its Home Assistant side: a Last reported timestamp and a reporting problem
   const [, lastReported] = entries[0]!; const [, reporting] = entries[1]!;
   assert.deepEqual([lastReported.device_class, lastReported.state_topic, reporting.device_class, reporting.name, reporting.state_topic],
     ["timestamp", "home/house/hot-water/last-reported/state", "problem", "Hot water reporting", "home/house/hot-water/reporting/state"]);
-  assert.deepEqual(heatingStateOutputs(config, {reading: null, online: null, lastReportedAt: null}).map(({payload}) => payload), ["unknown", "OFF"]);
+  assert.deepEqual(heatingStateOutputs(config, {reading: null, online: null, lastReportedAt: null}).map(({payload}) => payload), ["None", "OFF"]);
   assert.deepEqual(heatingStateOutputs(config, {reading: null, online: false, lastReportedAt: t(5)}).map(({payload}) => payload), [t(5), "ON"]);
   assert.deepEqual(heatingStateOutputs({...config, publishState: false, discovery: false}, {reading: null, online: false, lastReportedAt: null}), []);
 });

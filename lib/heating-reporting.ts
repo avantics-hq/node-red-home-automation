@@ -113,8 +113,9 @@ export function heatingDiscovery(config: HeatingPublishingConfig): RetainedText[
 export function heatingStateOutputs(config: HeatingPublishingConfig, report: ChannelReport): RetainedText[] {
   if (!publishesState(config)) return [];
   return [
-    // Home Assistant reads an empty or "unknown" timestamp as unknown.
-    retainedText(heatingLastReportedTopic(config), report.lastReportedAt ?? "unknown"),
+    // Before the first report: "None", the one payload Home Assistant's MQTT
+    // sensor takes as unknown; anything else not a date makes it log a warning.
+    retainedText(heatingLastReportedTopic(config), report.lastReportedAt ?? "None"),
     retainedText(heatingReportingTopic(config), reportingProblem(report) ? "ON" : "OFF")
   ];
 }
