@@ -3,7 +3,7 @@
     "id": "example-heating-comment",
     "type": "comment",
     "name": "Heating receiver example",
-    "info": "A Zigbee2MQTT heating receiver, read-only: its heating on output 1 and hot water on output 2. Choose your broker and set the receiver's friendly name. Its status shows how often it reports.",
+    "info": "A Zigbee2MQTT heating receiver, read-only: its heating on output 1 and hot water on output 2. Choose your broker and set the receiver's friendly name. Its status shows how often it reports. The heating and hot water nodes follow each channel; set their Publish for Home Assistant's Last reported and reporting sensors.",
     "x": 170,
     "y": 40,
     "wires": []
@@ -19,10 +19,12 @@
     "y": 120,
     "wires": [
       [
-        "example-heating-heat"
+        "example-heating-heat",
+        "example-heating-heating"
       ],
       [
-        "example-heating-water"
+        "example-heating-water",
+        "example-heating-hot-water"
       ]
     ]
   },
@@ -53,6 +55,36 @@
     "x": 500,
     "y": 140,
     "wires": []
+  },
+  {
+    "id": "example-heating-heating",
+    "type": "home-house-heating",
+    "name": "",
+    "homeAssistant": "off",
+    "broker": "example-mqtt-broker",
+    "area": "house",
+    "discoveryPrefix": "homeassistant",
+    "idScheme": "node",
+    "x": 480,
+    "y": 200,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "example-heating-hot-water",
+    "type": "home-house-hot-water",
+    "name": "",
+    "homeAssistant": "off",
+    "broker": "example-mqtt-broker",
+    "area": "house",
+    "discoveryPrefix": "homeassistant",
+    "idScheme": "node",
+    "x": 490,
+    "y": 240,
+    "wires": [
+      []
+    ]
   },
   {
     "id": "example-mqtt-broker",

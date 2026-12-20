@@ -36,6 +36,7 @@
 <h3>7.4: heating receiver</h3>
 <p>Nothing to migrate from 7.3: everything in 7.4 is new, or a fix.</p>
 <ul>
+<li><strong>Heating and hot water:</strong> two new read-only nodes, one per channel of the zigbee2mqtt heating node: they pass on its readings, show them on their status, and give Home Assistant when the receiver last reported and a problem sensor that’s on while it’s offline. The zigbee2mqtt heating node now also says when a report changed nothing (<code>kind: "reported"</code>), so the last report is known.</li>
 <li><strong>zigbee2mqtt heating:</strong> a new, read-only device node for a Zigbee2MQTT heating receiver: its heating and hot water channels as neutral readings on two outputs, its availability, and on its status how often it reports. It never changes the receiver’s settings.</li>
 <li><strong>Alert hub quiet hours</strong> take only real clock times (00:00 to 23:59): a bed or wake time such as 24:00 makes no quiet hours, where it was read as one. The house schedule never gives such a time.</li>
 <li><strong>Alert messages</strong> from open too long, appliance finished and leak are capped at 250 characters, as device health’s always were.</li>

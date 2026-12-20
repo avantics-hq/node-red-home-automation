@@ -72,8 +72,8 @@ test("reports become each channel's reading: heat and water apart, on change and
     {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, mode: "heat", running: true, observedAt: at(0).toISOString()},
     {kind: "observed", channel: "water", temperatureC: null, setpointC: null, mode: "auto", running: false, observedAt: at(0).toISOString()}
   ]);
-  // The same again: nothing new. Only the heat changes: only heat.
-  assert.deepEqual(run(5, report({local_temperature_heat: 19.5, running_state_heat: "heat"})).readings, []);
+  // The same again: nothing new, but it reported. Only the heat changes: only heat.
+  assert.deepEqual(run(5, report({local_temperature_heat: 19.5, running_state_heat: "heat"})).readings, [{kind: "reported", channel: "heat", observedAt: at(5).toISOString()}]);
   result = run(10, report({running_state_heat: "idle"}));
   assert.deepEqual(result.readings.map((r) => [r.channel, r.kind === "observed" && r.running, r.kind === "observed" && r.temperatureC]), [["heat", false, 19.5]]);
   // A retained report is old: not a reading, not a report.
