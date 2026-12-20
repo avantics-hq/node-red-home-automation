@@ -140,7 +140,9 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       function show(report: ShownReport) {
         const reported = report.lastReportedAt ? ` · reported ${clock(report.lastReportedAt)}` : "";
         // The cylinder's own temperature, and when it was read: an old time is a stale reading.
-        const cylinder = report.cylinder ? `cylinder ${report.cylinder.temperatureC}°C at ${clock(report.cylinder.observedAt)}` : "";
+        const cylinder = !report.cylinder ? ""
+          : report.cylinder.available ? `cylinder ${report.cylinder.temperatureC}°C at ${clock(report.cylinder.observedAt)}`
+          : `cylinder unavailable since ${clock(report.cylinder.observedAt)}`;
         const withCylinder = (text: string) => [text, cylinder].filter(Boolean).join(" · ");
         if (report.problem === true) {
           node.status({fill: "red", shape: "ring", text: withCylinder(report.online === false ? "offline" : "not reporting") + reported});
@@ -169,19 +171,21 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       // A cylinder temperature (hot water): kept, passed on with the receiver's
       // last reading, and shown. Wrong input is refused, said once.
       function takeCylinder(msg: InputMessage, send: Send): boolean {
-        const input = spec.cylinder ? cylinderInput(msg as {heating?: unknown; source?: unknown; payload?: unknown}) : null;
+        const input = spec.cylinder ? cylinderInput(msg as Parameters<typeof cylinderInput>[0]) : null;
         if (input === null) return false;
-        if ("refused" in input) {
-          if (input.refused === "wrong-source") {
-            tell("wrong-source", `a ${spec.label.toLowerCase()} node takes msg.heating, or a cylinder temperature {source: "temperature", payload: °C}, not a ${input.source} reading`,
-              `${input.source} isn't a temperature`);
+        if (input.kind === "refused") {
+          if (input.reason === "wrong-source") {
+            tell("wrong-source", `a ${spec.label.toLowerCase()} node takes msg.heating, or a cylinder temperature {source: "temperature", payload: °C}, not a ${input.detail} reading`,
+              `${input.detail} isn't a temperature`);
+          } else if (input.reason === "wrong-unit") {
+            tell("wrong-unit", `a cylinder temperature must be in °C, not ${input.detail}`, `cylinder temperature in ${input.detail}`);
           } else {
             tell("not-a-number", `a cylinder temperature must be a number of °C in msg.payload`, "cylinder temperature not a number");
           }
           return true;
         }
         const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined, now) => {
-          const next = transitionCylinder(state, input.temperatureC, now.toISOString(), spec.channel, spec.fields);
+          const next = transitionCylinder(state, input, now.toISOString(), spec.channel, spec.fields);
           return {...next, state: next.report};
         });
         send({topic: spec.name, payload: result.out.running ?? null, heating: result.out});

@@ -423,7 +423,7 @@ test("heating and hot water from a zigbee2mqtt heating node: readings passed on,
   const out = (node: RuntimeNode) => (passedOn.get(node)! as Array<{heating: Record<string, unknown>}>).map(({heating: reading}) => reading);
   assert.deepEqual(out(heating).at(-1), {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, mode: "heat", running: true, hold: null, holdDurationMin: null, displayMode: null, boost: false, boostMinutesLeft: null, observedAt: new Date(2026, 11, 20, 12, 0).toISOString()});
   assert.deepEqual(out(water).at(-1), {kind: "observed", channel: "water", mode: "auto", running: false, hold: null, holdDurationMin: null, displayMode: null, boost: false, boostMinutesLeft: null, observedAt: new Date(2026, 11, 20, 12, 0).toISOString(),
-    cylinderTemperatureC: null, cylinderObservedAt: null});
+    cylinderTemperatureC: null, cylinderObservedAt: null, cylinderAvailable: null});
   // Five minutes on, the same report: nothing passed on, but Last reported moves.
   t.mock.timers.setTime(new Date(2026, 11, 20, 12, 5).getTime());
   const passed = passedOn.get(heating)!.length;
@@ -618,4 +618,36 @@ test("a retained receiver state, or a replay of it, refreshes no reporting (#5a)
   }
   assert.equal(broker.published.filter(({topic}) => topic === "home/house/heating/reporting/state").at(-1)?.payload, "None");
   assert.equal((heating.statuses.at(-1) as {text: string}).text, "waiting for a report");
+});
+
+test("the hot water node takes the readings contract: the reading's own time, another unit refused, unavailable then back (7.7)", async (t) => {
+  t.mock.timers.enable({apis: ["Date"], now: new Date(2026, 11, 20, 12, 10).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-readings", broker);
+  const water = new (runtime(registerHotWater).Constructor)({id: "hot-water-readings", area: "House", homeAssistant: "state", broker: "broker-readings"});
+  t.after(() => close(water));
+  broker.connect();
+  await settle();
+  const cylinder = () => broker.published.filter(({topic}) => topic === "home/house/hot-water/cylinder-temperature/state").at(-1)?.payload;
+  const status = () => (water.statuses.at(-1) as {text: string}).text;
+  // Measured at 12:04, arriving at 12:10: shown as 12:04.
+  let out = await receive<{heating: Record<string, unknown>}>(water, {source: "temperature", payload: 50.6, unit: "°C", observedAt: new Date(2026, 11, 20, 12, 4).toISOString(), first: true});
+  assert.deepEqual([out[0]!.heating.cylinderTemperatureC, out[0]!.heating.cylinderObservedAt, out[0]!.heating.cylinderAvailable],
+    [50.6, new Date(2026, 11, 20, 12, 4).toISOString(), true]);
+  assert.match(status(), /cylinder 50\.6°C at 12:04/);
+  assert.equal(cylinder(), "50.6");
+  // Fahrenheit: refused, said once, the value kept.
+  for (let i = 0; i < 2; i += 1) await receive(water, {source: "temperature", payload: 123.1, unit: "°F"});
+  assert.equal(water.warnings.filter((warning) => /must be in °C, not °F/.test(String(warning))).length, 1);
+  assert.equal(cylinder(), "50.6");
+  // The probe's device goes offline: no value shown as current.
+  out = await receive<{heating: Record<string, unknown>}>(water, {source: "temperature", payload: null, available: false, observedAt: new Date(2026, 11, 20, 12, 10).toISOString()});
+  assert.deepEqual([out[0]!.heating.cylinderTemperatureC, out[0]!.heating.cylinderAvailable], [null, false]);
+  assert.equal(cylinder(), "None");
+  assert.match(status(), /cylinder unavailable since 12:10/);
+  // Back, then its next reading.
+  await receive(water, {source: "temperature", payload: null, available: true});
+  assert.equal(cylinder(), "None");
+  await receive(water, {source: "temperature", payload: 49.9, unit: "°C"});
+  assert.equal(cylinder(), "49.9");
 });

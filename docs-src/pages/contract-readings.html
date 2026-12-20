@@ -1,0 +1,38 @@
+<!--{
+ "title": "Readings contract",
+ "lead": "How a sensor’s reading travels between nodes: the {source, payload} message the package’s sensor readings already use, with the value’s unit, when it was observed, whether it’s the first since start, and the device’s availability.",
+ "description": "",
+ "htmlTitle": "Readings contract · Node-RED Home Automation"
+}-->
+<div class="meta"><span class="tag">Contract</span><span class="tag">msg.source · msg.payload</span><span class="tag">lib/readings.ts</span></div>
+<section id="summary"><h2>One shape for a sensor’s reading.</h2><p>A device node that reads a sensor sends each reading as a message whose <code>source</code> says what is measured and whose <code>payload</code> is the value. The motion, presence, illuminance, contact and leak readings already travel this way. The contract adds what a consumer needs to trust a value, as fields beside them, so a consumer that reads only <code>source</code> and <code>payload</code> keeps working.</p></section>
+<section id="value"><h2>A value</h2>
+<div class="code-block"><div class="code-label"><span>msg · a temperature reading</span></div><pre><code>{
+  source: "temperature",
+  payload: 50.6,
+  unit: "°C",
+  observedAt: "2026-12-20T12:00:00.000Z",
+  first: true
+}</code></pre></div>
+<div class="table-wrap" role="region" aria-label="Fields of a value; scroll horizontally on a phone" tabindex="0"><table><caption>Fields of a value</caption><thead><tr><th scope="col">Field</th><th scope="col">Meaning</th></tr></thead><tbody>
+<tr><td><code>source</code></td><td>What is measured. Each scalar source states its unit.</td></tr>
+<tr><td><code>payload</code></td><td>The value, a number, only ever in the source’s unit.</td></tr>
+<tr><td><code>unit</code></td><td>The source’s unit, said again. A consumer refuses a reading in another unit rather than converting it.</td></tr>
+<tr><td><code>observedAt</code></td><td>When the device measured or reported it (ISO). A reading without one, the older shape, is taken as observed when it arrives.</td></tr>
+<tr><td><code>first</code></td><td><code>true</code> on a device’s first reading after its node starts: a value that is current, not left from before.</td></tr>
+</tbody></table></div>
+<div class="table-wrap" role="region" aria-label="Scalar sources and their units; scroll horizontally on a phone" tabindex="0"><table><caption>Scalar sources and their units</caption><thead><tr><th scope="col">source</th><th scope="col">Unit</th></tr></thead><tbody>
+<tr><td><code>temperature</code></td><td>°C</td></tr>
+</tbody></table></div>
+<p>Humidity, moisture, rain and the like join this table with their units as nodes read them. Categorical readings (<code>contact</code>, <code>leak</code>, <code>motion</code>, <code>presence</code>) keep their payloads and have no unit; they can carry <code>observedAt</code> and <code>first</code> the same way.</p></section>
+<section id="availability"><h2>Availability</h2>
+<div class="code-block"><div class="code-label"><span>msg · the device can’t be read</span></div><pre><code>{source: "temperature", payload: null, available: false, observedAt: "2026-12-20T12:05:00.000Z"}</code></pre></div>
+<p><code>available: false</code> says the device can’t be read now; its <code>payload</code> is <code>null</code>, so a consumer that only checks for a number ignores it. A consumer drops its last value then: one from before isn’t current when the device comes back. <code>available: true</code> says it can be read again; the next value follows. A value implies the device is available.</p></section>
+<section id="consumers"><h2>Taking a reading</h2><ul class="rule-list">
+<li><strong>Refuse what isn’t one, visibly.</strong><p>Another source, a payload that isn’t a number, or another unit: the consumer says so on its status, with a warning once per deploy.</p></li>
+<li><strong>Accept the older shape.</strong><p><code>{source, payload}</code> alone is still a reading, observed when it arrives.</p></li>
+<li><strong>Keep the time.</strong><p>Use <code>observedAt</code> as the reading’s time, so how old it is can be shown.</p></li>
+</ul>
+<p>The <a href="node-hot-water.html">hot water</a> node’s cylinder temperature input takes readings this way.</p></section>
+<section id="why"><h2>Why this shape</h2><p>The package’s device-owner readings use <code>{kind: "observed", …, observedAt}</code> under a key of their own, for a node that owns one device. Sensor readings feed policies that already take <code>{source, payload}</code>; extending that shape with fields keeps every existing producer and consumer working. The two may converge in a later major version.</p></section>
+<p class="caption">Sources: lib/readings.ts, test/readings.test.ts, lib/heating-reporting.ts (the cylinder input).</p>
