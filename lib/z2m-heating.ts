@@ -18,6 +18,13 @@
 //   properties: a read, never a change;
 // - availability is {"state": "online" | "offline"} on
 //   <base>/<name>/availability, retained.
+// - every message carries the device's whole cached state, not only what it
+//   just sent (cache_state, on by default), and Zigbee2MQTT may send it again
+//   when it starts (cache_state_send_on_startup), so a message proves only
+//   that something was sent. With last_seen set, each message also says
+//   when the device itself was last heard (an ISO date or epoch ms):
+//   passed on as lastSeenAt, so the heating and hot water nodes can tell a
+//   real report from a cached one.
 
 import type {TraceEntry} from "./bounded-trace";
 import {isObject, parsedPayload, type MqttPublication} from "./mqtt-message";
@@ -90,10 +97,12 @@ export interface Z2mHeatingState {
   sentSinceStart: HeatingChannel[];
 }
 
+// lastSeenAt: when Zigbee2MQTT last heard the device (its last_seen), or
+// null when it doesn't say.
 export type HeatingReading =
-  | ({kind: "observed"; channel: HeatingChannel; observedAt: string} & ChannelReading & DisplayedMode)
+  | ({kind: "observed"; channel: HeatingChannel; observedAt: string; lastSeenAt: string | null} & ChannelReading & DisplayedMode)
   // A report that changed nothing: it still says the receiver is reporting.
-  | {kind: "reported"; channel: HeatingChannel; observedAt: string}
+  | {kind: "reported"; channel: HeatingChannel; observedAt: string; lastSeenAt: string | null}
   | {kind: "availability"; channel: HeatingChannel; online: boolean; observedAt: string};
 
 export type Z2mHeatingEvent = {kind: "start"} | {kind: "connect"} | {kind: "message"; topic?: unknown; payload?: unknown; retain?: unknown};
@@ -212,6 +221,7 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
       }
       state.lastReportAt = at;
       state.reports += 1;
+      const lastSeenAt = lastSeen(report.last_seen);
       for (const channel of CHANNELS) {
         const value = (field: string) => report[`${field}_${channel}`];
         if (!FIELDS.some((field) => value(field) !== undefined)) continue;
@@ -234,12 +244,12 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
         state.channels[channel] = reading;
         const fresh = !state.sentSinceStart.includes(channel);
         if (fresh || !sameReading(before, reading)) {
-          readings.push({kind: "observed", channel, ...reading, ...displayedMode(reading), observedAt});
+          readings.push({kind: "observed", channel, ...reading, ...displayedMode(reading), observedAt, lastSeenAt});
           if (fresh) state.sentSinceStart = [...state.sentSinceStart, channel];
           trace("reading", fresh ? "first" : "changed", null, {channel, ...reading});
         } else {
           // Nothing new, but it reported: a consumer can tell it from silence.
-          readings.push({kind: "reported", channel, observedAt});
+          readings.push({kind: "reported", channel, observedAt, lastSeenAt});
         }
       }
     }
@@ -255,6 +265,13 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
     trace("message", "ignored", "other-topic", {topic});
   }
   return {state, publications, readings, traces};
+}
+
+// Zigbee2MQTT's last_seen as ISO, from an ISO date (with or without its
+// offset) or epoch ms; null when absent or not a time.
+function lastSeen(value: unknown): string | null {
+  const ms = typeof value === "number" ? value : typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
 // "45s", "12m", "2h 5m".

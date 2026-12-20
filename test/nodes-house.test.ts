@@ -530,3 +530,92 @@ test("the hot water node's cylinder temperature: from a probe on its input, pass
   // Never a set.
   assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
 });
+
+test("reporting freshness on the heating node (#5a): unknown at start, fresh on a report, stale on its own timer with no message, back on a report, offline; Home Assistant alike", async (t) => {
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: new Date(2026, 11, 20, 12, 0).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-stale", broker);
+  const heating = new (runtime(registerHeating).Constructor)({id: "heating-stale", area: "House", homeAssistant: "state", broker: "broker-stale", staleMinutes: "30"});
+  t.after(() => close(heating));
+  assert.deepEqual(heating.errors, []);
+  broker.connect();
+  await settle();
+  const reporting = () => broker.published.filter(({topic}) => topic === "home/house/heating/reporting/state").at(-1)?.payload;
+  const status = () => heating.statuses.at(-1) as {fill: string; shape: string; text: string};
+  const at = () => new Date().toISOString();
+  assert.deepEqual([reporting(), status().text], ["None", "waiting for a report"]);
+  // A replayed or retained availability of online proves no report: still unknown.
+  await receive(heating, {heating: {kind: "availability", channel: "heat", online: true, observedAt: at()}});
+  assert.deepEqual([reporting(), status().text], ["None", "waiting for a report"]);
+  await receive(heating, {heating: {kind: "reported", channel: "heat", observedAt: at(), lastSeenAt: null}});
+  assert.deepEqual([reporting(), status()], ["OFF", {fill: "grey", shape: "dot", text: "reporting · reported 12:00"}]);
+  // Silence: 29 minutes on, still fresh; at 30, stale, with no message at all.
+  t.mock.timers.tick(29 * 60_000);
+  assert.equal(reporting(), "OFF");
+  t.mock.timers.tick(60_000);
+  assert.deepEqual([reporting(), status()], ["ON", {fill: "red", shape: "ring", text: "not reporting · reported 12:00"}]);
+  // A fresh report clears it; going offline raises it again.
+  await receive(heating, {heating: {kind: "observed", channel: "heat", temperatureC: 19, setpointC: 20, mode: "heat", running: false, observedAt: at(), lastSeenAt: null}});
+  assert.equal(reporting(), "OFF");
+  assert.equal(status().fill, "green");
+  await receive(heating, {heating: {kind: "availability", channel: "heat", online: false, observedAt: at()}});
+  assert.deepEqual([reporting(), status().text], ["ON", "offline · reported 12:30"]);
+  await receive(heating, {heating: {kind: "reported", channel: "heat", observedAt: at(), lastSeenAt: null}});
+  assert.equal(reporting(), "OFF");
+  // A cached state Zigbee2MQTT sends again, last heard long ago, doesn't refresh it.
+  t.mock.timers.tick(31 * 60_000);
+  assert.equal(reporting(), "ON");
+  await receive(heating, {heating: {kind: "reported", channel: "heat", observedAt: at(), lastSeenAt: new Date(2026, 11, 20, 12, 30).toISOString()}});
+  assert.equal(reporting(), "ON");
+  assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
+});
+
+test("reporting freshness across a restart (#5a): a saved report within the setting is fresh and its timer goes on; one older is stale at once; 0 is never stale", async (t) => {
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: new Date(2026, 11, 20, 12, 0).getTime()});
+  const {Constructor} = runtime(registerHeating, {}, STORE);
+  const config = {id: "heating-restart", staleMinutes: 30};
+  const before = new Constructor(config);
+  await receive(before, {heating: {kind: "reported", channel: "heat", observedAt: new Date().toISOString(), lastSeenAt: null}});
+  await close(before);
+  // Back 10 minutes later: fresh, and stale at 12:30 without a message.
+  t.mock.timers.tick(10 * 60_000);
+  const after = new Constructor(config);
+  t.after(() => close(after));
+  assert.equal((after.statuses.at(-1) as {text: string}).text, "reporting · reported 12:00");
+  t.mock.timers.tick(20 * 60_000);
+  assert.equal((after.statuses.at(-1) as {text: string}).text, "not reporting · reported 12:00");
+  await close(after);
+  // Back an hour later: stale at once.
+  t.mock.timers.tick(60 * 60_000);
+  const later = new Constructor(config);
+  t.after(() => close(later));
+  assert.equal((later.statuses.at(-1) as {fill: string}).fill, "red");
+  await close(later);
+  // 0: never stale.
+  const never = new Constructor({...config, staleMinutes: "0"});
+  t.after(() => close(never));
+  t.mock.timers.tick(24 * 60 * 60_000);
+  assert.equal((never.statuses.at(-1) as {text: string}).text, "reporting · reported 12:00");
+  // Not a number of minutes: an invalid setting, said.
+  const wrong = new (runtime(registerHeating).Constructor)({id: "heating-wrong", staleMinutes: "-5"});
+  t.after(() => close(wrong));
+  assert.equal(wrong.errors.length, 1);
+});
+
+test("a retained receiver state, or a replay of it, refreshes no reporting (#5a)", async (t) => {
+  t.mock.timers.enable({apis: ["Date"], now: new Date(2026, 11, 20, 12, 0).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-retained", broker);
+  const receiver = new (runtime(registerZ2mHeating).Constructor)({id: "receiver-retained", baseTopic: "z2m", friendlyName: "boiler/receiver", broker: "broker-retained"});
+  const heating = new (runtime(registerHeating).Constructor)({id: "heating-retained", area: "House", homeAssistant: "state", broker: "broker-retained"});
+  for (const node of [receiver, heating]) t.after(() => close(node));
+  broker.connect();
+  await settle();
+  broker.deliver("z2m/boiler/receiver", JSON.stringify({local_temperature_heat: 19, running_state_heat: "heat"}), true);
+  broker.deliver("z2m/boiler/receiver/availability", JSON.stringify({state: "online"}), true);
+  for (const envelope of receiver.sent.splice(0) as Array<Array<Array<Record<string, unknown>> | null>>) {
+    for (const msg of envelope[0] ?? []) await receive(heating, msg);
+  }
+  assert.equal(broker.published.filter(({topic}) => topic === "home/house/heating/reporting/state").at(-1)?.payload, "None");
+  assert.equal((heating.statuses.at(-1) as {text: string}).text, "waiting for a report");
+});

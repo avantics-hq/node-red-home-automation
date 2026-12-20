@@ -42,7 +42,8 @@
   <h3>Readings</h3>
   <p>For each channel, on each change, and the first after each start:
     <code>msg.heating = {kind: "observed", channel, temperatureC, setpointC, mode, running, hold, holdDurationMin,
-    displayMode, boost, boostMinutesLeft, observedAt}</code>.
+    displayMode, boost, boostMinutesLeft, observedAt, lastSeenAt}</code>. <code>lastSeenAt</code> is Zigbee2MQTT's
+    <code>last_seen</code> (when it last heard the receiver), with that setting on; otherwise <code>null</code>.
     <code>channel</code> is <code>heat</code> or <code>water</code>; <code>temperatureC</code> and
     <code>setpointC</code> come from Zigbee2MQTT's <code>local_temperature_&lt;channel&gt;</code> and
     <code>occupied_heating_setpoint_&lt;channel&gt;</code>; <code>mode</code> is its
