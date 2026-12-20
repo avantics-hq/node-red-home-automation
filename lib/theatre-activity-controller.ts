@@ -205,9 +205,17 @@ function answered(observations: RecoveryObservations, nowMs: number, freshnessMs
   });
 }
 
+// A source the profile marks optional: the activity doesn't wait for it, so
+// it neither blocks a recovery match nor makes the activity someone else's
+// (#355). A media player left awake (its screensaver counts as active) is
+// then reported degraded, and is never commanded for it.
+function optionalSource(profile: ActivityProfile): boolean {
+  return profile.source.readiness === "optional";
+}
+
 // Whether a profile is what the observations show: every recovery target,
 // or after a start with nothing saved (partial), every one that answered,
-// the display and the AVR among them.
+// the display and the AVR among them; an optional source isn't compared.
 function recoveryMatches(
   profile: ActivityProfile,
   observations: RecoveryObservations,
@@ -219,6 +227,7 @@ function recoveryMatches(
   if (partial && !IDENTIFYING_TARGETS.every((target) => fresh.includes(target))) return false;
   return RECOVERY_TARGETS.every((target) => {
     const observation = observations[target];
+    if (target === "source" && optionalSource(profile)) return true;
     if (partial && !fresh.includes(target)) return true;
     if (!observation || !isFresh(observation, nowMs, freshnessMs)) return false;
     const expected = {...profile[target]};
@@ -341,6 +350,7 @@ export function transitionTheatre(
 
     const manualTarget = TARGETS.find((target) => {
       const targetState = state.targets[target];
+      if (target === "source" && optionalSource(profile)) return false;
       return targetState?.classification === "manual_override" &&
         isFresh(targetState, nowMs, config.freshnessMs);
     });
@@ -602,7 +612,11 @@ export function transitionTheatre(
       state.metrics.driftEvents += 1;
     }
     state.refreshPending[event.target] = null;
-    if (classification) {
+    if (classification === "manual_override" && previous?.classification === classification) {
+      // Still someone else's: said once, when it changed (#356). A flow that
+      // recovers on the event would otherwise run again on every report.
+      trace("target-state", "classified", classification, {target: event.target, repeated: true});
+    } else if (classification) {
       emit(classification, {target: event.target});
       trace("target-state", "classified", classification, {target: event.target});
     } else {

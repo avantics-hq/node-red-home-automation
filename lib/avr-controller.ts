@@ -828,6 +828,14 @@ export function transitionAvr(
       });
     }
     if (recognised) {
+      // Back as wanted after someone else's change: no longer theirs, so
+      // ready again, as the backlighting controller does. A reading that
+      // doesn't match still latches below, and nothing is commanded here.
+      if (state.classification === "manual_override" && state.desired && !blocked() && !state.pending && targetSatisfied()) {
+        state.classification = null;
+        state.phase = "idle";
+        trace("observation", "manual-override-cleared", null, {observed: {...state.observed}});
+      }
       reconcile();
       forceStateEvent = true;
     }

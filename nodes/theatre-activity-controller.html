@@ -38,9 +38,12 @@
     among them: one fresh match is adopted without commands, and a target that didn't answer is marked
     <code>unobserved</code> (the activity degraded) until it reports. With no display or AVR answer, no match, or more
     than one, the activity is unknown and nothing is commanded until the next request, so a redeploy or restart never
-    switches a running activity off. Manual overrides are held without corrective commands; one is adopted as an
+    switches a running activity off. A source the profile marks optional isn't compared, so off is recovered with a
+    media player left awake, which is never commanded for it. Manual overrides are held without corrective commands,
+    and the <code>manual_override</code> event is sent once, when a target changes to it; one is adopted as an
     activity only on an external <code>msg.theatre = {kind: "recover", reason: "manual_override"}</code> whose
-    physical state uniquely matches a profile.</p>
+    physical state uniquely matches a profile, or ends when the target reports ready again. An optional source's
+    manual override only shows as degraded.</p>
   <p>A target that has sent no state for the request in hand is refreshed once the request is half a
     <b>Freshness ms</b> old, and retried; if it never answers, a required target fails the activity with
     <code>no-response</code> and an optional one shows as degraded, so an activity never waits on a silent target for

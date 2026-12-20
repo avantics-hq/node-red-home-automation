@@ -352,6 +352,31 @@ test("unsolicited AVR source changes latch manual ownership without fighting the
   assert.equal(result.state.classification, null);
 });
 
+test("a receiver back as wanted after a manual change is ready again; a change away still latches (#354)", () => {
+  // Off, and the receiver in standby: ready.
+  let result = transitionAvr(readyState("PWSTANDBY\rZMOFF\rSISAT/CBL\rMV31\r"), {
+    avr: {kind: "intent", requestId: "off-10", generation: 10, power: "standby"}
+  }, config, at(1));
+  assert.equal(result.state.phase, "ready");
+  // One reading of it on: someone else's, never corrected.
+  result = observed(result.state, "PWON", 2);
+  assert.deepEqual([result.state.phase, result.state.classification, result.commands.length], ["manual_override", "manual_override", 0]);
+  // In standby again (its main zone off, its input still the Shield): ready, nothing sent.
+  result = observed(result.state, "PWSTANDBY\rZMOFF\rSISAT/CBL", 3);
+  assert.deepEqual([result.state.phase, result.state.classification, result.commands.length], ["ready", null, 0]);
+  assert.deepEqual(result.targetStates.map(({theatre}) => [theatre.status, theatre.classification ?? null]), [["ready", null]]);
+  // And on again: latched again.
+  result = observed(result.state, "PWON", 4);
+  assert.equal(result.state.classification, "manual_override");
+  // An "on" request whose source is changed by hand is cleared only by that source back.
+  result = transitionAvr(readyState(), {avr: {kind: "intent", requestId: "shield-11", generation: 11, power: "on", source: "shield"}}, config, at(5));
+  result = observed(result.state, "SIGAME", 6);
+  result = observed(result.state, "ZMON", 7);
+  assert.equal(result.state.classification, "manual_override", "a reading that still doesn't match leaves it latched");
+  result = observed(result.state, "SISAT/CBL", 8);
+  assert.deepEqual([result.state.phase, result.state.classification, result.commands.length], ["ready", null, 0]);
+});
+
 function volume(state: Partial<AvrState>, requestId: string, mode: "absolute" | "relative", value: number, seconds: number) {
   return transitionAvr(state, {avr: {kind: "volume", requestId, mode, valueDb: value}}, config, at(seconds));
 }
