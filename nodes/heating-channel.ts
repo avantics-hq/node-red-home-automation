@@ -13,8 +13,11 @@ import {
   heatingRetainedTopics,
   heatingStartingOutputs,
   heatingStateOutputs,
+  cylinderFields,
+  cylinderInput,
   heatingShownChanged,
   heatingStoppingOutputs,
+  transitionCylinder,
   reportingProblem,
   transitionChannelReport,
   type ChannelReport,
@@ -42,6 +45,8 @@ export interface ChannelNodeSpec {
   fields: readonly string[];
   // Its status for a reading (offline and waiting are shared).
   status(reading: Record<string, unknown>): string;
+  // Takes a cylinder temperature from a probe on its input too (hot water).
+  cylinder?: boolean;
 }
 
 interface ChannelNodeConfig extends NodeDef {
@@ -74,6 +79,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           area,
           name: spec.name,
           label: spec.label,
+          cylinder: spec.cylinder === true,
           publishState: publish.publishState,
           discovery: publish.discovery,
           discoveryPrefix: discoveryPrefixSetting(config.discoveryPrefix),
@@ -88,7 +94,8 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       const tell = inputNotice(node, trace);
       node.status({fill: "grey", shape: "ring", text: "waiting for a reading"});
       const saved = () => (node.context().get("state") as Partial<ChannelReport> | undefined) ?? {};
-      const asReport = (state: Partial<ChannelReport>): ChannelReport => ({reading: state.reading ?? null, online: state.online ?? null, lastReportedAt: state.lastReportedAt ?? null});
+      const asReport = (state: Partial<ChannelReport>): ChannelReport => ({reading: state.reading ?? null, online: state.online ?? null,
+        lastReportedAt: state.lastReportedAt ?? null, cylinder: state.cylinder ?? null});
 
       // Its two entities, through its Broker: announced on each connect from its context.
       const lifecycle = publishingSide(RED, node, broker, {
@@ -106,9 +113,37 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
 
       function show(report: ChannelReport) {
         const reported = report.lastReportedAt ? ` · reported ${clock(report.lastReportedAt)}` : "";
-        if (reportingProblem(report)) node.status({fill: "red", shape: "ring", text: `offline${reported}`});
-        else if (report.reading) node.status({fill: report.reading.running ? "yellow" : "green", shape: "dot", text: spec.status(report.reading) + reported});
-        else if (report.lastReportedAt) node.status({fill: "grey", shape: "dot", text: `reporting${reported}`});
+        // The cylinder's own temperature, and when it was read: an old time is a stale reading.
+        const cylinder = report.cylinder ? `cylinder ${report.cylinder.temperatureC}°C at ${clock(report.cylinder.observedAt)}` : "";
+        const withCylinder = (text: string) => [text, cylinder].filter(Boolean).join(" · ");
+        if (reportingProblem(report)) node.status({fill: "red", shape: "ring", text: withCylinder("offline") + reported});
+        else if (report.reading) node.status({fill: report.reading.running ? "yellow" : "green", shape: "dot", text: withCylinder(spec.status(report.reading)) + reported});
+        else if (report.lastReportedAt || cylinder) node.status({fill: "grey", shape: "dot", text: withCylinder(report.lastReportedAt ? "reporting" : "") + reported});
+      }
+
+      // A cylinder temperature (hot water): kept, passed on with the receiver's
+      // last reading, and shown. Wrong input is refused, said once.
+      function takeCylinder(msg: InputMessage, send: Send): boolean {
+        const input = spec.cylinder ? cylinderInput(msg as {heating?: unknown; source?: unknown; payload?: unknown}) : null;
+        if (input === null) return false;
+        if ("refused" in input) {
+          if (input.refused === "wrong-source") {
+            tell("wrong-source", `a ${spec.label.toLowerCase()} node takes msg.heating, or a cylinder temperature {source: "temperature", payload: °C}, not a ${input.source} reading`,
+              `${input.source} isn't a temperature`);
+          } else {
+            tell("not-a-number", `a cylinder temperature must be a number of °C in msg.payload`, "cylinder temperature not a number");
+          }
+          return true;
+        }
+        const before = asReport(saved());
+        const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined, now) => {
+          const next = transitionCylinder(state, input.temperatureC, now.toISOString(), spec.channel, spec.fields);
+          return {...next, state: next.report};
+        });
+        send({topic: spec.name, payload: result.out.running ?? null, heating: result.out});
+        if (heatingShownChanged(before, result.report)) lifecycle.publish(send, heatingStateOutputs(publishing, result.report));
+        show(result.report);
+        return true;
       }
 
       function handle(msg: InputMessage, send: Send) {
@@ -116,6 +151,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           lifecycle.startup(send, heatingStartingOutputs(publishing, asReport(saved())));
           return;
         }
+        if (takeCylinder(msg, send)) return;
         const heating = objectField<HeatingInput>(msg, "heating");
         if (!heating) {
           tell("not-heating", `a ${spec.label.toLowerCase()} node takes msg.heating from a zigbee2mqtt heating node's ${spec.channel === "heat" ? "first" : "second"} output`,
@@ -132,7 +168,9 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
             `${spec.channel === "heat" ? "first" : "second"} output`, `wired to the ${result.wrongChannel} output`);
           return;
         }
-        if (result.out) send({topic: spec.name, payload: result.out.kind === "availability" ? result.out.online : result.out.running, heating: result.out});
+        // The cylinder's temperature goes with the water channel's readings, null before the first.
+        const out = result.out && spec.cylinder && result.out.kind === "observed" ? {...result.out, ...cylinderFields(result.report)} : result.out;
+        if (out) send({topic: spec.name, payload: out.kind === "availability" ? out.online : out.running, heating: out});
         // Home Assistant hears of a change in what it shows.
         if (heatingShownChanged(before, result.report)) {
           lifecycle.publish(send, heatingStateOutputs(publishing, result.report));

@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {heatingDiscovery, heatingStateOutputs, modeStatus, reportingProblem, transitionChannelReport, type ChannelReport} from "../lib/heating-reporting";
+import {cylinderInput, heatingDiscovery, heatingStateOutputs, modeStatus, transitionCylinder, reportingProblem, transitionChannelReport, type ChannelReport} from "../lib/heating-reporting";
 
 const fields = ["temperatureC", "setpointC", "mode", "running"];
 const t = (minutes: number) => new Date(Date.UTC(2026, 11, 20, 12, minutes)).toISOString();
@@ -76,4 +76,21 @@ test("the status's mode: the displayed one, else the receiver's own, and a boost
   assert.equal(modeStatus({mode: "emergency_heating", displayMode: "heat", boost: true, boostMinutesLeft: null}), "(heat) · boost");
   assert.equal(modeStatus({mode: "heat", displayMode: null, boost: false}), "(heat)");
   assert.equal(modeStatus({mode: null, displayMode: null, boost: null}), "");
+});
+
+test("a cylinder temperature on the input: a temperature reading or a plain number; anything else refused or not one; kept across the receiver's readings (#9)", () => {
+  assert.deepEqual(cylinderInput({source: "temperature", payload: 52.5}), {temperatureC: 52.5});
+  assert.deepEqual(cylinderInput({payload: 48}), {temperatureC: 48});
+  assert.deepEqual(cylinderInput({source: "temperature", payload: "52"}), {refused: "not-a-number"});
+  assert.deepEqual(cylinderInput({source: "temperature", payload: Number.NaN}), {refused: "not-a-number"});
+  assert.deepEqual(cylinderInput({payload: Infinity}), {refused: "not-a-number"});
+  assert.deepEqual(cylinderInput({source: "humidity", payload: 40}), {refused: "wrong-source", source: "humidity"});
+  // msg.heating, or nothing like a temperature: not one.
+  assert.equal(cylinderInput({heating: {kind: "observed"}, payload: 1}), null);
+  assert.equal(cylinderInput({payload: "on"}), null);
+  const taken = transitionCylinder(undefined, 52.5, t(4), "water", ["mode", "running"]);
+  assert.deepEqual(taken.out, {kind: "observed", channel: "water", mode: null, running: null, cylinderTemperatureC: 52.5, cylinderObservedAt: t(4), observedAt: t(4)});
+  const after = transitionChannelReport(taken.report, {kind: "observed", channel: "water", mode: "auto", running: false, temperatureC: 60, observedAt: t(5)}, "water", ["mode", "running"]);
+  assert.deepEqual(after.report.cylinder, {temperatureC: 52.5, observedAt: t(4)}, "the receiver's reading leaves the cylinder's alone");
+  assert.equal(after.report.reading?.temperatureC, undefined);
 });
