@@ -12,11 +12,12 @@ import registerZ2mButton from "../nodes/z2m-button";
 import registerZ2mSensor from "../nodes/z2m-sensor";
 import registerZ2mPower from "../nodes/z2m-power";
 import registerZ2mHeating from "../nodes/z2m-heating";
+import registerZ2mNetworkHealth from "../nodes/z2m-network-health";
 import registerApolloRPro1 from "../nodes/apollo-r-pro-1";
 import registerEverythingPresenceOne from "../nodes/everything-presence-one";
 import registerScene from "../nodes/scene";
 import {fakeBroker} from "./helpers/fake-broker";
-import {RuntimeNode, SendEnvelope, builtNodes, runtime, receive, close, withBroker, mqttOut} from "./helpers/node-runtime";
+import {RuntimeNode, SendEnvelope, builtNodes, runtime, receive, close, withBroker, mqttOut, settle} from "./helpers/node-runtime";
 
 test("a zigbee2mqtt group with no state after 30 s says to have Zigbee2MQTT retain it; one that reported doesn't", async (t) => {
   const Light = runtime(registerZ2mLight).Constructor;
@@ -251,4 +252,25 @@ test("zigbee2mqtt heating through a broker: it reads the receiver on connect, se
   const nameless = new (runtime(registerZ2mHeating).Constructor)({id: "heating-nameless", broker: "broker-heating"});
   t.after(() => close(nameless));
   assert.match(String(nameless.errors[0]), /friendly name is required/);
+});
+
+test("zigbee2mqtt heating deployed onto a connected broker whose topics another node holds still reads, and knows it's online", async (t) => {
+  const broker = fakeBroker();
+  builtNodes.set("broker-heating-late", broker);
+  broker.retain("z2m/bridge/devices", JSON.stringify([{friendly_name: "boiler/receiver", ieee_address: "0xfake000000000001", power_source: "Mains (single phase)",
+    definition: {exposes: [{type: "climate", endpoint: "heat", features: [{name: "running_state", property: "running_state_heat", access: 5}]}]}}]));
+  broker.retain("z2m/boiler/receiver/availability", JSON.stringify({state: "online"}));
+  // The network health node already holds the device list and the receiver's availability.
+  const health = new (runtime(registerZ2mNetworkHealth).Constructor)({id: "health-late", baseTopic: "z2m", broker: "broker-heating-late"});
+  t.after(() => close(health));
+  broker.connect();
+  await settle();
+  assert.ok(broker.subscriptions.has("z2m/boiler/receiver/availability"));
+  // Then the heating node is deployed.
+  const receiver = new (runtime(registerZ2mHeating).Constructor)({id: "boiler-late", baseTopic: "z2m", friendlyName: "boiler/receiver", broker: "broker-heating-late"});
+  t.after(() => close(receiver));
+  assert.deepEqual(receiver.errors, []);
+  await settle();
+  assert.deepEqual(broker.published.map(({topic, payload}) => [topic, payload]), [["z2m/boiler/receiver/get", JSON.stringify({running_state_heat: ""})]]);
+  assert.equal((receiver.context().get("state") as {online: boolean | null}).online, true);
 });

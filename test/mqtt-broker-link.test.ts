@@ -145,3 +145,54 @@ test("discovery: offline as the node stops; everything cleared when it is delete
   second.connect();
   assert.deepEqual(second.published[0], {topic: "home/a/state", payload: "", retain: true});
 });
+
+test("a link subscribing late to a topic another link holds, on a connected broker, gets its retained message replayed, after its connect callbacks", async () => {
+  const broker = fakeBroker();
+  broker.retain("z2m/bridge/devices", "[1]");
+  broker.retain("z2m/plug/availability", '{"state":"online"}');
+  const first = brokerLink(broker, "first");
+  const firstSeen: BrokerMessage[] = [];
+  first.subscribe("z2m/bridge/devices", (message) => firstSeen.push(message));
+  first.subscribe("z2m/plug/availability", () => {});
+  first.subscribe("z2m/+/availability", () => {});
+  broker.connect();
+  assert.deepEqual(firstSeen.map(({payload, retain}) => [payload, retain]), [["[1]", true]]);
+  // Live, on a topic seen retained: the newest is what the broker now holds.
+  broker.deliver("z2m/plug/availability", '{"state":"offline"}');
+  // Deployed later: the broker sends it nothing, as mqtt.js sends no SUBSCRIBE.
+  const late = brokerLink(broker, "late");
+  const order: string[] = [];
+  const lateSeen: BrokerMessage[] = [];
+  late.subscribe("z2m/bridge/devices", (message) => { order.push("message"); lateSeen.push(message); });
+  late.subscribe("z2m/plug/availability", (message) => lateSeen.push(message));
+  late.subscribe("z2m/other/availability", (message) => lateSeen.push(message));
+  late.onConnected(() => order.push("connected"));
+  assert.deepEqual(lateSeen, [], "not before its subscribe returns");
+  await tick();
+  assert.deepEqual(lateSeen, [{topic: "z2m/bridge/devices", payload: "[1]", retain: true}, {topic: "z2m/plug/availability", payload: '{"state":"offline"}', retain: true}]);
+  assert.deepEqual(order, ["connected", "message"], "its connect callbacks first, as a real retained message comes after them");
+  assert.equal(firstSeen.length, 1, "the first link isn't sent it again");
+  // Cleared (an empty retained payload), then nothing to replay.
+  broker.deliver("z2m/bridge/devices", "");
+  const later = brokerLink(broker, "later");
+  const laterSeen: BrokerMessage[] = [];
+  later.subscribe("z2m/bridge/devices", (message) => laterSeen.push(message));
+  // A wildcard isn't replayed: only an exact topic.
+  later.subscribe("z2m/+/availability", (message) => laterSeen.push(message));
+  await tick();
+  assert.deepEqual(laterSeen, []);
+});
+
+test("a replay needs another link holding the topic: once all have closed, the broker sends it itself", async () => {
+  const broker = fakeBroker();
+  broker.retain("z2m/bridge/devices", "[1]");
+  const first = brokerLink(broker, "first");
+  first.subscribe("z2m/bridge/devices", () => {});
+  broker.connect();
+  await new Promise<void>((resolve) => first.close(true, resolve));
+  const again = brokerLink(broker, "again");
+  const seen: BrokerMessage[] = [];
+  again.subscribe("z2m/bridge/devices", (message) => seen.push(message));
+  await tick();
+  assert.deepEqual(seen.map(({payload}) => payload), ["[1]"], "once, from the broker, not replayed as well");
+});

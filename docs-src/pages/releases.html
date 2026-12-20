@@ -42,6 +42,7 @@
 <p>Nothing to migrate from 7.3: everything in 7.4 is new, or a fix.</p>
 <ul>
 <li><strong>zigbee2mqtt heating:</strong> a new, read-only device node for a Zigbee2MQTT heating receiver: its heating and hot water channels as neutral readings on two outputs, its availability, and on its status how often it reports. It never changes the receiver’s settings.</li>
+<li><strong>Added while the Broker is connected</strong> (7.4.1): a device node added while its Broker is already connected, onto a Zigbee2MQTT topic another of the package’s nodes already follows, missed that topic’s retained message, as Node-RED’s MQTT client doesn’t subscribe again to a topic it holds. So a zigbee2mqtt heating node added next to a network health node never read its receiver, and device nodes didn’t know they were online until availability next changed. The retained message is now passed on to the node added. A topic followed only by an MQTT in node is still missed, as that node misses it too.</li>
 <li><strong>Alert hub quiet hours</strong> take only real clock times (00:00 to 23:59): a bed or wake time such as 24:00 makes no quiet hours, where it was read as one. The house schedule never gives such a time.</li>
 <li><strong>Alert messages</strong> from open too long, appliance finished and leak are capped at 250 characters, as device health’s always were.</li>
 </ul>
