@@ -1,0 +1,63 @@
+<script type="text/javascript">
+  RED.nodes.registerType("home-device-shelly-gen1-temperature", {
+    category: "home devices",
+    color: "#e2d96e",
+    defaults: {
+      name: {value: ""},
+      // Node-RED's MQTT broker node, through which it subscribes to the
+      // device's topics. The editor offers the first broker when the dialog
+      // is opened and saved.
+      broker: {value: "", type: "mqtt-broker", required: true},
+      // No default: it names the user's own device.
+      deviceId: {value: "", required: true, validate: function (v) {
+        var id = String(v || "").trim();
+        return id !== "" && !/[+#\/\s]/.test(id);
+      }},
+      probe: {value: "0", required: true, validate: function (v) {
+        var probe = String(v === undefined ? "0" : v).trim();
+        return /^[0-4]$/.test(probe) || /^[0-9a-f]{16}$/i.test(probe);
+      }}
+    },
+    inputs: 1,
+    outputs: 1,
+    outputLabels: ["temperature readings (msg.source temperature, °C)"],
+    icon: "font-awesome/fa-thermometer-half",
+    label: function () { return this.name || (this.deviceId ? this.deviceId + " probe " + this.probe : "shelly gen1 temperature"); },
+    paletteLabel: "shelly gen1 temperature"
+  });
+</script>
+
+<script type="text/html" data-template-name="home-device-shelly-gen1-temperature">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
+  <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
+  <div class="form-row"><label for="node-input-deviceId">MQTT id</label><input type="text" id="node-input-deviceId" placeholder="the device's MQTT id: shellies/<id>/..."></div>
+  <div class="form-row"><label for="node-input-probe">Probe</label><input type="text" id="node-input-probe" placeholder="0 to 4, or its hardware ID"></div>
+  <div class="form-tips">Read-only: it reads the add-on's probe and never changes the device. Its relay and input are not read.</div>
+</script>
+
+<script type="text/html" data-help-name="home-device-shelly-gen1-temperature">
+  <p>Reads one DS18B20 probe on a Shelly Gen1 device's temperature add-on, over MQTT, as a temperature reading. It is
+    <b>read-only</b>: it never publishes, and it never reads the device's relay or input.</p>
+  <h3>Settings</h3>
+  <dl class="message-properties">
+    <dt>Broker</dt><dd>Node-RED's MQTT broker node, on the broker the device's MQTT is set to.</dd>
+    <dt>MQTT id</dt><dd>The device's MQTT id, as in its topics <code>shellies/&lt;id&gt;/...</code> (its own, such as
+      <code>shelly1-0123ab</code>, or a custom one).</dd>
+    <dt>Probe</dt><dd>Its index on the add-on, <code>0</code> to <code>4</code> (read from
+      <code>ext_temperature/&lt;n&gt;</code>), or its 16-character hardware ID (from <code>ext_temperatures</code>), which
+      follows the probe wherever it's plugged in.</dd>
+  </dl>
+  <h3>Output</h3>
+  <p>The <a href="https://avantics-hq.github.io/node-red-home-automation/contract-readings.html">readings contract</a>'s
+    temperature: <code>{source: "temperature", payload: °C, unit: "celsius", observedAt}</code>, at each reading
+    (<code>observedAt</code> is when it arrived: a Gen1 reading carries no time of its own), and its availability,
+    <code>{source: "temperature", payload: null, available}</code>, from <code>shellies/&lt;id&gt;/online</code>.
+    <code>msg.topic</code> is the MQTT id. Wire it into a <b>hot water</b> node for the cylinder's temperature.</p>
+  <h3>What it ignores and refuses</h3>
+  <p>The °F topic, the relay and the input are not read. A retained reading is from before and not passed on; the next
+    update brings a fresh one. A reading that isn't a number, or a hardware ID the device doesn't list, is refused: its
+    status says so, with a warning once per deploy.</p>
+  <h3>Status</h3>
+  <p><code>50.6°C at 12:04</code>; <code>offline · last 50.6°C at 12:04</code> while the device is offline;
+    <code>waiting for a reading</code> until the first since start.</p>
+</script>
