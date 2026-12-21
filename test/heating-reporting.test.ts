@@ -81,20 +81,48 @@ test("the status's mode: the displayed one, else the receiver's own, and a boost
 });
 
 test("a cylinder temperature on the input: a temperature reading or a plain number; anything else refused or not one; kept across the receiver's readings (#9)", () => {
-  assert.deepEqual(cylinderInput({source: "temperature", payload: 52.5}), {temperatureC: 52.5});
-  assert.deepEqual(cylinderInput({payload: 48}), {temperatureC: 48});
-  assert.deepEqual(cylinderInput({source: "temperature", payload: "52"}), {refused: "not-a-number"});
-  assert.deepEqual(cylinderInput({source: "temperature", payload: Number.NaN}), {refused: "not-a-number"});
-  assert.deepEqual(cylinderInput({payload: Infinity}), {refused: "not-a-number"});
-  assert.deepEqual(cylinderInput({source: "humidity", payload: 40}), {refused: "wrong-source", source: "humidity"});
+  const value = (temperatureC: number, observedAt: string | null = null) => ({kind: "value", temperatureC, observedAt});
+  assert.deepEqual(cylinderInput({source: "temperature", payload: 52.5}), value(52.5));
+  assert.deepEqual(cylinderInput({payload: 48}), value(48));
+  assert.deepEqual(cylinderInput({source: "temperature", payload: "52"}), {kind: "refused", reason: "not-a-number", detail: '"52"'});
+  assert.deepEqual(cylinderInput({source: "temperature", payload: Number.NaN}), {kind: "refused", reason: "not-a-number", detail: "NaN"});
+  assert.deepEqual(cylinderInput({payload: Infinity}), {kind: "refused", reason: "not-a-number", detail: "Infinity"});
+  assert.deepEqual(cylinderInput({source: "humidity", payload: 40}), {kind: "refused", reason: "wrong-source", detail: "humidity"});
   // msg.heating, or nothing like a temperature: not one.
   assert.equal(cylinderInput({heating: {kind: "observed"}, payload: 1}), null);
   assert.equal(cylinderInput({payload: "on"}), null);
-  const taken = transitionCylinder(undefined, 52.5, t(4), "water", ["mode", "running"]);
-  assert.deepEqual(taken.out, {kind: "observed", channel: "water", mode: null, running: null, cylinderTemperatureC: 52.5, cylinderObservedAt: t(4), observedAt: t(4)});
+  const taken = transitionCylinder(undefined, value(52.5) as {kind: "value"; temperatureC: number; observedAt: null}, t(4), "water", ["mode", "running"]);
+  assert.deepEqual(taken.out, {kind: "observed", channel: "water", mode: null, running: null, cylinderTemperatureC: 52.5, cylinderObservedAt: t(4),
+    cylinderAvailable: true, observedAt: t(4)});
   const after = transitionChannelReport(taken.report, {kind: "observed", channel: "water", mode: "auto", running: false, temperatureC: 60, observedAt: t(5)}, "water", ["mode", "running"]);
-  assert.deepEqual(after.report.cylinder, {temperatureC: 52.5, observedAt: t(4)}, "the receiver's reading leaves the cylinder's alone");
+  assert.deepEqual(after.report.cylinder, {temperatureC: 52.5, observedAt: t(4), available: true}, "the receiver's reading leaves the cylinder's alone");
   assert.equal(after.report.reading?.temperatureC, undefined);
+  // Saved before 7.7, without available: a value, so available.
+  const old = transitionChannelReport({cylinder: {temperatureC: 50, observedAt: t(1)} as never}, {kind: "reported", channel: "water", observedAt: t(2)}, "water", ["mode"]);
+  assert.deepEqual(old.report.cylinder, {temperatureC: 50, observedAt: t(1), available: true});
+});
+
+test("the cylinder input follows the readings contract: its own time, °C only, availability (7.7)", () => {
+  const fields = ["mode", "running"];
+  // A contract reading with its time: taken at that time, not when it came.
+  let taken = transitionCylinder(undefined, cylinderInput({source: "temperature", payload: 51, unit: "celsius", observedAt: t(3)}) as never, t(4), "water", fields);
+  assert.deepEqual([taken.report.cylinder, taken.out.observedAt], [{temperatureC: 51, observedAt: t(3), available: true}, t(3)]);
+  // Another unit is refused, not converted.
+  assert.deepEqual(cylinderInput({source: "temperature", payload: 123.8, unit: "fahrenheit"}), {kind: "refused", reason: "wrong-unit", detail: "fahrenheit"});
+  // Unavailable: its value dropped, so never passed on or published as current.
+  taken = transitionCylinder(taken.report, cylinderInput({source: "temperature", payload: null, available: false, observedAt: t(5)}) as never, t(5), "water", fields);
+  assert.deepEqual(taken.report.cylinder, {temperatureC: null, observedAt: t(5), available: false});
+  assert.deepEqual([taken.out.cylinderTemperatureC, taken.out.cylinderAvailable], [null, false]);
+  const config = {topicRoot: "home", area: "House", name: "hot-water" as const, label: "Hot water", cylinder: true, publishState: true, discovery: false,
+    discoveryPrefix: "homeassistant", nodeId: "hw1", idScheme: "node" as const};
+  const cylinderState = (report: ChannelReport) => heatingStateOutputs(config, shownReport(report, Date.parse(t(5)), 0)).find(({topic}) => topic.endsWith("cylinder-temperature/state"))?.payload;
+  assert.equal(cylinderState(taken.report), "None");
+  // Available again, with no value yet: still none shown; the next value is.
+  taken = transitionCylinder(taken.report, cylinderInput({source: "temperature", payload: null, available: true, observedAt: t(6)}) as never, t(6), "water", fields);
+  assert.equal(taken.report.cylinder?.available, true);
+  assert.equal(cylinderState(taken.report), "None", "the value from before the outage isn't shown as current");
+  taken = transitionCylinder(taken.report, cylinderInput({source: "temperature", payload: 49.5, observedAt: t(7)}) as never, t(7), "water", fields);
+  assert.equal(cylinderState(taken.report), "49.5");
 });
 
 test("reporting freshness (#5a): unknown before a report, fresh within the setting, a problem once older or offline, back on a fresh report; 0 never stale", () => {

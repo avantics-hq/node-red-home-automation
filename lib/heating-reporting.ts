@@ -20,6 +20,7 @@ import {
   type OptInPublishingConfig,
   type RetainedText
 } from "./publishing-node";
+import {parseReading} from "./readings";
 import {homeTopic} from "./topic-names";
 import type {HeatingChannel} from "./z2m-heating";
 
@@ -46,41 +47,65 @@ export interface ChannelReport {
   cylinder?: CylinderReading | null;
 }
 
+// The probe's last value and when. Once it can't be read (available false)
+// the value is dropped: one from before isn't current when it comes back, so
+// none is shown until its next reading.
 export interface CylinderReading {
-  temperatureC: number;
+  temperatureC: number | null;
   observedAt: string;
+  available: boolean;
 }
 
-// A cylinder temperature on the input: {source: "temperature", payload: °C},
-// as the package's sensor readings are shaped, or a plain number. null: not
-// one (msg.heating, or nothing like it). Refused: a temperature that isn't a
-// number, or another source's reading.
-export function cylinderInput(msg: {heating?: unknown; source?: unknown; payload?: unknown}):
-  {temperatureC: number} | {refused: "not-a-number" | "wrong-source"; source?: string} | null {
+export type CylinderInput =
+  | {kind: "value"; temperatureC: number; observedAt: string | null}
+  | {kind: "availability"; available: boolean; observedAt: string | null}
+  | {kind: "refused"; reason: "not-a-number" | "wrong-unit" | "wrong-source"; detail: string};
+
+// A cylinder temperature on the input, as the readings contract
+// (lib/readings.ts) has it: {source: "temperature", payload: °C, unit:
+// "celsius", observedAt}, or its availability; or a plain number in
+// msg.payload. Any other unit code is refused.
+// null: not one (msg.heating, or nothing like it).
+export function cylinderInput(msg: {heating?: unknown; source?: unknown; payload?: unknown; unit?: unknown; observedAt?: unknown; available?: unknown}): CylinderInput | null {
   if (msg.heating !== undefined) return null;
-  const number = typeof msg.payload === "number" && Number.isFinite(msg.payload) ? msg.payload : null;
-  if (msg.source === "temperature") return number === null ? {refused: "not-a-number"} : {temperatureC: number};
-  if (typeof msg.source === "string") return {refused: "wrong-source", source: msg.source};
-  if (typeof msg.payload === "number") return number === null ? {refused: "not-a-number"} : {temperatureC: number};
-  return null;
+  if (msg.source === undefined) {
+    if (typeof msg.payload !== "number") return null;
+    return Number.isFinite(msg.payload) ? {kind: "value", temperatureC: msg.payload, observedAt: null} : {kind: "refused", reason: "not-a-number", detail: String(msg.payload)};
+  }
+  const parsed = parseReading(msg, "temperature")!;
+  if (parsed.kind === "value") return {kind: "value", temperatureC: parsed.value, observedAt: parsed.observedAt};
+  return parsed;
 }
 
-// A cylinder temperature taken: the report with it, and the water channel's
-// reading to pass on, the receiver's fields as it last said them.
-export function transitionCylinder(saved: Partial<ChannelReport> | undefined, temperatureC: number, observedAt: string, channel: HeatingChannel, fields: readonly string[]) {
+// A cylinder reading or availability taken (at its own time, else now): the
+// report with it, and the water channel's reading to pass on, the
+// receiver's fields as it last said them.
+export function transitionCylinder(saved: Partial<ChannelReport> | undefined, input: Exclude<CylinderInput, {kind: "refused"}>, now: string, channel: HeatingChannel, fields: readonly string[]) {
   const report = restoreReport(saved);
-  report.cylinder = {temperatureC, observedAt};
+  const observedAt = input.observedAt ?? now;
+  report.cylinder = input.kind === "value"
+    ? {temperatureC: input.temperatureC, observedAt, available: true}
+    : input.available
+      ? {temperatureC: report.cylinder?.available ? report.cylinder.temperatureC : null, observedAt: report.cylinder?.available ? report.cylinder.observedAt : observedAt, available: true}
+      : {temperatureC: null, observedAt, available: false};
   const reading = Object.fromEntries(fields.map((field) => [field, report.reading?.[field] ?? null]));
   return {
     report,
     out: {kind: "observed", channel, ...reading, ...cylinderFields(report), observedAt} as Record<string, unknown>,
-    traces: [{event: "cylinder", outcome: "observed", reason: null, details: {temperatureC}}] as TraceEntry[]
+    traces: [{event: "cylinder", outcome: input.kind === "value" ? "observed" : input.available ? "available" : "unavailable", reason: null,
+      details: input.kind === "value" ? {temperatureC: input.temperatureC} : {}}] as TraceEntry[]
   };
 }
 
-// What a hot water reading carries of the cylinder: null before the first.
+// What a hot water reading carries of the cylinder: its temperature while
+// it can be read, null before the first and while it can't.
 export function cylinderFields(report: ChannelReport) {
-  return {cylinderTemperatureC: report.cylinder?.temperatureC ?? null, cylinderObservedAt: report.cylinder?.observedAt ?? null};
+  const cylinder = report.cylinder;
+  return {
+    cylinderTemperatureC: cylinder?.available ? cylinder.temperatureC : null,
+    cylinderObservedAt: cylinder?.observedAt ?? null,
+    cylinderAvailable: cylinder ? cylinder.available : null
+  };
 }
 
 function restoreReport(saved: Partial<ChannelReport> | undefined): ChannelReport {
@@ -89,8 +114,10 @@ function restoreReport(saved: Partial<ChannelReport> | undefined): ChannelReport
     reading: saved?.reading && typeof saved.reading === "object" ? {...saved.reading} : null,
     online: typeof saved?.online === "boolean" ? saved.online : null,
     lastReportedAt: typeof saved?.lastReportedAt === "string" ? saved.lastReportedAt : null,
-    cylinder: cylinder && typeof cylinder.temperatureC === "number" && typeof cylinder.observedAt === "string"
-      ? {temperatureC: cylinder.temperatureC, observedAt: cylinder.observedAt} : null
+    // compat: saved-state
+    // Saved before 7.7, without available: it was a value, so available.
+    cylinder: cylinder && (typeof cylinder.temperatureC === "number" || cylinder.temperatureC === null) && typeof cylinder.observedAt === "string"
+      ? {temperatureC: cylinder.temperatureC, observedAt: cylinder.observedAt, available: cylinder.available !== false} : null
   };
 }
 
@@ -236,7 +263,7 @@ export function heatingStateOutputs(config: HeatingPublishingConfig, report: Sho
     retainedText(heatingReportingTopic(config), report.problem === true ? "ON" : report.problem === false ? "OFF" : "None"),
     // "None" for what it hasn't said: Home Assistant's unknown, for sensors and binary sensors alike.
     ...modeOutputs(config, report.reading),
-    ...(config.cylinder ? [retainedText(cylinderTemperatureTopic(config), report.cylinder ? String(report.cylinder.temperatureC) : "None")] : [])
+    ...(config.cylinder ? [retainedText(cylinderTemperatureTopic(config), cylinderFields(report).cylinderTemperatureC === null ? "None" : String(report.cylinder!.temperatureC))] : [])
   ];
 }
 
@@ -254,7 +281,7 @@ function modeOutputs(config: HeatingPublishingConfig, reading: Record<string, un
 // Whether what Home Assistant shows changed between two reports.
 export function heatingShownChanged(before: ShownReport, after: ShownReport): boolean {
   if (before.lastReportedAt !== after.lastReportedAt || before.problem !== after.problem) return true;
-  if ((before.cylinder?.temperatureC ?? null) !== (after.cylinder?.temperatureC ?? null)) return true;
+  if (cylinderFields(before).cylinderTemperatureC !== cylinderFields(after).cylinderTemperatureC) return true;
   return MODE_FIELDS.some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
 }
 

@@ -99,6 +99,7 @@
     "label": "Contracts",
     "items": [
       {"label": "Theatre MQTT contract", "href": "contract-theatre-mqtt.html"},
+      {"label": "Readings contract", "href": "contract-readings.html"},
       {"label": "Contract examples", "href": "contract-examples.html"}
     ]
   },

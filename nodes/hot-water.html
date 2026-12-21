@@ -59,15 +59,19 @@
   <h3>Input</h3>
   <p><code>msg.heating</code> from the zigbee2mqtt heating node's second output. A reading from the other output is refused,
     and anything else: its status says so, with a warning once per deploy.</p>
-  <p>Optionally, the cylinder's own temperature from a probe: <code>{source: "temperature", payload: °C}</code>, or a plain
-    number in <code>msg.payload</code>. It is never the receiver's water temperature, which is the receiver's nominal value.
-    A temperature that isn't a number, or another source's reading, is refused the same way. Unwired, nothing changes.</p>
+  <p>Optionally, the cylinder's own temperature from a probe, as the readings contract has it:
+    <code>{source: "temperature", payload: °C, unit: "celsius", observedAt}</code> (the older
+    <code>{source: "temperature", payload}</code>, or a plain number in <code>msg.payload</code>, still works), and the probe's
+    availability, <code>{source: "temperature", payload: null, available}</code>. It is never the receiver's water temperature,
+    which is the receiver's nominal value. A temperature that isn't a number, in a unit other than <code>celsius</code>, or another source's reading
+    is refused the same way. While the probe is unavailable, its last value is dropped. Unwired, nothing changes.</p>
   <h3>Output</h3>
   <p><code>msg.heating = {kind: "observed", channel: "water", mode, running, hold, holdDurationMin, displayMode, boost,
     boostMinutesLeft, observedAt}</code> on each change: <code>hold</code> and <code>holdDurationMin</code>, as the receiver
     reports them, and <code>displayMode</code> (<code>auto</code>, <code>heat</code> or <code>off</code>, as the receiver's own
     app shows it), <code>boost</code> and <code>boostMinutesLeft</code>: see the zigbee2mqtt heating node. <code>mode</code> stays
-    the receiver's own. With them, <code>cylinderTemperatureC</code> and <code>cylinderObservedAt</code>, the probe's last
+    the receiver's own. With them, <code>cylinderTemperatureC</code>, <code>cylinderObservedAt</code> and
+    <code>cylinderAvailable</code>, the probe's last
     reading and when it was taken (<code>null</code> before the first); a probe's reading is passed on as such a reading too,
     with the receiver's last values. Its <code>observedAt</code> is then the probe's time, the newer of the two, while
     <code>mode</code> and <code>running</code> are as the receiver last said them; to store every reading as it was taken,

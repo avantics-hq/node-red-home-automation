@@ -1,0 +1,44 @@
+<!--{
+ "title": "Readings contract",
+ "lead": "How a sensor’s reading travels between nodes: the {source, payload} message the package’s sensor readings already use, with the value’s unit as a code, when it was observed, and the device’s availability.",
+ "description": "",
+ "htmlTitle": "Readings contract · Node-RED Home Automation"
+}-->
+<div class="meta"><span class="tag">Contract</span><span class="tag">msg.source · msg.payload</span><span class="tag">lib/readings.ts</span></div>
+<section id="summary"><h2>One shape for a sensor’s reading.</h2><p>A device node that reads a sensor sends each reading as a message whose <code>source</code> says what is measured and whose <code>payload</code> is the value. The motion, presence, illuminance, contact and leak readings already travel this way. The contract adds what a consumer needs to trust a value, as fields beside them, so a consumer that reads only <code>source</code> and <code>payload</code> keeps working.</p></section>
+<section id="value"><h2>A value</h2>
+<div class="code-block"><div class="code-label"><span>msg · a temperature reading</span></div><pre><code>{
+  source: "temperature",
+  payload: 50.6,
+  unit: "celsius",
+  observedAt: "2026-12-20T12:00:00.000Z"
+}</code></pre></div>
+<div class="table-wrap" role="region" aria-label="Fields of a value; scroll horizontally on a phone" tabindex="0"><table><caption>Fields of a value</caption><thead><tr><th scope="col">Field</th><th scope="col">Meaning</th></tr></thead><tbody>
+<tr><td><code>source</code></td><td>What is measured. Each scalar source has one unit.</td></tr>
+<tr><td><code>payload</code></td><td>The value, a number, only ever in the source’s unit.</td></tr>
+<tr><td><code>unit</code></td><td>The source’s unit, as a code from the table below (not its label). A reading without one is in its source’s unit. A consumer refuses a reading in another unit rather than converting it.</td></tr>
+<tr><td><code>observedAt</code></td><td>When the device took the reading (ISO): its own time where it says one, such as Zigbee2MQTT’s <code>last_seen</code>, else when the device node got it. A consumer judges how fresh a reading is from this, against its own start or a maximum age. A reading without one, the older shape, is taken as observed when it arrives.</td></tr>
+</tbody></table></div>
+<div class="table-wrap" role="region" aria-label="Unit codes; scroll horizontally on a phone" tabindex="0"><table><caption>Unit codes</caption><thead><tr><th scope="col">unit</th><th scope="col">Label</th><th scope="col">Quantity</th></tr></thead><tbody>
+<tr><td><code>celsius</code></td><td>°C</td><td>temperature</td></tr>
+<tr><td><code>percent</code></td><td>%</td><td>ratio</td></tr>
+<tr><td><code>lux</code></td><td>lx</td><td>illuminance</td></tr>
+<tr><td><code>watt</code></td><td>W</td><td>power</td></tr>
+</tbody></table></div>
+<div class="table-wrap" role="region" aria-label="Scalar sources and their units; scroll horizontally on a phone" tabindex="0"><table><caption>Scalar sources and their units</caption><thead><tr><th scope="col">source</th><th scope="col">unit</th></tr></thead><tbody>
+<tr><td><code>temperature</code></td><td><code>celsius</code></td></tr>
+</tbody></table></div>
+<p>Messages carry the code; its label is shown from this table, not sent in each message.</p>
+<p>Humidity, moisture, rain and the like join this table with their units as nodes read them. Categorical readings (<code>contact</code>, <code>leak</code>, <code>motion</code>, <code>presence</code>) keep their payloads and have no unit; they can carry <code>observedAt</code> the same way.</p></section>
+<section id="availability"><h2>Availability</h2>
+<div class="code-block"><div class="code-label"><span>msg · the device can’t be read</span></div><pre><code>{source: "temperature", payload: null, available: false, observedAt: "2026-12-20T12:05:00.000Z"}</code></pre></div>
+<p><code>available: false</code> says the device can’t be read now; its <code>payload</code> is <code>null</code>, so a consumer that only checks for a number ignores it. A consumer drops its last value then: one from before isn’t current when the device comes back. <code>available: true</code> says it can be read again; the next value follows. A value implies the device is available.</p></section>
+<section id="consumers"><h2>Taking a reading</h2><ul class="rule-list">
+<li><strong>Refuse what isn’t one, visibly.</strong><p>Another source, a payload that isn’t a number, or another unit: the consumer says so on its status, with a warning once per deploy.</p></li>
+<li><strong>Accept the older shape.</strong><p><code>{source, payload}</code> alone is still a reading, observed when it arrives.</p></li>
+<li><strong>Judge freshness by the time.</strong><p>Use <code>observedAt</code> as the reading’s time: compare it with the consumer’s own start, or a maximum age, and show how old it is.</p></li>
+<li><strong>Don’t take a replay for a reading.</strong><p>Device nodes don’t pass a retained or replayed message on as a reading: it is from before, and the device’s next reading follows.</p></li>
+</ul>
+<p>The <a href="node-hot-water.html">hot water</a> node’s cylinder temperature input takes readings this way.</p></section>
+<section id="why"><h2>Why this shape</h2><p>The package’s device-owner readings use <code>{kind: "observed", …, observedAt}</code> under a key of their own, for a node that owns one device. Sensor readings feed policies that already take <code>{source, payload}</code>; extending that shape with fields keeps every existing producer and consumer working. The two may converge in a later major version.</p></section>
+<p class="caption">Sources: lib/readings.ts, test/readings.test.ts, lib/heating-reporting.ts (the cylinder input).</p>
