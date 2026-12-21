@@ -15,12 +15,15 @@
 // Its relay and input topics are never subscribed to.
 
 import type {TraceEntry} from "./bounded-trace";
-import {readingAvailability, scalarReading, type ReadingAvailability, type ScalarReading} from "./readings";
+import {UNITS, convertUnit, readingAvailability, scalarReading, type ReadingAvailability, type ScalarReading} from "./readings";
 
 export interface ShellyGen1TemperatureConfig {
   deviceId: string;
   // A probe by its index on the add-on (0 to 4), or by its hardware ID.
   probe: {index: number} | {hwId: string};
+  // What it sends its readings in. It always reads the probe's °C (the one
+  // value both ext_temperature and ext_temperatures give) and converts.
+  unit: "celsius" | "fahrenheit";
 }
 
 export interface ShellyGen1TemperatureState {
@@ -39,13 +42,17 @@ export interface Refusal {
 
 const HW_ID = /^[0-9a-f]{16}$/i;
 
-export function normaliseShellyGen1TemperatureConfig(config: {deviceId?: unknown; probe?: unknown}): ShellyGen1TemperatureConfig {
+export function normaliseShellyGen1TemperatureConfig(config: {deviceId?: unknown; probe?: unknown; unit?: unknown}): ShellyGen1TemperatureConfig {
+  // compat: lasting-defaults
+  // A node saved before 7.8 has no unit: celsius, as it sent then.
+  const unit = config.unit === undefined || config.unit === null || config.unit === "" ? "celsius" : config.unit;
+  if (unit !== "celsius" && unit !== "fahrenheit") throw new Error("the unit is celsius or fahrenheit");
   const deviceId = String(config.deviceId ?? "").trim();
   if (!deviceId) throw new Error("the device's MQTT id is required (its topics are shellies/<id>/...)");
   if (/[+#/\s]/.test(deviceId)) throw new Error("the device's MQTT id can't contain /, +, # or spaces");
   const probe = String(config.probe ?? "0").trim();
-  if (/^[0-4]$/.test(probe)) return {deviceId, probe: {index: Number(probe)}};
-  if (HW_ID.test(probe)) return {deviceId, probe: {hwId: probe.toLowerCase()}};
+  if (/^[0-4]$/.test(probe)) return {deviceId, probe: {index: Number(probe)}, unit};
+  if (HW_ID.test(probe)) return {deviceId, probe: {hwId: probe.toLowerCase()}, unit};
   throw new Error("the probe is its index on the add-on, 0 to 4, or its 16-character hardware ID");
 }
 
@@ -138,14 +145,16 @@ export function transitionShellyGen1Temperature(saved: Partial<ShellyGen1Tempera
   // A reading says it can be read.
   state.online = true;
   state.last = {temperatureC, observedAt};
-  readings.push(scalarReading("temperature", temperatureC, observedAt));
+  readings.push(scalarReading("temperature", convertUnit(temperatureC, "celsius", config.unit), observedAt, config.unit));
   state.sentSinceStart = true;
   trace("reading", "observed", null, {temperatureC});
   return {state, readings, refusals, traces};
 }
 
-export function shellyGen1TemperatureStatus(state: ShellyGen1TemperatureState, clock: (iso: string) => string): {fill: "green" | "grey" | "red"; shape: "dot" | "ring"; text: string} {
-  const last = state.last ? `${state.last.temperatureC}°C at ${clock(state.last.observedAt)}` : "";
+// Its status, in the unit it sends.
+export function shellyGen1TemperatureStatus(state: ShellyGen1TemperatureState, clock: (iso: string) => string,
+  unit: ShellyGen1TemperatureConfig["unit"] = "celsius"): {fill: "green" | "grey" | "red"; shape: "dot" | "ring"; text: string} {
+  const last = state.last ? `${convertUnit(state.last.temperatureC, "celsius", unit)}${UNITS[unit].label} at ${clock(state.last.observedAt)}` : "";
   if (state.online === false) return {fill: "red", shape: "ring", text: last ? `offline · last ${last}` : "offline"};
   if (!state.sentSinceStart || !state.last) return {fill: "grey", shape: "ring", text: "waiting for a reading"};
   return {fill: "green", shape: "dot", text: last};

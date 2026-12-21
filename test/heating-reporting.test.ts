@@ -108,7 +108,10 @@ test("the cylinder input follows the readings contract: its own time, °C only, 
   let taken = transitionCylinder(undefined, cylinderInput({source: "temperature", payload: 51, unit: "celsius", observedAt: t(3)}) as never, t(4), "water", fields);
   assert.deepEqual([taken.report.cylinder, taken.out.observedAt], [{temperatureC: 51, observedAt: t(3), available: true}, t(3)]);
   // Another unit is refused, not converted.
-  assert.deepEqual(cylinderInput({source: "temperature", payload: 123.8, unit: "fahrenheit"}), {kind: "refused", reason: "wrong-unit", detail: "fahrenheit"});
+  // Fahrenheit is converted, so the cylinder is kept in °C; a unit of another quantity is refused.
+  assert.deepEqual(cylinderInput({source: "temperature", payload: 123.08, unit: "fahrenheit", observedAt: t(3)}), {kind: "value", temperatureC: 50.6, observedAt: t(3)});
+  assert.deepEqual(cylinderInput({source: "temperature", payload: 32, unit: "fahrenheit"}), {kind: "value", temperatureC: 0, observedAt: null});
+  assert.deepEqual(cylinderInput({source: "temperature", payload: 40, unit: "percent"}), {kind: "refused", reason: "wrong-unit", detail: "percent"});
   // Unavailable: its value dropped, so never passed on or published as current.
   taken = transitionCylinder(taken.report, cylinderInput({source: "temperature", payload: null, available: false, observedAt: t(5)}) as never, t(5), "water", fields);
   assert.deepEqual(taken.report.cylinder, {temperatureC: null, observedAt: t(5), available: false});

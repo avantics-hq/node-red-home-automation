@@ -15,15 +15,15 @@ const at = (minutes: number) => new Date(Date.UTC(2026, 11, 20, 12, minutes));
 const hw = (n: number) => "28fa" + "0".repeat(11) + String(n);
 
 test("settings: an MQTT id and a probe by index (0-4) or hardware ID; its topics are only the probe's and its availability", () => {
-  assert.deepEqual(normaliseShellyGen1TemperatureConfig({deviceId: "shelly1-0123ab", probe: "2"}), {deviceId: "shelly1-0123ab", probe: {index: 2}});
+  assert.deepEqual(normaliseShellyGen1TemperatureConfig({deviceId: "shelly1-0123ab", probe: "2"}), {deviceId: "shelly1-0123ab", probe: {index: 2}, unit: "celsius"});
   assert.deepEqual(normaliseShellyGen1TemperatureConfig({deviceId: " boiler-probe ", probe: hw(1).toUpperCase()}),
-    {deviceId: "boiler-probe", probe: {hwId: hw(1)}});
+    {deviceId: "boiler-probe", probe: {hwId: hw(1)}, unit: "celsius"});
   assert.deepEqual(normaliseShellyGen1TemperatureConfig({deviceId: "x"}).probe, {index: 0}, "probe 0 when not set");
   for (const bad of [{probe: "0"}, {deviceId: "a/b"}, {deviceId: "a+"}, {deviceId: "ok", probe: "5"}, {deviceId: "ok", probe: "28fa"}]) {
     assert.throws(() => normaliseShellyGen1TemperatureConfig(bad), Error, JSON.stringify(bad));
   }
-  assert.deepEqual(shellyGen1TemperatureTopics({deviceId: "d1", probe: {index: 0}}), {base: "shellies/d1", online: "shellies/d1/online", value: "shellies/d1/ext_temperature/0"});
-  assert.equal(shellyGen1TemperatureTopics({deviceId: "d1", probe: {hwId: hw(1)}}).value, "shellies/d1/ext_temperatures");
+  assert.deepEqual(shellyGen1TemperatureTopics({deviceId: "d1", probe: {index: 0}, unit: "celsius"}), {base: "shellies/d1", online: "shellies/d1/online", value: "shellies/d1/ext_temperature/0"});
+  assert.equal(shellyGen1TemperatureTopics({deviceId: "d1", probe: {hwId: hw(1)}, unit: "celsius"}).value, "shellies/d1/ext_temperatures");
 });
 
 test("readings: celsius as the readings contract, at arrival time; a retained one, another topic or a non-number isn't passed on", () => {
@@ -100,4 +100,23 @@ test("the node through its Broker: unknown at start, a reading and its status, �
   assert.deepEqual(broker.published, []);
   await receive(node, {payload: 1});
   assert.equal(node.warnings.filter((warning) => /takes no input/.test(String(warning))).length, 1);
+});
+
+test("in fahrenheit: the probe's °C converted, sent with unit fahrenheit and shown in °F; still only its °C topic and availability, never a publish (7.8)", async (t) => {
+  assert.equal(normaliseShellyGen1TemperatureConfig({deviceId: "d1", probe: "0", unit: "fahrenheit"}).unit, "fahrenheit");
+  assert.throws(() => normaliseShellyGen1TemperatureConfig({deviceId: "d1", probe: "0", unit: "kelvin"}), Error);
+  t.mock.timers.enable({apis: ["Date"], now: new Date(2026, 11, 20, 12, 4).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-shelly-f", broker);
+  const node = new (runtime(registerShellyGen1Temperature).Constructor)({id: "probe-f", deviceId: "boiler-probe", probe: "0", unit: "fahrenheit", broker: "broker-shelly-f"});
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, []);
+  assert.deepEqual([...broker.subscriptions.keys()].sort(), ["shellies/boiler-probe/ext_temperature/0", "shellies/boiler-probe/online"]);
+  broker.connect();
+  await settle();
+  broker.deliver("shellies/boiler-probe/ext_temperature/0", "50.6");
+  const sent = (node.sent as Array<Array<Array<Record<string, unknown>>>>).flatMap((envelope) => envelope[0] ?? []);
+  assert.deepEqual(sent.at(-1), {topic: "boiler-probe", source: "temperature", payload: 123.08, unit: "fahrenheit", observedAt: new Date().toISOString()});
+  assert.equal((node.statuses.at(-1) as {text: string}).text, "123.08°F at 12:04");
+  assert.deepEqual(broker.published, []);
 });

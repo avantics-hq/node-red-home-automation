@@ -23,6 +23,8 @@ import type {BrokerNode} from "./mqtt-broker-link";
 interface ShellyGen1TemperatureNodeConfig extends NodeDef {
   deviceId?: string;
   probe?: string;
+  // celsius (missing: celsius) or fahrenheit.
+  unit?: string;
   // Node-RED's mqtt-broker node, to subscribe itself.
   broker?: string;
 }
@@ -59,7 +61,7 @@ const registerShellyGen1Temperature: NodeInitializer = (RED) => {
         }
       }
       if (result.readings.length) send([result.readings.map((reading) => ({topic: probe.deviceId, ...reading}))]);
-      if (!result.refusals.length) node.status(shellyGen1TemperatureStatus(result.state, clock));
+      if (!result.refusals.length) node.status(shellyGen1TemperatureStatus(result.state, clock, probe.unit));
     }
 
     // Exactly its probe's topic and its availability: never its relay or input.
