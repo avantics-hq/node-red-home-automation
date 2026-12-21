@@ -7,6 +7,7 @@
 // move only when its target changes. Until switched from a dry run it asks
 // nothing, and says what it would do.
 
+import {inUnit} from "../lib/readings";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {
   COMFORT_DEFAULTS,
@@ -247,9 +248,19 @@ const registerCoverComfortPolicy: NodeInitializer = (RED) => {
       }
       const kind = typeof msg.source === "string" ? msg.source : "";
       if (kind === "room-temperature" || kind === "outdoor-temperature") {
-        const celsius = typeof msg.payload === "number" ? msg.payload : typeof msg.payload === "string" && msg.payload.trim() !== "" ? Number(msg.payload) : Number.NaN;
-        if (!Number.isFinite(celsius)) {
+        const value = typeof msg.payload === "number" ? msg.payload : typeof msg.payload === "string" && msg.payload.trim() !== "" ? Number(msg.payload) : Number.NaN;
+        if (!Number.isFinite(value)) {
           tell(`${kind}-not-a-number`, `${kind} must be a number of °C in msg.payload, not ${JSON.stringify(msg.payload)}`, `${kind} not a number`);
+          return;
+        }
+        // Its unit, as the readings contract names it (#371): none is °C,
+        // fahrenheit is converted, anything else is refused, not misread.
+        // compat: cover-comfort-unit-labels
+        const unit = msg.unit === "°C" ? "celsius" : msg.unit === "°F" ? "fahrenheit" : msg.unit;
+        const celsius = inUnit(value, unit, "celsius");
+        if (celsius === null) {
+          tell(`${kind}-wrong-unit`, `${kind} must be in celsius or fahrenheit (msg.unit "celsius" or "fahrenheit", or none for °C), not ${JSON.stringify(msg.unit)}`,
+            `${kind} unit not a temperature's`);
           return;
         }
         process({kind: "temperature", scope: kind === "room-temperature" ? "room" : "outdoor", celsius}, send);
