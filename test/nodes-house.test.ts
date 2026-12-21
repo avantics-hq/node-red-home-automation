@@ -512,8 +512,8 @@ test("the hot water node's cylinder temperature: from a probe on its input, pass
   out = await receive<{heating: Record<string, unknown>}>(water, {source: "temperature", payload: 52.5});
   assert.deepEqual(out.map(({heating: h}) => [h.kind, h.channel, h.mode, h.running, h.cylinderTemperatureC, h.cylinderObservedAt]),
     [["observed", "water", "auto", false, 52.5, new Date(2026, 11, 20, 12, 4).toISOString()]]);
-  // 52.5 °C is at or above the default Ready at (50 °C): ready (7.8).
-  assert.deepEqual(water.statuses.at(-1), {fill: "green", shape: "dot", text: "off (auto) · cylinder 52.5°C at 12:04 · ready · reported 12:00"});
+  // Ready at isn't set: no readiness is said (7.8).
+  assert.deepEqual(water.statuses.at(-1), {fill: "green", shape: "dot", text: "off (auto) · cylinder 52.5°C at 12:04 · reported 12:00"});
   assert.equal(retained("home/house/hot-water/cylinder-temperature/state"), "52.5");
   // A plain number is one too; and the next receiver reading carries the cylinder's.
   await receive(water, {payload: 51});
@@ -727,4 +727,47 @@ test("hot water ready (7.8): learned from real reheats, estimated on its status 
   await probe(45);
   assert.match(status(), /ready in ~1[01] min/);
   assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
+});
+
+test("hot water ready with Ready at unset (7.8): no readiness on its status, no ready sensors announced, but it learns; set, it estimates at once", async (t) => {
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: new Date(2026, 11, 21, 6, 0).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-ready-unset", broker);
+  const {Constructor} = runtime(registerHotWater, {}, STORE);
+  const config = {id: "hot-water-unset", area: "House", homeAssistant: "discovery", broker: "broker-ready-unset"};
+  let water = new Constructor(config);
+  assert.deepEqual(water.errors, []);
+  broker.connect();
+  await settle();
+  const now = () => new Date().toISOString();
+  const running = (on: boolean) => receive(water, {heating: {kind: "observed", channel: "water", mode: "auto", running: on, observedAt: now(), lastSeenAt: null}});
+  const probe = (c: number) => receive<{heating: Record<string, unknown>}>(water, {source: "temperature", payload: c, unit: "celsius"});
+  const status = () => (water.statuses.at(-1) as {text: string}).text;
+  for (let run = 0; run < 3; run += 1) {
+    await running(true);
+    for (let s = 0; s <= 40; s += 1) {
+      await probe(30 + s / 4);
+      t.mock.timers.tick(30_000);
+    }
+    await running(false);
+    t.mock.timers.tick(60 * 60_000);
+  }
+  // Unset: nothing said of readiness, whatever the temperature; no ready sensors.
+  await running(true);
+  await probe(40);
+  assert.doesNotMatch(status(), /ready/);
+  await probe(60);
+  assert.doesNotMatch(status(), /ready/);
+  // (Their topics are only cleared, empty, in case they were announced before Ready at was emptied.)
+  const readyTopics = broker.published.filter(({topic}) => /hot_water_ready(_at)?\/config$/.test(topic) || /\/ready(-at)?\/state$/.test(topic));
+  assert.ok(readyTopics.every(({payload}) => payload === ""), JSON.stringify(readyTopics));
+  // It learned meanwhile: set Ready at, and the next heat is estimated at once.
+  await close(water);
+  water = new Constructor({...config, readyAtC: "50"});
+  t.after(() => close(water));
+  broker.connect();
+  await settle();
+  await probe(45);
+  assert.match(status(), /ready in ~1[01] min/);
+  assert.ok(broker.published.some(({topic}) => topic.endsWith("hot_water_ready_at/config")));
 });

@@ -31,7 +31,6 @@ export const MIN_RUNS = 3;
 export const RATES_KEPT = 10;
 // A probe reading older than this isn't current.
 export const STALE_MS = 10 * 60_000;
-export const READY_AT_DEFAULT_C = 50;
 
 export interface ReadyLearning {
   // Learned heat-up rates, °C a minute, oldest first.
@@ -124,11 +123,12 @@ export function readyRecheckAt(cylinder: {observedAt: string; available: boolean
   return Number.isFinite(observedMs) ? observedMs + STALE_MS : null;
 }
 
-export function readyAtSetting(value: unknown): number {
-  // compat: lasting-defaults
-  // A node saved before it existed, or left empty: 50 °C.
-  if (value === undefined || value === null || (typeof value === "string" && value.trim() === "")) return READY_AT_DEFAULT_C;
+// Ready at has no default: what counts as ready is the user's to say, and
+// an assumed value would be reported as if it were theirs. Empty or missing:
+// null, so no readiness is said at all. Learning still runs meanwhile.
+export function readyAtSetting(value: unknown): number | null {
+  if (value === undefined || value === null || (typeof value === "string" && value.trim() === "")) return null;
   const celsius = Number(value);
-  if (!Number.isFinite(celsius) || celsius < 20 || celsius > 80) throw new Error("Ready at must be a temperature from 20 to 80 °C");
+  if (!Number.isFinite(celsius) || celsius < 20 || celsius > 80) throw new Error("Ready at must be a temperature from 20 to 80 °C, or empty for none");
   return celsius;
 }

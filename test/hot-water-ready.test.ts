@@ -87,7 +87,8 @@ test("the estimate: ready at or above Ready at; minutes and a time while heating
   assert.equal(readyEstimate({cylinder: null, receiverOnline: true, running: true, learning, readyAtC: 50, nowMs: t0}).state, "unknown");
 });
 
-test("Ready at: 50 °C when missing or empty, 20 to 80 °C, anything else refused", () => {
-  assert.deepEqual([readyAtSetting(undefined), readyAtSetting(""), readyAtSetting("55"), readyAtSetting(20), readyAtSetting(80)], [50, 50, 55, 20, 80]);
+test("Ready at: no default, so missing or empty is null (no readiness); 20 to 80 °C; anything else refused", () => {
+  assert.deepEqual([readyAtSetting(undefined), readyAtSetting(null), readyAtSetting(""), readyAtSetting("  "), readyAtSetting("55"), readyAtSetting(20), readyAtSetting(80)],
+    [null, null, null, null, 55, 20, 80]);
   for (const bad of ["hot", 19.9, 81, "-5"]) assert.throws(() => readyAtSetting(bad), /20 to 80/, String(bad));
 });
