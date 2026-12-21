@@ -14,7 +14,7 @@ import registerZ2mCover from "../nodes/z2m-cover";
 import registerZ2mSensor from "../nodes/z2m-sensor";
 import registerScene from "../nodes/scene";
 import {fakeBroker} from "./helpers/fake-broker";
-import {RuntimeNode, SendEnvelope, STORE, builtNodes, runtime, receive, close, withBroker, mqttOut, stopped, traces, londonLocation} from "./helpers/node-runtime";
+import {RuntimeNode, SendEnvelope, STORE, builtNodes, runtime, receive, close, withBroker, mqttOut, stopped, traces, londonLocation, savedState} from "./helpers/node-runtime";
 
 test("after a restart with a context store, a zigbee2mqtt sensor passes on its first contact even if unchanged, so cover comfort reads its window", async (t) => {
   const broker = fakeBroker();
@@ -149,15 +149,18 @@ test("cover comfort policy: an input it can't use is said once and noted on its 
     [{payload: "open"}, "input not understood"],
     [{source: "room-temperature", payload: "warm"}, "room-temperature not a number"],
     [{source: "window", payload: "ajar"}, "window reading not understood"],
-    [{source: "enabled", payload: "yes"}, "enabled not true or false"]
+    [{source: "enabled", payload: "yes"}, "enabled not true or false"],
+    // A unit that isn't a temperature's: refused, not read as °C (#371).
+    [{source: "room-temperature", payload: 40, unit: "percent"}, "room-temperature unit not a temperature's"]
   ] as const) {
     assert.deepEqual(await receive(node, msg), []);
     assert.ok(node.warnings.some((warning) => String(warning).length > 0), note);
     assert.match((node.statuses.at(-1) as {text?: string}).text ?? "", new RegExp(note, "i"), note);
   }
-  assert.equal(node.warnings.length, 4);
+  assert.equal(node.warnings.length, 5);
   await receive(node, {payload: "open"});
-  assert.equal(node.warnings.length, 4, "once per deploy");
+  assert.equal(node.warnings.length, 5, "once per deploy");
+  assert.equal((savedState(node) as {room?: unknown} | undefined)?.room ?? null, null, "nothing taken from the refused ones");
 });
 
 test("cover comfort policy with a Broker: a Home Assistant switch and a reason sensor; the switch turns it on and off", async (t) => {
@@ -526,4 +529,22 @@ test("set topics from the broker are the node's own requests: a scene started an
   const commands = (cover.sent.slice(before) as SendEnvelope[]).flatMap((envelope) => envelope[0] ?? [])
     .map((message) => (message as {cover_command?: {operation: string; position?: number}}).cover_command);
   assert.deepEqual(commands.map((command) => [command?.operation, command?.position]), [["set_position", 100]]);
+});
+
+test("cover comfort policy: a temperature's unit as the readings contract names it: fahrenheit converted, none is °C, an unknown unit refused (#371)", async (t) => {
+  ukTime(t);
+  const node = new (runtime(registerCoverComfort).Constructor)({id: "comfort-units", location: londonLocation("comfort-location-u"), facing: "90"});
+  t.after(() => close(node));
+  const room = () => (savedState(node).room as {celsius: number} | null)?.celsius;
+  await receive(node, {source: "room-temperature", payload: 77, unit: "fahrenheit"});
+  assert.equal(room(), 25);
+  await receive(node, {source: "room-temperature", payload: 21.5});
+  assert.equal(room(), 21.5, "no unit: °C, as before");
+  await receive(node, {source: "room-temperature", payload: 20, unit: "celsius"});
+  assert.equal(room(), 20);
+  await receive(node, {source: "outdoor-temperature", payload: 14, unit: "fahrenheit"});
+  assert.equal((savedState(node).outdoor as {celsius: number}).celsius, -10);
+  await receive(node, {source: "outdoor-temperature", payload: 290, unit: "kelvin"});
+  assert.equal((savedState(node).outdoor as {celsius: number}).celsius, -10, "kelvin isn't taken");
+  assert.equal(node.warnings.filter((warning) => /outdoor-temperature must be in celsius or fahrenheit/.test(String(warning))).length, 1);
 });

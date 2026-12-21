@@ -30,11 +30,11 @@
 <section id="inputs"><h2>Inputs</h2>
 <div class="table-wrap" role="region" aria-label="Input messages; scroll horizontally on a phone" tabindex="0"><table><caption>Input messages</caption><thead><tr><th scope="col">Message</th><th scope="col">Payload</th><th scope="col">Meaning</th></tr></thead><tbody>
 <tr><td><code>msg.theatre</code>, a cover’s <code>target_state</code></td><td>The cover controller’s state output</td><td>Wire the controller’s state output (its output 2) back in: where the cover is, and whose request it follows.</td></tr>
-<tr><td><code>msg.source = "room-temperature"</code></td><td>°C</td><td>The room’s temperature. A reading older than two hours isn’t used.</td></tr>
-<tr><td><code>msg.source = "outdoor-temperature"</code></td><td>°C</td><td>Outdoors: counts as hot above the band, and stands in for a missing or stale room reading.</td></tr>
+<tr><td><code>msg.source = "room-temperature"</code></td><td>°C, or in <code>msg.unit</code></td><td>The room’s temperature. A reading older than two hours isn’t used.</td></tr>
+<tr><td><code>msg.source = "outdoor-temperature"</code></td><td>°C, or in <code>msg.unit</code></td><td>Outdoors: counts as hot above the band, and stands in for a missing or stale room reading.</td></tr>
 <tr><td><code>msg.source = "window"</code>, or <code>"contact"</code> from a <a href="node-z2m-sensor.html">zigbee2mqtt sensor</a>’s output 3</td><td><code>"open"</code>, <code>"closed"</code>, <code>"unavailable"</code>, <code>true</code> or <code>false</code></td><td>The window’s contact; <code>true</code> is open.</td></tr>
 <tr><td><code>msg.source = "enabled"</code></td><td><code>true</code> or <code>false</code></td><td>Switches the policy on or off. Off, it asks nothing.</td></tr>
-</tbody></table></div>
+</tbody></table></div><p>A temperature’s <code>msg.unit</code> follows the <a href="contract-readings.html">readings contract</a>: <code>fahrenheit</code> is converted to °C, <code>celsius</code> or no unit is °C, and any other unit is refused (its status says so, with a warning once per deploy), so a reading is never misread as °C.</p>
 <p>Anything else isn’t acted on: it warns once per deploy and says so on its status.</p></section>
 <section id="outputs"><h2>Outputs</h2>
 <div class="table-wrap" role="region" aria-label="Output messages; scroll horizontally on a phone" tabindex="0"><table><caption>Output messages</caption><thead><tr><th scope="col">Port</th><th scope="col">Message</th><th scope="col">Connect to</th></tr></thead><tbody>

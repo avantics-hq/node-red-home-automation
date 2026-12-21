@@ -73,6 +73,14 @@ export interface ReadingAvailability {
   observedAt: string;
 }
 
+// A value said to be in `unit` (a code, or nothing for `to` itself) as
+// `to`; null when `unit` isn't a unit of the same quantity as `to`.
+export function inUnit(value: number, unit: unknown, to: UnitCode): number | null {
+  if (unit === undefined) return value;
+  if (typeof unit !== "string" || !Object.hasOwn(UNITS, unit) || UNITS[unit as UnitCode].quantity !== UNITS[to].quantity) return null;
+  return convertUnit(value, unit as UnitCode, to);
+}
+
 // A reading in its source's default unit, or another of the same quantity.
 export function scalarReading(source: ScalarSource, value: number, observedAt: string, unit: UnitCode = SOURCE_UNITS[source]): ScalarReading {
   if (UNITS[unit].quantity !== UNITS[SOURCE_UNITS[source]].quantity) throw new Error(`a ${source} reading can't be in ${unit}`);

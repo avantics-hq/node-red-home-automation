@@ -134,7 +134,9 @@
     <dt>msg.theatre <span class="property-type">object</span></dt>
     <dd>The cover controller's state output, wired back: where the cover is, and whose request it follows.</dd>
     <dt>msg.source = "room-temperature" or "outdoor-temperature" <span class="property-type">string</span></dt>
-    <dd><code>msg.payload</code>: °C. A reading older than two hours isn't used; without the room's, outdoor stands in.</dd>
+    <dd><code>msg.payload</code>: °C, or in <code>msg.unit</code> as the readings contract names it: <code>"fahrenheit"</code>
+      is converted, <code>"celsius"</code> or none is °C, any other unit is refused (its status says so, with a warning once
+      per deploy). A reading older than two hours isn't used; without the room's, outdoor stands in.</dd>
     <dt>msg.source = "window" (or "contact", a zigbee2mqtt sensor's output 3) <span class="property-type">string</span></dt>
     <dd><code>msg.payload</code>: <code>"open"</code>, <code>"closed"</code>, <code>"unavailable"</code>, or true (open) and false (closed).</dd>
     <dt>msg.source = "enabled" <span class="property-type">string</span></dt>

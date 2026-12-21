@@ -35,6 +35,7 @@
 <section id="v7"><h2>Version 7</h2>
 <h3>7.8: in progress</h3>
 <ul>
+<li><strong>Cover comfort temperatures:</strong> room and outdoor temperatures honour the readings contract’s <code>unit</code>: fahrenheit is converted, celsius or none is °C, and any other unit is refused visibly. Before, a reading in another unit was taken as °C.</li>
 <li><strong>Fahrenheit:</strong> the readings contract gains a <code>fahrenheit</code> unit code (°F) and one shared conversion. The hot water node’s cylinder input takes a fahrenheit reading and converts it, so the cylinder stays in °C; a unit of another quantity is still refused. The Shelly Gen1 temperature node has a <strong>Unit</strong> setting, celsius by default or fahrenheit, converting the probe’s °C. Home Assistant shows °C sensors in its own unit system, so nothing else needs a unit setting.</li>
 </ul>
 <h3>7.7: stale reporting, readings and the cylinder probe</h3>
