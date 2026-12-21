@@ -33,7 +33,8 @@
 <p>Each <a href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub Release</a> also attaches the package tarball and its SHA-256 checksum, which <strong>Manage palette → Install → Upload module</strong> accepts.</p>
 </section>
 <section id="v7"><h2>Version 7</h2>
-<h3>7.7: in progress</h3>
+<h3>7.7: stale reporting, readings and the cylinder probe</h3>
+<p>Nothing to migrate from 7.6. One visible change: a heating or hot water node’s Home Assistant reporting sensor is unknown until the first report, where 7.6 showed OK.</p>
 <ul>
 <li><strong>Shelly Gen1 temperature:</strong> a new read-only device node for a probe on a Shelly Gen1 temperature add-on, by index or hardware ID, sending the readings contract’s temperature in °C and its availability. Wire it into the hot water node for the cylinder’s temperature; the Heating receiver example shows how.</li>
 <li><strong>Readings contract:</strong> a sensor’s reading is written down as one shape, the <code>{source, payload}</code> message the sensor readings already use plus <code>unit</code> as a code (<code>celsius</code>, from a table of codes with their labels), <code>observedAt</code> (when the device took it, from which freshness is judged) and availability (<code>available</code>); see <a href="contract-readings.html">Readings contract</a>. The hot water node’s cylinder input follows it: it takes the reading’s own time, refuses any unit but <code>celsius</code>, and drops the value while the probe is unavailable. Its older input still works.</li>

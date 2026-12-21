@@ -1,11 +1,17 @@
 <!--{
  "title": "Release history",
  "lead": "Every release's notes, newest first, as written when it came out: what changed, and what to do when updating from the one before.",
- "description": "The notes of every release from 3.0.1 to 7.6.0: changes, fixes and what to do when updating.",
+ "description": "The notes of every release from 3.0.1 to 7.7.0: changes, fixes and what to do when updating.",
  "htmlTitle": "Release history · Node-RED Home Automation"
 }-->
 <div class="meta"><span class="tag">Project</span><a class="tag" href="releases.html">Releases and upgrading →</a><a class="tag" href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub release notes ↗</a></div>
 <section id="about"><h2>About these notes</h2><p>Each release’s notes, newest first, as written when it came out. For what each major version asks of you, step by step, start at <a href="releases.html">Releases and upgrading</a>; for 7.0, <a href="upgrade-7.html">Upgrade to 7.0</a>. Older notes describe nodes by the names and settings they had then.</p></section>
+<section id="770"><h2>7.7.0</h2>
+<p>Nothing to migrate from 7.6.0. One visible change: a heating or hot water node’s Home Assistant reporting sensor is unknown until the first report, where 7.6 showed OK.</p>
+<ul><li><strong>Shelly Gen1 temperature:</strong> a new read-only device node for a probe on a Shelly Gen1 temperature add-on, by index or hardware ID, sending the readings contract’s temperature in °C and its availability. Wire it into the hot water node for the cylinder’s temperature; the Heating receiver example shows how.</li>
+<li><strong>Readings contract:</strong> a sensor’s reading is written down as one shape, the <code>{source, payload}</code> message the sensor readings already use plus <code>unit</code> as a code (<code>celsius</code>, from a table of codes with their labels), <code>observedAt</code> (when the device took it, from which freshness is judged) and availability (<code>available</code>); see <a href="contract-readings.html">Readings contract</a>. The hot water node’s cylinder input follows it: it takes the reading’s own time, refuses any unit but <code>celsius</code>, and drops the value while the probe is unavailable. Its older input still works.</li>
+<li><strong>Stale reporting:</strong> the heating and hot water nodes’ reporting problem now also turns on once the receiver hasn’t reported for longer than their new <strong>Stale after</strong> setting (30 minutes by default; 0 never), on their own timer, and off on a fresh report. Before the first report it is unknown (<code>None</code> in Home Assistant), not a healthy off. The zigbee2mqtt heating node passes on Zigbee2MQTT’s <code>last_seen</code> as <code>lastSeenAt</code>, so a cached state sent again at a Zigbee2MQTT restart refreshes nothing.</li></ul>
+</section>
 <section id="760"><h2>7.6.0</h2>
 <p>Nothing to migrate from 7.5.1: everything in 7.6 is new.</p>
 <ul><li><strong>Cylinder temperature:</strong> the hot water node takes a cylinder probe’s temperature on its input (<code>{source: "temperature", payload: °C}</code> or a plain number), passes it on as <code>cylinderTemperatureC</code> with its time, shows it on its status with when it was read, and gives Home Assistant a Cylinder temperature sensor. It is never the receiver’s water temperature. Unwired, nothing changes.</li>
