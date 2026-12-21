@@ -637,9 +637,15 @@ test("the hot water node takes the readings contract: the reading's own time, an
   assert.match(status(), /cylinder 50\.6°C at 12:04/);
   assert.equal(cylinder(), "50.6");
   // Fahrenheit: refused, said once, the value kept.
-  for (let i = 0; i < 2; i += 1) await receive(water, {source: "temperature", payload: 123.1, unit: "fahrenheit"});
-  assert.equal(water.warnings.filter((warning) => /must be in celsius \(unit: "celsius"\), not fahrenheit/.test(String(warning))).length, 1);
+  // Another quantity's unit: refused, said once, the value kept.
+  for (let i = 0; i < 2; i += 1) await receive(water, {source: "temperature", payload: 40, unit: "percent"});
+  assert.equal(water.warnings.filter((warning) => /must be in celsius or fahrenheit .*not percent/.test(String(warning))).length, 1);
   assert.equal(cylinder(), "50.6");
+  // Fahrenheit: converted, kept and published in °C (7.8).
+  out = await receive<{heating: Record<string, unknown>}>(water, {source: "temperature", payload: 122, unit: "fahrenheit"});
+  assert.equal(out[0]!.heating.cylinderTemperatureC, 50);
+  assert.equal(cylinder(), "50");
+  assert.match(status(), /cylinder 50°C at/);
   // The probe's device goes offline: no value shown as current.
   out = await receive<{heating: Record<string, unknown>}>(water, {source: "temperature", payload: null, available: false, observedAt: new Date(2026, 11, 20, 12, 10).toISOString()});
   assert.deepEqual([out[0]!.heating.cylinderTemperatureC, out[0]!.heating.cylinderAvailable], [null, false]);

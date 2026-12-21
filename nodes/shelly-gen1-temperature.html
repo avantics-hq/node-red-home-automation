@@ -13,6 +13,9 @@
         var id = String(v || "").trim();
         return id !== "" && !/[+#\/\s]/.test(id);
       }},
+      // compat: lasting-defaults
+      // What it sends its readings in; a node saved before 7.8 reads as celsius.
+      unit: {value: "celsius"},
       probe: {value: "0", required: true, validate: function (v) {
         var probe = String(v === undefined ? "0" : v).trim();
         return /^[0-4]$/.test(probe) || /^[0-9a-f]{16}$/i.test(probe);
@@ -32,6 +35,7 @@
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
   <div class="form-row"><label for="node-input-deviceId">MQTT id</label><input type="text" id="node-input-deviceId" placeholder="the device's MQTT id: shellies/<id>/..."></div>
   <div class="form-row"><label for="node-input-probe">Probe</label><input type="text" id="node-input-probe" placeholder="0 to 4, or its hardware ID"></div>
+  <div class="form-row"><label for="node-input-unit">Unit</label><select id="node-input-unit"><option value="celsius">Celsius (°C)</option><option value="fahrenheit">Fahrenheit (°F)</option></select></div>
   <div class="form-tips">Read-only: it reads the add-on's probe and never changes the device. Its relay and input are not read.</div>
 </script>
 
@@ -46,18 +50,20 @@
     <dt>Probe</dt><dd>Its index on the add-on, <code>0</code> to <code>4</code> (read from
       <code>ext_temperature/&lt;n&gt;</code>), or its 16-character hardware ID (from <code>ext_temperatures</code>), which
       follows the probe wherever it's plugged in.</dd>
+    <dt>Unit</dt><dd><code>celsius</code> (default) or <code>fahrenheit</code>: what it sends and shows. It always reads the probe's
+      °C, the one value both topics give, and converts; the device's own °F topic isn't read.</dd>
   </dl>
   <h3>Output</h3>
   <p>The <a href="https://avantics-hq.github.io/node-red-home-automation/contract-readings.html">readings contract</a>'s
-    temperature: <code>{source: "temperature", payload: °C, unit: "celsius", observedAt}</code>, at each reading
+    temperature: <code>{source: "temperature", payload, unit, observedAt}</code> in its <b>Unit</b>, at each reading
     (<code>observedAt</code> is when it arrived: a Gen1 reading carries no time of its own), and its availability,
     <code>{source: "temperature", payload: null, available}</code>, from <code>shellies/&lt;id&gt;/online</code>.
     <code>msg.topic</code> is the MQTT id. Wire it into a <b>hot water</b> node for the cylinder's temperature.</p>
   <h3>What it ignores and refuses</h3>
-  <p>The °F topic, the relay and the input are not read. A retained reading is from before and not passed on; the next
+  <p>The °F topic (<code>ext_temperature_f</code>), the relay and the input are not read. A retained reading is from before and not passed on; the next
     update brings a fresh one. A reading that isn't a number, or a hardware ID the device doesn't list, is refused: its
     status says so, with a warning once per deploy.</p>
   <h3>Status</h3>
-  <p><code>50.6°C at 12:04</code>; <code>offline · last 50.6°C at 12:04</code> while the device is offline;
+  <p><code>50.6°C at 12:04</code> (<code>123.08°F at 12:04</code> in fahrenheit); <code>offline · last 50.6°C at 12:04</code> while the device is offline;
     <code>waiting for a reading</code> until the first since start.</p>
 </script>

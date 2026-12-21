@@ -20,7 +20,7 @@ import {
   type OptInPublishingConfig,
   type RetainedText
 } from "./publishing-node";
-import {parseReading} from "./readings";
+import {convertUnit, parseReading} from "./readings";
 import {homeTopic} from "./topic-names";
 import type {HeatingChannel} from "./z2m-heating";
 
@@ -62,9 +62,10 @@ export type CylinderInput =
   | {kind: "refused"; reason: "not-a-number" | "wrong-unit" | "wrong-source"; detail: string};
 
 // A cylinder temperature on the input, as the readings contract
-// (lib/readings.ts) has it: {source: "temperature", payload: °C, unit:
-// "celsius", observedAt}, or its availability; or a plain number in
-// msg.payload. Any other unit code is refused.
+// (lib/readings.ts) has it: {source: "temperature", payload, unit:
+// "celsius" or "fahrenheit", observedAt}, or its availability; or a plain
+// number of °C in msg.payload. Fahrenheit is converted, so the cylinder is
+// always kept in °C; a unit of another quantity is refused.
 // null: not one (msg.heating, or nothing like it).
 export function cylinderInput(msg: {heating?: unknown; source?: unknown; payload?: unknown; unit?: unknown; observedAt?: unknown; available?: unknown}): CylinderInput | null {
   if (msg.heating !== undefined) return null;
@@ -73,7 +74,7 @@ export function cylinderInput(msg: {heating?: unknown; source?: unknown; payload
     return Number.isFinite(msg.payload) ? {kind: "value", temperatureC: msg.payload, observedAt: null} : {kind: "refused", reason: "not-a-number", detail: String(msg.payload)};
   }
   const parsed = parseReading(msg, "temperature")!;
-  if (parsed.kind === "value") return {kind: "value", temperatureC: parsed.value, observedAt: parsed.observedAt};
+  if (parsed.kind === "value") return {kind: "value", temperatureC: convertUnit(parsed.value, parsed.unit, "celsius"), observedAt: parsed.observedAt};
   return parsed;
 }
 

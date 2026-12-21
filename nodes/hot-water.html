@@ -60,10 +60,10 @@
   <p><code>msg.heating</code> from the zigbee2mqtt heating node's second output. A reading from the other output is refused,
     and anything else: its status says so, with a warning once per deploy.</p>
   <p>Optionally, the cylinder's own temperature from a probe, as the readings contract has it:
-    <code>{source: "temperature", payload: °C, unit: "celsius", observedAt}</code> (the older
+    <code>{source: "temperature", payload, unit: "celsius" or "fahrenheit", observedAt}</code>, fahrenheit converted to °C (the older
     <code>{source: "temperature", payload}</code>, or a plain number in <code>msg.payload</code>, still works), and the probe's
     availability, <code>{source: "temperature", payload: null, available}</code>. It is never the receiver's water temperature,
-    which is the receiver's nominal value. A temperature that isn't a number, in a unit other than <code>celsius</code>, or another source's reading
+    which is the receiver's nominal value. A temperature that isn't a number, in a unit that isn't a temperature's, or another source's reading
     is refused the same way. While the probe is unavailable, its last value is dropped. Unwired, nothing changes.</p>
   <h3>Output</h3>
   <p><code>msg.heating = {kind: "observed", channel: "water", mode, running, hold, holdDurationMin, displayMode, boost,

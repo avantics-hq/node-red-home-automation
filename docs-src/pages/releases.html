@@ -33,6 +33,10 @@
 <p>Each <a href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub Release</a> also attaches the package tarball and its SHA-256 checksum, which <strong>Manage palette → Install → Upload module</strong> accepts.</p>
 </section>
 <section id="v7"><h2>Version 7</h2>
+<h3>7.8: in progress</h3>
+<ul>
+<li><strong>Fahrenheit:</strong> the readings contract gains a <code>fahrenheit</code> unit code (°F) and one shared conversion. The hot water node’s cylinder input takes a fahrenheit reading and converts it, so the cylinder stays in °C; a unit of another quantity is still refused. The Shelly Gen1 temperature node has a <strong>Unit</strong> setting, celsius by default or fahrenheit, converting the probe’s °C. Home Assistant shows °C sensors in its own unit system, so nothing else needs a unit setting.</li>
+</ul>
 <h3>7.7: stale reporting, readings and the cylinder probe</h3>
 <p>Nothing to migrate from 7.6. One visible change: a heating or hot water node’s Home Assistant reporting sensor is unknown until the first report, where 7.6 showed OK.</p>
 <ul>

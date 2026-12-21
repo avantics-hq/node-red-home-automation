@@ -178,7 +178,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
             tell("wrong-source", `a ${spec.label.toLowerCase()} node takes msg.heating, or a cylinder temperature {source: "temperature", payload: °C}, not a ${input.detail} reading`,
               `${input.detail} isn't a temperature`);
           } else if (input.reason === "wrong-unit") {
-            tell("wrong-unit", `a cylinder temperature must be in celsius (unit: "celsius"), not ${input.detail}`, `cylinder temperature in ${input.detail}`);
+            tell("wrong-unit", `a cylinder temperature must be in celsius or fahrenheit (unit: "celsius" or "fahrenheit"), not ${input.detail}`, `cylinder temperature in ${input.detail}`);
           } else {
             tell("not-a-number", `a cylinder temperature must be a number of °C in msg.payload`, "cylinder temperature not a number");
           }
