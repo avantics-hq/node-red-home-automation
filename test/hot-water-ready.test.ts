@@ -29,9 +29,23 @@ test("learning: a heat-up's rate is learned once it rises enough over long enoug
   let learning = learnFromReading(empty, 30, at(0), true);
   learning = learnFromReading(learning, 35, at(10), true);
   learning = learnFromReading(learning, 40, at(10 + STALE_MS / 60_000 + 1), true);
-  assert.deepEqual(learning.run, {startC: 40, startAt: at(21), lastC: 40, lastAt: at(21)});
+  assert.deepEqual(learning.run, {startC: 40, startAt: at(21), peakC: 40, peakAt: at(21), lastAt: at(21)});
   // Kept as saved, and anything not a rate dropped.
   assert.deepEqual(restoreLearning({rates: [0.4, -1, "x", 0.5], run: null}), {rates: [0.4, 0.5], run: null});
+});
+
+test("a run that plateaus once the cylinder is hot learns the rise, not the window: rate to the peak, over the time to the peak", () => {
+  // 30 °C rising 0.5 °C a minute for 20 minutes to 40 °C, then flat for another 20 while still "running".
+  let learning = empty;
+  for (let s = 0; s <= 40; s += 1) learning = learnFromReading(learning, 30 + s / 4, at(s / 2), true);
+  for (let s = 41; s <= 80; s += 1) learning = learnFromReading(learning, 40, at(s / 2), true);
+  learning = endLearning(learning);
+  assert.deepEqual(learning.rates, [0.5], "not 0.25, diluted over 40 minutes");
+  // A dip after the peak (water drawn) doesn't move it either.
+  let dipped = empty;
+  for (let s = 0; s <= 40; s += 1) dipped = learnFromReading(dipped, 30 + s / 4, at(s / 2), true);
+  dipped = endLearning(learnFromReading(dipped, 36, at(25), true));
+  assert.deepEqual(dipped.rates, [0.5]);
 });
 
 test("the rate is the median of the runs learned, so one odd run doesn't wreck it; none until enough runs", () => {

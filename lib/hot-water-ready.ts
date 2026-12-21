@@ -7,7 +7,12 @@
 // or while it can't see the cylinder or the receiver, it says nothing.
 //
 // - A run is a stretch of hot water running, measured from the probe's
-//   first reading in it to its last. It counts once it has risen at least
+//   first reading in it to its highest. Running is the receiver's call for
+//   hot water (a schedule or boost window), not the boiler heating the
+//   cylinder: once the cylinder's own thermostat is satisfied the
+//   temperature plateaus for the rest of the window, and a rate over the
+//   whole run would be diluted by it. So the rate is the rise to the peak
+//   over the time to the peak. It counts once that has risen at least
 //   MIN_RISE_C over at least MIN_RUN_MINUTES: a probe reads to 0.0625 or
 //   0.1 °C and reports about every 30 s, so over that span its resolution
 //   and timing add well under 5% to the rate, and a brief burst of heat,
@@ -31,8 +36,9 @@ export const READY_AT_DEFAULT_C = 50;
 export interface ReadyLearning {
   // Learned heat-up rates, °C a minute, oldest first.
   rates: number[];
-  // The run being measured: its first and latest readings.
-  run: {startC: number; startAt: string; lastC: number; lastAt: string} | null;
+  // The run being measured: its first reading, its highest so far and when
+  // (the rise, without the plateau after it), and its latest (for gaps).
+  run: {startC: number; startAt: string; peakC: number; peakAt: string; lastAt: string} | null;
 }
 
 export function restoreLearning(saved: unknown): ReadyLearning {
@@ -40,7 +46,8 @@ export function restoreLearning(saved: unknown): ReadyLearning {
   const run = value.run;
   return {
     rates: Array.isArray(value.rates) ? value.rates.filter((rate) => typeof rate === "number" && Number.isFinite(rate) && rate > 0).slice(-RATES_KEPT) : [],
-    run: run && typeof run.startC === "number" && typeof run.startAt === "string" && typeof run.lastC === "number" && typeof run.lastAt === "string" ? {...run} : null
+    run: run && typeof run.startC === "number" && typeof run.startAt === "string" && typeof run.peakC === "number" && typeof run.peakAt === "string" &&
+      typeof run.lastAt === "string" ? {...run} : null
   };
 }
 
@@ -49,8 +56,8 @@ export function restoreLearning(saved: unknown): ReadyLearning {
 function endRun(learning: ReadyLearning): ReadyLearning {
   const run = learning.run;
   if (!run) return learning;
-  const rise = run.lastC - run.startC;
-  const minutes = (Date.parse(run.lastAt) - Date.parse(run.startAt)) / 60_000;
+  const rise = run.peakC - run.startC;
+  const minutes = (Date.parse(run.peakAt) - Date.parse(run.startAt)) / 60_000;
   const rates = rise >= MIN_RISE_C && minutes >= MIN_RUN_MINUTES ? [...learning.rates, rise / minutes].slice(-RATES_KEPT) : learning.rates;
   return {rates, run: null};
 }
@@ -59,13 +66,13 @@ function endRun(learning: ReadyLearning): ReadyLearning {
 export function learnFromReading(learning: ReadyLearning, temperatureC: number, at: string, running: boolean | null): ReadyLearning {
   if (running !== true) return endRun(learning);
   const run = learning.run;
-  if (run && Date.parse(at) - Date.parse(run.lastAt) > STALE_MS) {
-    // A gap: not measured across. A new run starts here.
-    return {rates: learning.rates, run: {startC: temperatureC, startAt: at, lastC: temperatureC, lastAt: at}};
-  }
-  if (!run) return {rates: learning.rates, run: {startC: temperatureC, startAt: at, lastC: temperatureC, lastAt: at}};
+  const fresh = {startC: temperatureC, startAt: at, peakC: temperatureC, peakAt: at, lastAt: at};
+  // A gap: not measured across. A new run starts here.
+  if (run && Date.parse(at) - Date.parse(run.lastAt) > STALE_MS) return {rates: learning.rates, run: fresh};
+  if (!run) return {rates: learning.rates, run: fresh};
   if (Date.parse(at) <= Date.parse(run.lastAt)) return learning;
-  return {rates: learning.rates, run: {...run, lastC: temperatureC, lastAt: at}};
+  const peak = temperatureC > run.peakC ? {peakC: temperatureC, peakAt: at} : {};
+  return {rates: learning.rates, run: {...run, ...peak, lastAt: at}};
 }
 
 // Hot water stopped running, or the probe can't be read: the run ends.

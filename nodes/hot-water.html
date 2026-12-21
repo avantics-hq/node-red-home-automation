@@ -101,8 +101,9 @@
   <p>With a cylinder probe, it says when the hot water will be ready (default 50 °C; 20 to 80): <code>ready</code>, or, an
     estimate while it heats, <code>ready in ~25 min</code> or <code>ready at ~07:40</code>, and in Home Assistant a <b>Hot water
     ready at</b> timestamp (<code>None</code> when it can't say or it's ready) and a <b>Hot water ready</b> binary sensor. It
-    learns the cylinder's heat-up rate from runs of hot water that rise at least 3 °C over at least 10 minutes, uses the median
-    of the last 10, and needs 3 first. No estimate while the probe is unavailable or its reading over 10 minutes old, the
+    learns the cylinder's heat-up rate from runs of hot water: the rise to the run's highest reading over the time to it, so
+    the level part once the cylinder is hot doesn't count, at least 3 °C over at least 10 minutes. It uses the median of the
+    last 10, which absorbs runs slowed by water drawn or by the boiler heating the house too, and needs 3 first. No estimate while the probe is unavailable or its reading over 10 minutes old, the
     receiver is offline, or it isn't heating and is below Ready at. What it learns is kept in its context.</p>
   <h3>Stale after</h3>
   <p>Minutes without a report before its reporting is a problem (default 30; 0: never), checked on its own timer. It
