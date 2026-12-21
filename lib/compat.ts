@@ -54,6 +54,8 @@ export const COMPAT: readonly CompatRule[] = [
     what: "Saved state from older versions (holds before 6.1, control states, the switch policy's and the activity lighting's older fields, readings not yet timed, retries) is read into today's shape."},
   {id: "lasting-defaults", since: "—", removedIn: null,
     what: "A setting a flow saved before it existed reads as its default (the time window's kinds and mode, an appliance's input, a scene's power end, a press's confirm, a contract's Publish). Not a shim: it stays."},
+  {id: "cover-comfort-unit-labels", since: "7.8", removedIn: null,
+    what: "The cover comfort policy's room- and outdoor-temperature inputs, which took any msg.unit as °C before 7.8, keep taking the labels \"°C\" and \"°F\" as celsius and fahrenheit; the readings contract itself uses only the codes. It stays."},
   {id: "lasting-history", since: "—", removedIn: null,
     what: "Comments that explain today's shapes by what came before (the zigbee2mqtt light's commands, the circadian policy's messages, how deprecations are said). No code to remove."}
 ];

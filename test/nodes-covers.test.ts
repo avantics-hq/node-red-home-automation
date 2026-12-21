@@ -542,9 +542,17 @@ test("cover comfort policy: a temperature's unit as the readings contract names 
   assert.equal(room(), 21.5, "no unit: °C, as before");
   await receive(node, {source: "room-temperature", payload: 20, unit: "celsius"});
   assert.equal(room(), 20);
+  // The labels, taken before 7.8 as anything was: still taken, as their codes.
+  await receive(node, {source: "room-temperature", payload: 19.5, unit: "°C"});
+  assert.equal(room(), 19.5);
+  await receive(node, {source: "room-temperature", payload: 68, unit: "°F"});
+  assert.equal(room(), 20);
   await receive(node, {source: "outdoor-temperature", payload: 14, unit: "fahrenheit"});
   assert.equal((savedState(node).outdoor as {celsius: number}).celsius, -10);
   await receive(node, {source: "outdoor-temperature", payload: 290, unit: "kelvin"});
   assert.equal((savedState(node).outdoor as {celsius: number}).celsius, -10, "kelvin isn't taken");
   assert.equal(node.warnings.filter((warning) => /outdoor-temperature must be in celsius or fahrenheit/.test(String(warning))).length, 1);
+  // Only those two labels: "C" is refused like any other unit.
+  await receive(node, {source: "room-temperature", payload: 30, unit: "C"});
+  assert.equal(room(), 20);
 });

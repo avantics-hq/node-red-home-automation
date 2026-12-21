@@ -255,7 +255,9 @@ const registerCoverComfortPolicy: NodeInitializer = (RED) => {
         }
         // Its unit, as the readings contract names it (#371): none is °C,
         // fahrenheit is converted, anything else is refused, not misread.
-        const celsius = inUnit(value, msg.unit, "celsius");
+        // compat: cover-comfort-unit-labels
+        const unit = msg.unit === "°C" ? "celsius" : msg.unit === "°F" ? "fahrenheit" : msg.unit;
+        const celsius = inUnit(value, unit, "celsius");
         if (celsius === null) {
           tell(`${kind}-wrong-unit`, `${kind} must be in celsius or fahrenheit (msg.unit "celsius" or "fahrenheit", or none for °C), not ${JSON.stringify(msg.unit)}`,
             `${kind} unit not a temperature's`);
