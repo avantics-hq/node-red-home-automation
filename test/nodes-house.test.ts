@@ -512,7 +512,8 @@ test("the hot water node's cylinder temperature: from a probe on its input, pass
   out = await receive<{heating: Record<string, unknown>}>(water, {source: "temperature", payload: 52.5});
   assert.deepEqual(out.map(({heating: h}) => [h.kind, h.channel, h.mode, h.running, h.cylinderTemperatureC, h.cylinderObservedAt]),
     [["observed", "water", "auto", false, 52.5, new Date(2026, 11, 20, 12, 4).toISOString()]]);
-  assert.deepEqual(water.statuses.at(-1), {fill: "green", shape: "dot", text: "off (auto) · cylinder 52.5°C at 12:04 · reported 12:00"});
+  // 52.5 °C is at or above the default Ready at (50 °C): ready (7.8).
+  assert.deepEqual(water.statuses.at(-1), {fill: "green", shape: "dot", text: "off (auto) · cylinder 52.5°C at 12:04 · ready · reported 12:00"});
   assert.equal(retained("home/house/hot-water/cylinder-temperature/state"), "52.5");
   // A plain number is one too; and the next receiver reading carries the cylinder's.
   await receive(water, {payload: 51});
@@ -656,4 +657,74 @@ test("the hot water node takes the readings contract: the reading's own time, an
   assert.equal(cylinder(), "None");
   await receive(water, {source: "temperature", payload: 49.9, unit: "celsius"});
   assert.equal(cylinder(), "49.9");
+});
+
+test("hot water ready (7.8): learned from real reheats, estimated on its status and in Home Assistant, ready at Ready at, unknown when not heating; the learning survives a restart", async (t) => {
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: new Date(2026, 11, 21, 6, 0).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-ready", broker);
+  const {Constructor} = runtime(registerHotWater, {}, STORE);
+  const config = {id: "hot-water-ready", area: "House", homeAssistant: "discovery", broker: "broker-ready", readyAtC: "50"};
+  let water = new Constructor(config);
+  assert.deepEqual(water.errors, []);
+  broker.connect();
+  await settle();
+  const now = () => new Date().toISOString();
+  const running = (on: boolean) => receive(water, {heating: {kind: "observed", channel: "water", mode: "auto", running: on, observedAt: now(), lastSeenAt: null}});
+  const probe = (c: number) => receive(water, {source: "temperature", payload: c, unit: "celsius"});
+  // A reheat: 30 °C rising 0.5 °C a minute for 20 minutes, the probe every 30 s.
+  async function reheat() {
+    await running(true);
+    for (let s = 0; s <= 40; s += 1) {
+      await probe(30 + s / 4);
+      t.mock.timers.tick(30_000);
+    }
+    await running(false);
+    t.mock.timers.tick(60 * 60_000);
+  }
+  const status = () => (water.statuses.at(-1) as {text: string}).text;
+  const retained = (topic: string) => broker.published.filter((message) => message.topic === topic).at(-1)?.payload;
+  assert.ok(broker.published.some(({topic}) => topic.endsWith("hot_water_ready_at/config")));
+  for (let run = 0; run < 2; run += 1) await reheat();
+  // Two runs: still learning, so nothing estimated while heating.
+  await running(true);
+  await probe(35);
+  assert.doesNotMatch(status(), /ready/);
+  assert.equal(retained("home/house/hot-water/ready-at/state"), "None");
+  assert.equal(retained("home/house/hot-water/ready/state"), "OFF");
+  await running(false);
+  t.mock.timers.tick(60 * 60_000);
+  await reheat();
+  // Learned: 0.5 °C a minute. Heating from 40 °C: ready in ~20 min.
+  await running(true);
+  await probe(40);
+  // 20 minutes from the reading, to the minute (the clock is at half past a minute here, so 20 or 21).
+  const readyAt = new Date(Math.round((Date.now() + 20 * 60_000) / 60_000) * 60_000).toISOString();
+  assert.match(status(), new RegExp(`cylinder 40°C at \\d\\d:\\d\\d · ready in ~${Math.round((Date.parse(readyAt) - Date.now()) / 60_000)} min`));
+  assert.equal(retained("home/house/hot-water/ready-at/state"), readyAt);
+  // From 20 °C, 60 minutes: shown as a time.
+  await probe(20);
+  assert.match(status(), /ready at ~\d\d:\d\d/);
+  // Ready at 50 °C.
+  await probe(50);
+  assert.match(status(), / · ready · /);
+  assert.deepEqual([retained("home/house/hot-water/ready/state"), retained("home/house/hot-water/ready-at/state")], ["ON", "None"]);
+  // Not heating and below: unknown, no estimate.
+  await running(false);
+  await probe(45);
+  assert.doesNotMatch(status(), /ready/);
+  assert.equal(retained("home/house/hot-water/ready-at/state"), "None");
+  // The probe stops: after 10 minutes its reading is stale, on the node's own timer.
+  await probe(55);
+  assert.equal(retained("home/house/hot-water/ready/state"), "ON");
+  t.mock.timers.tick(11 * 60_000);
+  assert.equal(retained("home/house/hot-water/ready/state"), "None");
+  // A restart keeps what it learned: the next reheat is estimated at once.
+  await close(water);
+  water = new Constructor(config);
+  t.after(() => close(water));
+  await running(true);
+  await probe(45);
+  assert.match(status(), /ready in ~1[01] min/);
+  assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
 });

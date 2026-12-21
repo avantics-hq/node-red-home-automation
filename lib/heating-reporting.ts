@@ -20,6 +20,7 @@ import {
   type OptInPublishingConfig,
   type RetainedText
 } from "./publishing-node";
+import {endLearning, learnFromReading, readyEstimate, readyRecheckAt, restoreLearning, type ReadyEstimate, type ReadyLearning} from "./hot-water-ready";
 import {convertUnit, parseReading} from "./readings";
 import {homeTopic} from "./topic-names";
 import type {HeatingChannel} from "./z2m-heating";
@@ -45,6 +46,9 @@ export interface ChannelReport {
   // The hot water cylinder's own temperature, from a probe on the node's
   // input: never the receiver's. Its time says how old it is.
   cylinder?: CylinderReading | null;
+  // What the hot water node has learned of how fast the cylinder heats
+  // (lib/hot-water-ready.ts); only ever from cylinder readings.
+  ready?: ReadyLearning;
 }
 
 // The probe's last value and when. Once it can't be read (available false)
@@ -89,6 +93,11 @@ export function transitionCylinder(saved: Partial<ChannelReport> | undefined, in
     : input.available
       ? {temperatureC: report.cylinder?.available ? report.cylinder.temperatureC : null, observedAt: report.cylinder?.available ? report.cylinder.observedAt : observedAt, available: true}
       : {temperatureC: null, observedAt, available: false};
+  // Learned from while hot water runs; a probe that can't be read ends the run.
+  const learning = restoreLearning(report.ready);
+  report.ready = input.kind === "value"
+    ? learnFromReading(learning, input.temperatureC, observedAt, report.reading?.running === true ? true : report.reading?.running === false ? false : null)
+    : input.available ? learning : endLearning(learning);
   const reading = Object.fromEntries(fields.map((field) => [field, report.reading?.[field] ?? null]));
   return {
     report,
@@ -118,7 +127,8 @@ function restoreReport(saved: Partial<ChannelReport> | undefined): ChannelReport
     // compat: saved-state
     // Saved before 7.7, without available: it was a value, so available.
     cylinder: cylinder && (typeof cylinder.temperatureC === "number" || cylinder.temperatureC === null) && typeof cylinder.observedAt === "string"
-      ? {temperatureC: cylinder.temperatureC, observedAt: cylinder.observedAt, available: cylinder.available !== false} : null
+      ? {temperatureC: cylinder.temperatureC, observedAt: cylinder.observedAt, available: cylinder.available !== false} : null,
+    ...(saved?.ready !== undefined ? {ready: restoreLearning(saved.ready)} : {})
   };
 }
 
@@ -150,10 +160,26 @@ export function staleAt(report: ChannelReport, staleMs: number): number | null {
 
 // What the node shows and publishes at a moment: its report with the
 // problem as of then.
-export type ShownReport = ChannelReport & {problem: boolean | null};
+export type ShownReport = ChannelReport & {problem: boolean | null; readiness: ReadyEstimate | null};
 
-export function shownReport(report: ChannelReport, nowMs: number, staleMs: number): ShownReport {
-  return {...report, problem: reportingProblem(report, nowMs, staleMs)};
+// readyAtC: the hot water node's Ready at; without it, no readiness.
+export function shownReport(report: ChannelReport, nowMs: number, staleMs: number, readyAtC?: number): ShownReport {
+  const readiness = readyAtC === undefined ? null : readyEstimate({
+    cylinder: report.cylinder ?? null,
+    receiverOnline: report.online,
+    running: typeof report.reading?.running === "boolean" ? report.reading.running : null,
+    learning: restoreLearning(report.ready),
+    readyAtC,
+    nowMs
+  });
+  return {...report, problem: reportingProblem(report, nowMs, staleMs), readiness};
+}
+
+// When what it shows next changes with no new message: its reporting or
+// its cylinder reading going stale.
+export function shownRecheckAt(report: ChannelReport, staleMs: number): number | null {
+  const times = [staleAt(report, staleMs), readyRecheckAt(report.cylinder ?? null)].filter((time): time is number => time !== null && time > Date.now());
+  return times.length ? Math.min(...times) : null;
 }
 
 // One msg.heating from the device node, for this channel: the report
@@ -173,6 +199,8 @@ export function transitionChannelReport(saved: Partial<ChannelReport> | undefine
   let out: Record<string, unknown> | null = null;
   if (kind === "availability") {
     report.online = input.online === true;
+    // Offline: whether it heats can't be seen, so a run being measured ends.
+    if (!report.online && report.ready) report.ready = endLearning(restoreLearning(report.ready));
     out = {kind: "availability", channel, online: report.online, observedAt};
     traces.push({event: "availability", outcome: report.online ? "online" : "offline", reason: null, details: {}});
   } else {
@@ -188,6 +216,8 @@ export function transitionChannelReport(saved: Partial<ChannelReport> | undefine
     }
     if (kind === "observed") {
       report.reading = Object.fromEntries(fields.map((field) => [field, input[field] ?? null]));
+      // Hot water stopped: a run being measured ends, learned from if it can be.
+      if (report.reading.running !== true && report.ready) report.ready = endLearning(restoreLearning(report.ready));
       out = {kind: "observed", channel, ...report.reading, observedAt};
       traces.push({event: "reading", outcome: "observed", reason: null, details: report.reading});
     }
@@ -211,6 +241,8 @@ export const heatingModeTopic = (config: HeatingPublishingConfig) => topic(confi
 export const heatingBoostTopic = (config: HeatingPublishingConfig) => topic(config, "boost/state");
 export const heatingBoostMinutesTopic = (config: HeatingPublishingConfig) => topic(config, "boost-minutes-left/state");
 export const cylinderTemperatureTopic = (config: HeatingPublishingConfig) => topic(config, "cylinder-temperature/state");
+export const readyAtTopic = (config: HeatingPublishingConfig) => topic(config, "ready-at/state");
+export const readyTopic = (config: HeatingPublishingConfig) => topic(config, "ready/state");
 export const heatingReportingTopic = (config: HeatingPublishingConfig) => topic(config, "reporting/state");
 export const heatingAvailabilityTopic = (config: HeatingPublishingConfig) => topic(config, "availability");
 
@@ -250,6 +282,16 @@ export function heatingDiscovery(config: HeatingPublishingConfig): RetainedText[
       state_class: "measurement",
       unit_of_measurement: "°C",
       state_topic: cylinderTemperatureTopic(config)
+    }}),
+    // When it estimates the cylinder will be ready, and whether it is.
+    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_ready_at`, name: "Hot water ready at", fields: {
+      device_class: "timestamp",
+      state_topic: readyAtTopic(config)
+    }}),
+    discoveryEntry(config, device, availability, {component: "binary_sensor", id: `${id}_ready`, name: "Hot water ready", fields: {
+      state_topic: readyTopic(config),
+      payload_on: "ON",
+      payload_off: "OFF"
     }})] : [])
   ];
 }
@@ -264,7 +306,9 @@ export function heatingStateOutputs(config: HeatingPublishingConfig, report: Sho
     retainedText(heatingReportingTopic(config), report.problem === true ? "ON" : report.problem === false ? "OFF" : "None"),
     // "None" for what it hasn't said: Home Assistant's unknown, for sensors and binary sensors alike.
     ...modeOutputs(config, report.reading),
-    ...(config.cylinder ? [retainedText(cylinderTemperatureTopic(config), cylinderFields(report).cylinderTemperatureC === null ? "None" : String(report.cylinder!.temperatureC))] : [])
+    ...(config.cylinder ? [retainedText(cylinderTemperatureTopic(config), cylinderFields(report).cylinderTemperatureC === null ? "None" : String(report.cylinder!.temperatureC)),
+      retainedText(readyAtTopic(config), report.readiness?.state === "heating" ? report.readiness.readyAt : "None"),
+      retainedText(readyTopic(config), readyShown(report.readiness))] : [])
   ];
 }
 
@@ -279,10 +323,20 @@ function modeOutputs(config: HeatingPublishingConfig, reading: Record<string, un
   ];
 }
 
+// Whether the cylinder is ready: ON at or above Ready at, OFF below it, and
+// None (unknown) without a current reading to say.
+function readyShown(readiness: ReadyEstimate | null): string {
+  if (!readiness) return "None";
+  if (readiness.state === "ready") return "ON";
+  if (readiness.state === "heating") return "OFF";
+  return readiness.reason === "no-reading" || readiness.reason === "stale" ? "None" : "OFF";
+}
+
 // Whether what Home Assistant shows changed between two reports.
 export function heatingShownChanged(before: ShownReport, after: ShownReport): boolean {
   if (before.lastReportedAt !== after.lastReportedAt || before.problem !== after.problem) return true;
   if (cylinderFields(before).cylinderTemperatureC !== cylinderFields(after).cylinderTemperatureC) return true;
+  if ((before.readiness?.readyAt ?? null) !== (after.readiness?.readyAt ?? null) || readyShown(before.readiness) !== readyShown(after.readiness)) return true;
   return MODE_FIELDS.some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
 }
 
@@ -290,7 +344,7 @@ const heating = publishingNode<ShownReport, HeatingPublishingConfig>({
   entries: heatingDiscovery,
   availabilityTopic: heatingAvailabilityTopic,
   stateTopics: (config) => [heatingLastReportedTopic(config), heatingReportingTopic(config), heatingModeTopic(config), heatingBoostTopic(config),
-    heatingBoostMinutesTopic(config), ...(config.cylinder ? [cylinderTemperatureTopic(config)] : [])],
+    heatingBoostMinutesTopic(config), ...(config.cylinder ? [cylinderTemperatureTopic(config), readyAtTopic(config), readyTopic(config)] : [])],
   stateOutputs: heatingStateOutputs
 });
 

@@ -84,7 +84,8 @@
     "y": 240,
     "wires": [
       []
-    ]
+    ],
+    "readyAtC": "50"
   },
   {
     "id": "example-heating-cylinder-probe",
