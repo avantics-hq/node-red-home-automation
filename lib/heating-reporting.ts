@@ -29,6 +29,7 @@ import {convertUnit, parseReading} from "./readings";
 import {homeTopic} from "./topic-names";
 import type {HeatingChannel} from "./heating-requests";
 import {controlEntries, restoreCommand, setpointStateTopic, type CommandRecord} from "./heating-controls";
+import {halfDegrees} from "./heating-requests";
 import {restorePolicy, type FrostState, type HygieneState, type PolicyShown, type PolicyState} from "./heating-policies";
 
 // The hold, boost and displayed mode both nodes pass on (lib/z2m-heating.ts
@@ -334,6 +335,7 @@ export const onSevenDaysTopic = (config: HeatingPublishingConfig) => topic(confi
 export const cyclesTodayTopic = (config: HeatingPublishingConfig) => topic(config, "cycles-today/state");
 export const temperatureFrozenTopic = (config: HeatingPublishingConfig) => topic(config, "room-temperature-frozen/state");
 export const warmupRateTopic = (config: HeatingPublishingConfig) => topic(config, "warm-up-rate/state");
+export const reportedSetpointTopic = (config: HeatingPublishingConfig) => topic(config, "reported-setpoint/state");
 export const scheduledSetpointTopic = (config: HeatingPublishingConfig) => topic(config, "scheduled-setpoint/state");
 export const nextScheduleChangeTopic = (config: HeatingPublishingConfig) => topic(config, "next-schedule-change/state");
 export const lastHygieneTopic = (config: HeatingPublishingConfig) => topic(config, "last-hygiene-heat/state");
@@ -417,6 +419,12 @@ export function heatingDiscovery(config: HeatingPublishingConfig): RetainedText[
     discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_warm_up_rate`, name: "Heating warm-up rate", fields: {
       unit_of_measurement: "°C/h", state_class: "measurement", state_topic: warmupRateTopic(config)
     }}),
+    // The receiver's setpoint as it reports it, whatever it is (1 °C in a schedule's off period): read-only.
+    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_reported_setpoint`, name: "Reported setpoint", fields: {
+      device_class: "temperature",
+      unit_of_measurement: "°C",
+      state_topic: reportedSetpointTopic(config)
+    }}),
     discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_scheduled_setpoint`, name: "Scheduled setpoint", fields: {
       device_class: "temperature", unit_of_measurement: "°C", state_topic: scheduledSetpointTopic(config)
     }}),
@@ -468,8 +476,10 @@ export function heatingStateOutputs(config: HeatingPublishingConfig, report: Sho
     retainedText(heatingReportingTopic(config), report.problem === true ? "ON" : report.problem === false ? "OFF" : "None"),
     // "None" for what it hasn't said: Home Assistant's unknown, for sensors and binary sensors alike.
     ...modeOutputs(config, report.reading),
-    // The receiver's setpoint, for the Setpoint control (the heating node).
-    ...(config.name === "heating" ? [retainedText(setpointStateTopic(config), typeof report.reading?.setpointC === "number" ? String(report.reading.setpointC) : "None")] : []),
+    // The receiver's setpoint, for the Setpoint control (the heating node):
+    // only a value the control could set (5 to 32 °C in half degrees), else
+    // None, never another value; the raw one is Reported setpoint.
+    ...(config.name === "heating" ? [retainedText(setpointStateTopic(config), halfDegrees(report.reading?.setpointC) ? String(report.reading!.setpointC) : "None")] : []),
     ...(config.cylinder ? [retainedText(cylinderTemperatureTopic(config), cylinderFields(report).cylinderTemperatureC === null ? "None" : String(report.cylinder!.temperatureC)),
       retainedText(readyAtTopic(config), report.readiness?.state === "heating" ? report.readiness.readyAt : "None"),
       retainedText(readyTopic(config), readyShown(report.readiness))] : []),
@@ -500,6 +510,7 @@ function figureOutputs(config: HeatingPublishingConfig, report: ShownReport): Re
       retainedText(temperatureFrozenTopic(config), report.temperatureFrozen === true ? "ON" : report.temperatureFrozen === false ? "OFF" : "None"),
       retainedText(roomTemperatureChangedTopic(config), report.temperatureWatch?.changedAt ?? "None"),
       retainedText(warmupRateTopic(config), shownNumber(report.rates.warmupCPerH)),
+      retainedText(reportedSetpointTopic(config), typeof report.reading?.setpointC === "number" ? String(report.reading.setpointC) : "None"),
       retainedText(scheduledSetpointTopic(config), shownNumber(report.rates.scheduled?.currentSetpointC ?? null)),
       retainedText(nextScheduleChangeTopic(config), report.rates.scheduled?.nextChangeAt ?? "None")
     ] : []),
@@ -553,7 +564,7 @@ const heating = publishingNode<ShownReport, HeatingPublishingConfig>({
   stateTopics: (config) => [heatingLastReportedTopic(config), heatingReportingTopic(config), heatingModeTopic(config), heatingBoostTopic(config),
     heatingBoostMinutesTopic(config), ...(config.name === "heating" ? [setpointStateTopic(config)] : []), ...(config.cylinder ? [cylinderTemperatureTopic(config), readyAtTopic(config), readyTopic(config)] : []),
     onTodayTopic(config), onSevenDaysTopic(config), cyclesTodayTopic(config),
-    ...(config.frozen ? [temperatureFrozenTopic(config), roomTemperatureChangedTopic(config), warmupRateTopic(config), scheduledSetpointTopic(config), nextScheduleChangeTopic(config)] : []),
+    ...(config.frozen ? [temperatureFrozenTopic(config), roomTemperatureChangedTopic(config), warmupRateTopic(config), reportedSetpointTopic(config), scheduledSetpointTopic(config), nextScheduleChangeTopic(config)] : []),
     ...(config.cylinder ? [lastHygieneTopic(config), hoursSinceHygieneTopic(config), cooldownRateTopic(config), cylinderMinTopic(config), cylinderMaxTopic(config),
       hygieneDueTopic(config), hygienePolicyTopic(config)] : []),
     ...(config.frozen ? [frostProtectionTopic(config)] : [])],

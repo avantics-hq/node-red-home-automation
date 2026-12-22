@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import {parseRequest} from "../lib/heating-requests";
 import {commandStatus, controlAsk, controlSetTopics, ownRequest} from "../lib/heating-controls";
 import {cylinderInput, heatingDiscovery, heatingStateOutputs, modeStatus, shownReport, staleAt, transitionCylinder, reportingProblem, transitionChannelReport, type ChannelReport} from "../lib/heating-reporting";
 
@@ -197,4 +198,29 @@ test("the controls: hot water has Mode, Boost and End boost, no Setpoint; a cont
   assert.deepEqual([first.request.generation, first.request.id], [1000, "n1-1000"]);
   assert.equal(ownRequest("heat", "n1", {mode: "auto"}, first.command, 1000, "2026-12-22T12:00:00.000Z").request.generation, 1001);
   assert.equal(commandStatus({...first.command, outcome: "failed", reason: "no-read-back"}), "mode auto: failed (no-read-back)");
+});
+
+test("the Setpoint control's state is only a value it could set; Reported setpoint is the receiver's own, 1 °C included (#392)", () => {
+  const config = {topicRoot: "home", area: "House", name: "heating" as const, label: "Heating", publishState: true, discovery: true, frozen: true,
+    discoveryPrefix: "homeassistant", nodeId: "h1", idScheme: "node" as const};
+  const entities = heatingDiscovery(config).map(({payload}) => JSON.parse(payload));
+  const reported = entities.find((entity) => entity.name === "Reported setpoint");
+  assert.deepEqual([reported.device_class, reported.unit_of_measurement, reported.state_topic, "command_topic" in reported],
+    ["temperature", "°C", "home/house/heating/reported-setpoint/state", false]);
+  const states = (reading: Record<string, unknown> | null) => {
+    const published = Object.fromEntries(heatingStateOutputs(config, shownReport({reading, online: true, lastReportedAt: t(0)}, Date.parse(t(0)), 0))
+      .map(({topic, payload}) => [topic.replace("home/house/heating/", ""), payload]));
+    return [published["setpoint/state"], published["reported-setpoint/state"], published["mode/state"]];
+  };
+  // A schedule's off period: 1 °C, outside the control's range: blank there, as it is in Reported setpoint.
+  assert.deepEqual(states({setpointC: 1, displayMode: "auto"}), ["None", "1", "auto"]);
+  assert.deepEqual(states({setpointC: 20.5, displayMode: "heat"}), ["20.5", "20.5", "heat"]);
+  // Off the control's half-degree step: blank, never rounded.
+  assert.deepEqual(states({setpointC: 20.3, displayMode: "heat"}), ["None", "20.3", "heat"]);
+  assert.deepEqual(states({setpointC: 32.5}), ["None", "32.5", "None"]);
+  assert.deepEqual(states(null), ["None", "None", "None"]);
+  // The Mode select likewise: only a mode it lists.
+  assert.deepEqual(states({setpointC: 20, displayMode: "emergency_heating"}), ["20", "20", "None"]);
+  // The command range is unchanged: 1 °C is never asked for.
+  assert.match(String((parseRequest({channel: "heat", id: "r", generation: 1, setpointC: 1}) as {refused: string}).refused), /5 to 32/);
 });
