@@ -1036,3 +1036,80 @@ test("the heating write path: a Home Assistant control on the heating node becom
   assert.equal(heating.warnings.filter((warning) => /control was refused: a mode is auto, heat or off/.test(String(warning))).length, 1);
   assert.equal(sets().length, 1);
 });
+
+test("the hot water hygiene policy on the node: at the window's start a boost request on the second output, done once the probe reads Hygiene at; in dry run nothing sent", async (t) => {
+  process.env.TZ = "Europe/London";
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: new Date(2026, 11, 22, 1, 30).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-hygiene", broker);
+  const settings = {area: "House", homeAssistant: "discovery", broker: "broker-hygiene", hygieneAtC: "60", hygieneEveryDays: "7", hygieneWindowStart: "02:00", hygieneWindowEnd: "05:00"};
+  const water = new (runtime(registerHotWater).Constructor)({id: "water-hygiene", ...settings, dryRun: false});
+  // Dry run is on for a node without the setting.
+  const dry = new (runtime(registerHotWater).Constructor)({id: "water-dry", ...settings, area: "Annex"});
+  t.after(() => close(water));
+  t.after(() => close(dry));
+  assert.deepEqual([water.errors, dry.errors], [[], []]);
+  broker.connect();
+  await settle();
+  const now = () => new Date().toISOString();
+  const reading = (boost: boolean, running: boolean) => ({heating: {kind: "observed", channel: "water", mode: boost ? "emergency_heating" : "auto", running, hold: boost,
+    holdDurationMin: null, displayMode: boost ? "heat" : "auto", boost, boostMinutesLeft: null, observedAt: now(), lastSeenAt: null}});
+  const requests: Array<Record<string, unknown>> = [];
+  const collect = (sent: unknown[]) => {
+    for (const envelope of sent) if (Array.isArray(envelope) && envelope[1]) requests.push((envelope[1] as {heating: Record<string, unknown>}).heating);
+  };
+  collect(await receive(water, reading(false, false)));
+  await receive(dry, reading(false, false));
+  const state = (area: string, path: string) => broker.published.filter(({topic}) => topic === `home/${area}/hot-water/${path}/state`).at(-1)?.payload;
+  assert.deepEqual([state("house", "hygiene-policy"), state("house", "hygiene-due")], ["due", "ON"], "never heated: due, waiting for its window");
+  assert.equal(requests.length, 0);
+  // 02:00, on its own timer: a boost asked for.
+  const before = water.sent.length;
+  t.mock.timers.tick(30 * 60_000);
+  collect(water.sent.slice(before));
+  assert.equal(requests.length, 1);
+  assert.deepEqual({...requests[0], id: "?", generation: "?"}, {kind: "request", channel: "water", id: "?", generation: "?", boost: {minutes: 60}});
+  assert.equal(state("house", "hygiene-policy"), "boosting");
+  assert.match((water.statuses.at(-1) as {text: string}).text, /hygiene boosting · boost 60 min: requested/);
+  // The dry run node said what it would do, and sent nothing.
+  assert.equal(state("annex", "hygiene-policy"), "would boost");
+  assert.ok(!dry.sent.some((envelope) => Array.isArray(envelope) && envelope[1]));
+  assert.match((dry.statuses.at(-1) as {text: string}).text, /hygiene would boost/);
+  // Confirmed and boosting, then the probe reads 60 °C: done; nothing more asked.
+  collect(await receive(water, {heating: {kind: "result", channel: "water", id: requests[0]!.id, generation: requests[0]!.generation, request: "boost 60 min",
+    outcome: "confirmed", reason: null, attempt: 1, observed: null, observedAt: now()}}));
+  assert.equal(requests.length, 1, "confirmed before the receiver's reading says it boosts: not renewed");
+  collect(await receive(water, reading(true, true)));
+  t.mock.timers.tick(40 * 60_000);
+  collect(await receive(water, {source: "temperature", payload: 60.5, unit: "celsius", observedAt: now()}));
+  assert.deepEqual([state("house", "hygiene-policy"), state("house", "hygiene-due")], ["done", "OFF"]);
+  collect(await receive(water, reading(false, false)));
+  assert.equal(requests.length, 1, "done: not renewed");
+  // Every decision traced.
+  assert.ok(traces(water).some((entry) => entry.event === "hygiene-policy" && entry.outcome === "asked"));
+});
+
+test("frost protection on the heating node: from the room sensor below the floor, a boost to a degree above it; Home Assistant's Frost protection always announced", async (t) => {
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: Date.parse("2026-12-22T03:00:00.000Z")});
+  const broker = fakeBroker();
+  builtNodes.set("broker-frost", broker);
+  const heating = new (runtime(registerHeating).Constructor)({id: "heating-frost", area: "House", homeAssistant: "discovery", broker: "broker-frost", frostBelowC: "7", dryRun: false});
+  const off = new (runtime(registerHeating).Constructor)({id: "heating-nofrost", area: "Annex", homeAssistant: "discovery", broker: "broker-frost"});
+  t.after(() => close(heating));
+  t.after(() => close(off));
+  assert.deepEqual([heating.errors, off.errors], [[], []]);
+  broker.connect();
+  await settle();
+  const announced = broker.published.filter(({topic}) => topic.startsWith("homeassistant/sensor/") && topic.includes("frost_protection")).map(({payload}) => JSON.parse(payload).name);
+  assert.deepEqual(announced, ["Frost protection", "Frost protection"]);
+  const state = (area: string) => broker.published.filter(({topic}) => topic === `home/${area}/heating/frost-protection/state`).at(-1)?.payload;
+  assert.equal(state("annex"), "off");
+  await receive(heating, {heating: {kind: "observed", channel: "heat", temperatureC: 18, setpointC: 1, mode: "off", running: false, hold: false, boost: false,
+    observedAt: new Date().toISOString(), lastSeenAt: null}});
+  assert.equal(state("house"), "ok");
+  const sent = await receive<Array<{heating: Record<string, unknown>} | null>>(heating, {source: "temperature", payload: 6.5, unit: "celsius", observedAt: new Date().toISOString()});
+  const requests = sent.map((envelope) => envelope[1]).filter(Boolean).map((msg) => msg!.heating);
+  assert.deepEqual(requests.map((request) => ({...request, id: "?", generation: "?"})), [{kind: "request", channel: "heat", id: "?", generation: "?", boost: {minutes: 60, setpointC: 8}}]);
+  assert.equal(state("house"), "boosting");
+  assert.ok(traces(heating).some((entry) => entry.event === "frost-policy" && entry.outcome === "asked"));
+});

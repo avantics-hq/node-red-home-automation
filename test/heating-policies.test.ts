@@ -1,0 +1,185 @@
+"use strict";
+
+// The hygiene and frost policies (lib/heating-policies.ts): settings with no
+// defaults, the overnight window, due and not, renewing after the receiver
+// ends a boost, stopping at Hygiene at, bounded boosts, dry run, frost from
+// each temperature source, and a receiver that doesn't heat.
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import type {CommandRecord} from "../lib/heating-controls";
+import {
+  FROST_MARGIN_C, HYGIENE_MAX_BOOSTS, IDLE_GRACE_MS, RETRY_GAP_MS, asked, dryRunSetting, frostBelowSetting, frostStep, frostTemperature, hygienePolicySetting,
+  hygieneStep, restorePolicy, windowAt, type ChannelNow, type PolicyState
+} from "../lib/heating-policies";
+
+process.env.TZ = "Europe/London";
+// Local time on 2026-12-22 (GMT, so local is UTC), plus days.
+const at = (clock: string, days = 0) => {
+  const [hours, minutes] = clock.split(":").map(Number);
+  return new Date(2026, 11, 22 + days, hours, minutes).getTime();
+};
+const iso = (ms: number) => new Date(ms).toISOString();
+const settings = hygienePolicySetting({everyDays: 7, start: "02:00", end: "05:00"}, 60)!;
+const idle: ChannelNow = {boost: false, running: false};
+const command = (id: string, outcome: CommandRecord["outcome"]): CommandRecord => ({id, request: "boost 60 min", outcome, reason: null, at: iso(0), generation: 1});
+
+test("settings: empty is off, with no default; set, each needs the others, in range", () => {
+  assert.equal(hygienePolicySetting({}, 60), null);
+  assert.equal(hygienePolicySetting({everyDays: "", start: " ", end: ""}, null), null);
+  assert.deepEqual(settings, {hygieneAtC: 60, everyDays: 7, window: {startMin: 120, endMin: 300}});
+  assert.throws(() => hygienePolicySetting({everyDays: 7}, 60), /window needs a start and an end/);
+  assert.throws(() => hygienePolicySetting({start: "02:00", end: "05:00"}, 60), /Hygiene every/);
+  assert.throws(() => hygienePolicySetting({everyDays: 0, start: "02:00", end: "05:00"}, 60), /1 to 60/);
+  assert.throws(() => hygienePolicySetting({everyDays: 7, start: "02:00", end: "02:00"}, 60), /differ/);
+  assert.throws(() => hygienePolicySetting({everyDays: 7, start: "02:00", end: "05:00"}, null), /needs Hygiene at/);
+  assert.equal(frostBelowSetting(""), null);
+  assert.equal(frostBelowSetting("7"), 7);
+  assert.throws(() => frostBelowSetting("3.5"), /4 to 15/);
+  assert.throws(() => frostBelowSetting("7.3"), /half degrees/);
+  // Dry run is on unless set off.
+  assert.deepEqual([dryRunSetting(undefined), dryRunSetting(true), dryRunSetting(false), dryRunSetting("false")], [true, true, false, false]);
+});
+
+test("the window in local time: open, when it opened, and when it next changes; across midnight", () => {
+  assert.deepEqual(windowAt({startMin: 120, endMin: 300}, at("01:59")), {open: false, openedAt: null, nextAt: at("02:00")});
+  assert.deepEqual(windowAt({startMin: 120, endMin: 300}, at("02:00")), {open: true, openedAt: at("02:00"), nextAt: at("05:00")});
+  assert.deepEqual(windowAt({startMin: 120, endMin: 300}, at("05:00")), {open: false, openedAt: null, nextAt: at("02:00", 1)});
+  const late = {startMin: 23 * 60, endMin: 120};
+  assert.deepEqual(windowAt(late, at("23:30")), {open: true, openedAt: at("23:00"), nextAt: at("02:00", 1)});
+  assert.deepEqual(windowAt(late, at("01:00")), {open: true, openedAt: at("23:00", -1), nextAt: at("02:00")});
+  assert.deepEqual(windowAt(late, at("12:00")), {open: false, openedAt: null, nextAt: at("23:00")});
+});
+
+// The hygiene policy run like the node runs it: a step, and a request remembered as its own.
+function hygiene(lastHygieneAt: string | null, dryRun = false) {
+  let state: PolicyState = restorePolicy(undefined);
+  let last = lastHygieneAt;
+  let id = 0;
+  return {
+    step(nowMs: number, channel: ChannelNow = idle, outcome: CommandRecord["outcome"] | null = null) {
+      const step = hygieneStep({settings, dryRun, state, lastHygieneAt: last, channel, command: outcome && state.pendingId ? command(state.pendingId, outcome) : null, nowMs});
+      state = step.ask ? asked(step.state, `r${++id}`, nowMs) : step.state;
+      return step;
+    },
+    reached(nowMs: number) { last = iso(nowMs); },
+    state: () => state
+  };
+}
+
+test("hygiene: not due is idle; due outside the window waits for it; in the window it boosts hot water", () => {
+  const recent = hygiene(iso(at("03:00", -3)));
+  assert.deepEqual([recent.step(at("03:00")).shown.state, recent.step(at("03:00")).ask], ["idle", null]);
+  const policy = hygiene(iso(at("03:00", -8)));
+  const outside = policy.step(at("12:00", -1));
+  assert.deepEqual([outside.shown.state, outside.shown.due, outside.ask, outside.recheckAt], ["due", true, null, at("02:00")]);
+  const opened = policy.step(at("02:00"));
+  assert.deepEqual([opened.shown.state, opened.ask], ["boosting", {boost: {minutes: 60}}]);
+  // Never heard of one: due.
+  assert.equal(hygiene(null).step(at("02:00")).shown.due, true);
+});
+
+test("hygiene: waits while its request is in hand or the receiver boosts; renews when the receiver ends the boost; stops on reaching Hygiene at", () => {
+  const policy = hygiene(iso(at("03:00", -8)));
+  assert.ok(policy.step(at("02:00")).ask);
+  assert.equal(policy.step(at("02:00"), idle, "sent").ask, null, "its request in hand");
+  const boosting = policy.step(at("02:01"), {boost: true, running: true}, "confirmed");
+  assert.deepEqual([boosting.shown.state, boosting.ask, boosting.shown.reason], ["boosting", null, "boosting, receiver heating; until 60°C"]);
+  // A receiver that doesn't heat is said as such, never that it heated.
+  assert.match(policy.step(at("02:05"), {boost: true, running: false}, "confirmed").shown.reason, /receiver not heating/);
+  // The receiver cut the boost short at its schedule change: still due, so renewed.
+  const renewed = policy.step(at("02:12"), idle, "confirmed");
+  assert.deepEqual([renewed.shown.state, renewed.ask, policy.state().boosts], ["boosting", {boost: {minutes: 60}}, 2]);
+  // The probe read 60 °C: done, nothing more asked.
+  policy.reached(at("03:10"));
+  const done = policy.step(at("03:10"), {boost: true, running: true}, "confirmed");
+  assert.deepEqual([done.shown.state, done.shown.due, done.ask], ["done", false, null]);
+  assert.equal(policy.step(at("04:00"), idle, "confirmed").ask, null);
+});
+
+test("hygiene: at most a few boosts a window, then failed and said why; the next window starts again; the window's end stops it", () => {
+  const policy = hygiene(null);
+  for (let i = 0; i < HYGIENE_MAX_BOOSTS; i += 1) assert.ok(policy.step(at("02:00") + i * 30 * 60_000, idle, "confirmed").ask, `boost ${i + 1}`);
+  const spent = policy.step(at("04:30"), idle, "confirmed");
+  assert.deepEqual([spent.shown.state, spent.ask], ["failed", null]);
+  assert.match(spent.shown.reason, /4 boosts this window without reaching 60°C/);
+  // The window ended: due, nothing asked.
+  assert.deepEqual([policy.step(at("05:00"), idle, "confirmed").shown.state, policy.step(at("05:00")).ask], ["due", null]);
+  // The next night: counted afresh.
+  assert.ok(policy.step(at("02:00", 1), idle, "confirmed").ask);
+  assert.equal(policy.state().boosts, 1);
+});
+
+test("hygiene: a failed request isn't asked again for a while; dry run asks nothing and says what it would do", () => {
+  const policy = hygiene(null);
+  assert.ok(policy.step(at("02:00")).ask);
+  const failed = policy.step(at("02:02"), idle, "failed");
+  assert.deepEqual([failed.shown.state, failed.ask, failed.recheckAt], ["due", null, at("02:00") + RETRY_GAP_MS]);
+  assert.ok(policy.step(at("02:00") + RETRY_GAP_MS, idle, "failed").ask);
+  const dry = hygiene(null, true).step(at("02:00"));
+  assert.deepEqual([dry.shown.state, dry.ask], ["would boost", null]);
+  assert.match(dry.shown.reason, /dry run: would boost hot water 60 min for hygiene/);
+});
+
+// Frost, as the node runs it.
+function frost(dryRun = false) {
+  let state: PolicyState = restorePolicy(undefined);
+  return {
+    step(temperatureC: number | null, nowMs = at("03:00"), channel: ChannelNow = idle, outcome: CommandRecord["outcome"] | null = null) {
+      const temperature = frostTemperature({roomC: temperatureC, receiverC: null, receiverFrozen: null, receiverProblem: null});
+      const step = frostStep({floorC: 7, dryRun, state, temperature, channel, command: outcome && state.pendingId ? command(state.pendingId, outcome) : null, nowMs});
+      state = step.ask ? asked(step.state, "f", nowMs) : step.state;
+      return step;
+    }
+  };
+}
+
+test("frost: the temperature it judges, from each source in turn, or unknown, when it does nothing", () => {
+  assert.deepEqual(frostTemperature({roomC: 6.5, receiverC: 18, receiverFrozen: false, receiverProblem: false}), {temperatureC: 6.5, source: "room sensor"});
+  assert.deepEqual(frostTemperature({roomC: null, receiverC: 6, receiverFrozen: false, receiverProblem: false}), {temperatureC: 6, source: "receiver"});
+  assert.deepEqual(frostTemperature({roomC: null, receiverC: 6, receiverFrozen: true, receiverProblem: false}), {temperatureC: null, why: "the receiver's room temperature is frozen"});
+  assert.deepEqual(frostTemperature({roomC: null, receiverC: 6, receiverFrozen: false, receiverProblem: true}), {temperatureC: null, why: "the receiver isn't reporting"});
+  assert.deepEqual(frostTemperature({roomC: null, receiverC: null, receiverFrozen: null, receiverProblem: false}), {temperatureC: null, why: "no room temperature"});
+  const unknown = frost().step(null);
+  assert.deepEqual([unknown.shown.state, unknown.ask], ["unknown", null]);
+  assert.match(unknown.shown.reason, /no room temperature: frost protection can't judge, and does nothing/);
+  assert.equal(frostStep({floorC: null, dryRun: false, state: restorePolicy(undefined), temperature: {temperatureC: 2, source: "receiver"}, channel: idle, command: null, nowMs: 0}).shown.state, "off");
+});
+
+test("frost: below the floor it boosts to a degree above it, renews when the receiver ends it, and stops a degree above", () => {
+  const policy = frost();
+  assert.equal(policy.step(7.5).shown.state, "ok");
+  const below = policy.step(6.5);
+  assert.deepEqual([below.shown.state, below.ask], ["boosting", {boost: {minutes: 60, setpointC: 7 + FROST_MARGIN_C}}]);
+  assert.match(below.shown.reason, /6.5°C from the room sensor, below 7°C/);
+  assert.equal(policy.step(6.6, at("03:01"), idle, "sent").ask, null);
+  assert.equal(policy.step(7.2, at("03:10"), {boost: true, running: true}, "confirmed").ask, null);
+  // Between the floor and a degree above, the boost ended by the receiver: renewed.
+  assert.deepEqual(policy.step(7.4, at("03:20"), idle, "confirmed").ask, {boost: {minutes: 60, setpointC: 8}});
+  // A degree above: stops.
+  const warm = policy.step(8, at("03:40"), idle, "confirmed");
+  assert.deepEqual([warm.shown.state, warm.ask], ["ok", null]);
+  assert.equal(policy.step(7.5, at("03:50")).ask, null, "above the floor again: not active until below it");
+});
+
+test("frost: boosted but the receiver stays idle is said as not heating, never as heated; dry run asks nothing", () => {
+  const policy = frost();
+  assert.ok(policy.step(6).ask);
+  const start = at("03:05");
+  assert.equal(policy.step(6, start, {boost: true, running: false}, "confirmed").shown.state, "boosting");
+  const idleNow = policy.step(6, start + IDLE_GRACE_MS, {boost: true, running: false}, "confirmed");
+  assert.deepEqual([idleNow.shown.state, idleNow.ask], ["not heating", null]);
+  assert.match(idleNow.shown.reason, /frost boost requested but receiver not heating/);
+  const dry = frost(true).step(5);
+  assert.deepEqual([dry.shown.state, dry.ask], ["would boost", null]);
+  assert.match(dry.shown.reason, /dry run: would boost heating to 8°C for 60 min/);
+});
+
+test("a confirmed boost isn't renewed until the receiver has been seen boosting; never seen, it's asked again after a while", () => {
+  const policy = hygiene(null);
+  assert.ok(policy.step(at("02:00")).ask);
+  // The result came before the reading: still the old reading, not boosting.
+  assert.equal(policy.step(at("02:01"), idle, "confirmed").ask, null);
+  // Never seen boosting: asked again once the gap has passed.
+  assert.ok(policy.step(at("02:00") + RETRY_GAP_MS, idle, "confirmed").ask);
+});

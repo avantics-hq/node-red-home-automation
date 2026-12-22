@@ -44,6 +44,10 @@
 <p>Each <a href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub Release</a> also attaches the package tarball and its SHA-256 checksum, which <strong>Manage palette → Install → Upload module</strong> accepts.</p>
 </section>
 <section id="v7"><h2>Version 7</h2>
+<h3>7.10: in progress</h3>
+<ul>
+<li><strong>Heating policies:</strong> the hot water node can heat the cylinder for hygiene, every so many days in a window you set (such as overnight), boosting until its probe reads Hygiene at and renewing a boost the receiver cuts short, at most 4 times a window; the heating node can keep the house above a frost floor, boosting to a degree above it from the room sensor’s or the receiver’s temperature, and says so when the receiver doesn’t heat. Both are off until set, start in dry run (saying what they would ask for), ask only through the heating request contract, and show in Home Assistant as Hygiene due, Hygiene policy and Frost protection.</li>
+</ul>
 <h3>7.9: heating controls through Node-RED</h3>
 <p>Nothing to migrate from 7.8. The heating and hot water nodes gain a second output, for their controls’ requests; it sends nothing until a Home Assistant control is used.</p>
 <ul>
