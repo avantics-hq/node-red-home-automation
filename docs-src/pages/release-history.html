@@ -1,11 +1,16 @@
 <!--{
  "title": "Release history",
  "lead": "Every release's notes, newest first, as written when it came out: what changed, and what to do when updating from the one before.",
- "description": "The notes of every release from 3.0.1 to 7.8.0: changes, fixes and what to do when updating.",
+ "description": "The notes of every release from 3.0.1 to 7.8.1: changes, fixes and what to do when updating.",
  "htmlTitle": "Release history · Node-RED Home Automation"
 }-->
 <div class="meta"><span class="tag">Project</span><a class="tag" href="releases.html">Releases and upgrading →</a><a class="tag" href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub release notes ↗</a></div>
 <section id="about"><h2>About these notes</h2><p>Each release’s notes, newest first, as written when it came out. For what each major version asks of you, step by step, start at <a href="releases.html">Releases and upgrading</a>; for 7.0, <a href="upgrade-7.html">Upgrade to 7.0</a>. Older notes describe nodes by the names and settings they had then.</p></section>
+<section id="781"><h2>7.8.1</h2>
+<p>Nothing to migrate from 7.8.0: two fixes (#379, #378).</p>
+<ul><li><strong>Heating room temperature:</strong> the heating node takes an independent room temperature from any device node’s temperature reading (°F converted), kept apart from the receiver’s, ignoring a multi-measurement device’s other readings quietly. Its warm-up rate is learned from it once wired; Room temperature frozen stays on the receiver’s temperature. Nothing new in Home Assistant. Unwired, nothing changes.</li>
+<li><strong>Fixed:</strong> the Shelly Gen1 temperature node takes a custom MQTT id with several levels (such as <code>house/boiler/probe</code>, topics <code>shellies/house/boiler/probe/…</code>), as a Gen1 device allows; ids with a wildcard, a space or an empty level are still refused.</li></ul>
+</section>
 <section id="780"><h2>7.8.0</h2>
 <p>Nothing to migrate from 7.7.0. Every new setting that changes what a node reports is empty by default, so nothing new is reported until it is set.</p>
 <ul><li><strong>Heating rates and the schedule:</strong> the heating node learns its warm-up rate (°C/h) from real runs, and shows the receiver’s scheduled setpoint and next change, as the zigbee2mqtt heating node now works them out from the receiver’s weekly schedule and sends them as a neutral schedule reading. The hot water node gives the last hygiene heat (with a new <strong>Hygiene at</strong> setting, no default), the hours since, the cylinder’s cool-down rate (water drawn left out) and its minimum and maximum today. All read-only, kept across restarts, and in Home Assistant, blank until known.</li>
