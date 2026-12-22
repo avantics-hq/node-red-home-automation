@@ -10,8 +10,8 @@
         // Minutes without a report before reporting is a problem; 0: never. A
         // node saved before it existed reads as 30.
         staleMinutes: {value: 30, validate: function (v) { return v === undefined || v === "" || (/^\d+(\.\d+)?$/.test(String(v).trim())); }},
-        // Hours a frozen room temperature means the thermostat link is lost. No default: empty is off.
-        linkLostAfterHours: {value: "", validate: function (v) {
+        // Hours an unchanged room temperature, while the receiver reports, counts as frozen. No default: empty is off.
+        frozenAfterHours: {value: "", validate: function (v) {
           if (v === undefined || v === "") return true;
           var h = Number(v);
           return /^\d+(\.\d+)?$/.test(String(v).trim()) && h > 0 && h <= 168;
@@ -49,7 +49,7 @@
 
 <script type="text/html" data-template-name="home-house-heating">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
-  <div class="form-row"><label for="node-input-linkLostAfterHours">Link lost after</label><input type="text" id="node-input-linkLostAfterHours" style="width:80px" placeholder="off"> hours of an unchanged room temperature (empty: off)</div>
+  <div class="form-row"><label for="node-input-frozenAfterHours">Frozen after</label><input type="text" id="node-input-frozenAfterHours" style="width:80px" placeholder="off"> hours of an unchanged room temperature (empty: off)</div>
   <div class="form-row"><label for="node-input-staleMinutes">Stale after</label><input type="text" id="node-input-staleMinutes" style="width:80px" placeholder="30"> minutes without a report (0: never)</div>
   <!-- include: publish-select -->
   <!-- include: broker-row -->
@@ -84,12 +84,13 @@
     <code>mode/state</code>, <code>boost/state</code> and <code>boost-minutes-left/state</code>, as a <b>Mode</b> sensor
     (auto, heat or off), a <b>Boost</b> binary sensor and a <b>Boost minutes left</b> sensor; each <code>None</code>
     (unknown) while the receiver hasn't said.</p>
-  <h3>Link lost after</h3>
+  <h3>Frozen after</h3>
   <p>Hours, with no default (empty: off). A receiver sends its room temperature when it changes by 0.1 °C and at least
-    hourly, so one that keeps reporting while that temperature hasn't moved for this long has a frozen reading: the usual
-    sign the thermostat isn't feeding it. Then <b>Thermostat link</b> is on and the status says <code>thermostat link lost</code>;
-    a 0.1 °C change clears it. It's unknown (blank) while off, offline, stale or not yet heard. <b>Room temperature last
-    changed</b> says when it last moved. Both are kept across restarts.</p>
+    hourly, so one that keeps reporting while that temperature hasn't moved for this long has a frozen reading: a stuck sensor,
+    flat batteries, or cached values; on a receiver fed by a separate thermostat, usually a lost thermostat-to-receiver link.
+    Then <b>Room temperature frozen</b> is on and the status says <code>room temperature frozen</code>; a 0.1 °C change clears
+    it. It's unknown (blank) while off, offline, stale or not yet heard. <b>Room temperature last changed</b> says when it last
+    moved. Both are kept across restarts.</p>
   <h3>On-time and cycles</h3>
   <p>How long the channel has been on today (reset at local midnight) and over the last 7 days, and how often it started
     today (off to on), from its running state, kept across restarts. Time is counted only while it's known: no more than

@@ -1,15 +1,17 @@
 "use strict";
 
 // Read-only figures from what a heating or hot water node already receives:
-// whether the thermostat still feeds the receiver (the heating node), and
-// how long each channel has been on and how often it started (both).
+// whether the room temperature is frozen (the heating node), and how long
+// each channel has been on and how often it started (both).
 //
-// Thermostat link: a receiver sends its room temperature when it changes by
-// 0.1 °C or more, and at least hourly, and Zigbee2MQTT repeats the whole
-// state on every message. So a receiver that keeps reporting while its room
-// temperature hasn't moved by 0.1 °C for hours has a frozen reading: the
-// usual sign the thermostat isn't feeding it. How long counts as lost is
-// the user's setting, with no default; until it's set the check is off.
+// Room temperature frozen: a receiver sends its room temperature when it
+// changes by 0.1 °C or more, and at least hourly, and Zigbee2MQTT repeats
+// the whole state on every message. So a receiver that keeps reporting
+// while its room temperature hasn't moved by 0.1 °C for hours has a frozen
+// reading: a stuck sensor, flat batteries, or cached values; on a receiver
+// fed by a separate thermostat, usually a lost thermostat-to-receiver link.
+// How long counts as frozen is the user's setting, with no default; until
+// it's set the check is off.
 //
 // On-time: time is credited between two known moments while the channel
 // runs, and never more than the node's Stale after past the last report:
@@ -25,7 +27,7 @@ export const TEMPERATURE_STEP_C = 0.1;
 // Days kept: today and the six before it.
 export const DAYS_KEPT = 7;
 
-export interface LinkWatch {
+export interface TemperatureWatch {
   // The room temperature as of its last change, when that was, and when it
   // was first seen (what "unchanged" is measured from before any change).
   value: number | null;
@@ -33,8 +35,8 @@ export interface LinkWatch {
   since: string | null;
 }
 
-export function restoreLink(saved: unknown): LinkWatch {
-  const value = saved && typeof saved === "object" ? saved as Partial<LinkWatch> : {};
+export function restoreTemperatureWatch(saved: unknown): TemperatureWatch {
+  const value = saved && typeof saved === "object" ? saved as Partial<TemperatureWatch> : {};
   return {
     value: typeof value.value === "number" ? value.value : null,
     changedAt: typeof value.changedAt === "string" ? value.changedAt : null,
@@ -44,35 +46,35 @@ export function restoreLink(saved: unknown): LinkWatch {
 
 // A room temperature reported at `at`. The same value again (a report, or a
 // cached state sent again) changes nothing.
-export function watchTemperature(link: LinkWatch, temperatureC: number, at: string): LinkWatch {
-  if (link.value === null) return {value: temperatureC, changedAt: null, since: at};
+export function watchTemperature(watch: TemperatureWatch, temperatureC: number, at: string): TemperatureWatch {
+  if (watch.value === null) return {value: temperatureC, changedAt: null, since: at};
   // Within a rounding error of the receiver's own step.
-  if (Math.abs(temperatureC - link.value) < TEMPERATURE_STEP_C - 1e-9) return link;
-  return {value: temperatureC, changedAt: at, since: link.since ?? at};
+  if (Math.abs(temperatureC - watch.value) < TEMPERATURE_STEP_C - 1e-9) return watch;
+  return {value: temperatureC, changedAt: at, since: watch.since ?? at};
 }
 
-// Whether the link is lost: true once the receiver, reporting, hasn't moved
-// its room temperature for lostAfterMs; false while it has; null with the
+// Whether the room temperature is frozen: true once the receiver, reporting,
+// hasn't moved it for frozenAfterMs; false while it has; null with the
 // check off, before a temperature, or while reporting isn't known to be
 // fine (offline, stale, not yet heard).
-export function linkLost(link: LinkWatch, nowMs: number, lostAfterMs: number | null, reportingProblem: boolean | null): boolean | null {
-  if (lostAfterMs === null || reportingProblem !== false || link.value === null) return null;
-  const from = Date.parse(link.changedAt ?? link.since ?? "");
+export function temperatureFrozen(watch: TemperatureWatch, nowMs: number, frozenAfterMs: number | null, reportingProblem: boolean | null): boolean | null {
+  if (frozenAfterMs === null || reportingProblem !== false || watch.value === null) return null;
+  const from = Date.parse(watch.changedAt ?? watch.since ?? "");
   if (!Number.isFinite(from)) return null;
-  return nowMs - from >= lostAfterMs;
+  return nowMs - from >= frozenAfterMs;
 }
 
-export function linkRecheckAt(link: LinkWatch, lostAfterMs: number | null): number | null {
-  if (lostAfterMs === null || link.value === null) return null;
-  const from = Date.parse(link.changedAt ?? link.since ?? "");
-  return Number.isFinite(from) ? from + lostAfterMs : null;
+export function frozenRecheckAt(watch: TemperatureWatch, frozenAfterMs: number | null): number | null {
+  if (frozenAfterMs === null || watch.value === null) return null;
+  const from = Date.parse(watch.changedAt ?? watch.since ?? "");
+  return Number.isFinite(from) ? from + frozenAfterMs : null;
 }
 
-// Link lost after, in hours: no default (empty: off), more than 0, a week at most.
-export function linkLostAfterSetting(value: unknown): number | null {
+// Frozen after, in hours: no default (empty: off), more than 0, a week at most.
+export function frozenAfterSetting(value: unknown): number | null {
   if (value === undefined || value === null || (typeof value === "string" && value.trim() === "")) return null;
   const hours = Number(value);
-  if (!Number.isFinite(hours) || hours <= 0 || hours > 168) throw new Error("Link lost after must be hours, more than 0 and at most 168, or empty for off");
+  if (!Number.isFinite(hours) || hours <= 0 || hours > 168) throw new Error("Frozen after must be hours, more than 0 and at most 168, or empty for off");
   return hours;
 }
 

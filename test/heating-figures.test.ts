@@ -1,11 +1,11 @@
 "use strict";
 
-// Read-only heating figures (lib/heating-figures.ts): the thermostat link,
+// Read-only heating figures (lib/heating-figures.ts): the room temperature frozen,
 // and on-time and cycles. UK time, for midnight and the clock changes.
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {linkLost, linkLostAfterSetting, linkRecheckAt, observeRunning, restoreRuntime, runtimeFigures, runtimeUnknown, watchTemperature, type LinkWatch, type Runtime} from "../lib/heating-figures";
+import {temperatureFrozen, frozenAfterSetting, frozenRecheckAt, observeRunning, restoreRuntime, runtimeFigures, runtimeUnknown, watchTemperature, type TemperatureWatch, type Runtime} from "../lib/heating-figures";
 
 function ukTime(t: {after(fn: () => void): void}) {
   const before = process.env.TZ;
@@ -19,32 +19,32 @@ function ukTime(t: {after(fn: () => void): void}) {
 const HOUR = 3_600_000;
 const at = (iso: string) => Date.parse(iso);
 
-test("thermostat link: lost after N hours of a frozen room temperature while reporting; back on a 0.1 °C change; off when unset; unknown unless reporting is fine", () => {
+test("room temperature frozen: after N hours unchanged while reporting; clear on a 0.1 °C change; off when unset; unknown unless reporting is fine", () => {
   const lostAfter = 6 * HOUR;
-  let link: LinkWatch = {value: null, changedAt: null, since: null};
+  let link: TemperatureWatch = {value: null, changedAt: null, since: null};
   link = watchTemperature(link, 18.42, "2026-12-22T06:00:00.000Z");
   // Reported again unchanged (hourly, or a cached state sent again): no change.
   link = watchTemperature(link, 18.42, "2026-12-22T07:00:00.000Z");
   link = watchTemperature(link, 18.46, "2026-12-22T08:00:00.000Z");
   assert.deepEqual(link, {value: 18.42, changedAt: null, since: "2026-12-22T06:00:00.000Z"}, "0.04 °C isn't a change");
-  assert.equal(linkLost(link, at("2026-12-22T11:59:59.000Z"), lostAfter, false), false);
-  assert.equal(linkLost(link, at("2026-12-22T12:00:00.000Z"), lostAfter, false), true, "6 hours unchanged since first seen");
-  assert.equal(linkRecheckAt(link, lostAfter), at("2026-12-22T12:00:00.000Z"));
+  assert.equal(temperatureFrozen(link, at("2026-12-22T11:59:59.000Z"), lostAfter, false), false);
+  assert.equal(temperatureFrozen(link, at("2026-12-22T12:00:00.000Z"), lostAfter, false), true, "6 hours unchanged since first seen");
+  assert.equal(frozenRecheckAt(link, lostAfter), at("2026-12-22T12:00:00.000Z"));
   // Off, offline or stale, or not yet heard: not known.
-  assert.equal(linkLost(link, at("2026-12-22T13:00:00.000Z"), null, false), null);
-  assert.equal(linkLost(link, at("2026-12-22T13:00:00.000Z"), lostAfter, true), null);
-  assert.equal(linkLost(link, at("2026-12-22T13:00:00.000Z"), lostAfter, null), null);
-  assert.equal(linkLost({value: null, changedAt: null, since: null}, at("2026-12-22T13:00:00.000Z"), lostAfter, false), null);
+  assert.equal(temperatureFrozen(link, at("2026-12-22T13:00:00.000Z"), null, false), null);
+  assert.equal(temperatureFrozen(link, at("2026-12-22T13:00:00.000Z"), lostAfter, true), null);
+  assert.equal(temperatureFrozen(link, at("2026-12-22T13:00:00.000Z"), lostAfter, null), null);
+  assert.equal(temperatureFrozen({value: null, changedAt: null, since: null}, at("2026-12-22T13:00:00.000Z"), lostAfter, false), null);
   // A 0.1 °C change brings it back; small drifts add up from the last change.
   link = watchTemperature(link, 18.52, "2026-12-22T13:00:00.000Z");
   assert.deepEqual([link.value, link.changedAt], [18.52, "2026-12-22T13:00:00.000Z"]);
-  assert.equal(linkLost(link, at("2026-12-22T13:00:00.000Z"), lostAfter, false), false);
+  assert.equal(temperatureFrozen(link, at("2026-12-22T13:00:00.000Z"), lostAfter, false), false);
   link = watchTemperature(link, 18.58, "2026-12-22T14:00:00.000Z");
   link = watchTemperature(link, 18.63, "2026-12-22T15:00:00.000Z");
   assert.equal(link.changedAt, "2026-12-22T15:00:00.000Z", "0.11 °C from the last change");
   // The setting: no default.
-  assert.deepEqual([linkLostAfterSetting(undefined), linkLostAfterSetting(""), linkLostAfterSetting("6"), linkLostAfterSetting(0.5)], [null, null, 6, 0.5]);
-  for (const bad of ["0", "-1", "169", "soon"]) assert.throws(() => linkLostAfterSetting(bad), /Link lost after/);
+  assert.deepEqual([frozenAfterSetting(undefined), frozenAfterSetting(""), frozenAfterSetting("6"), frozenAfterSetting(0.5)], [null, null, 6, 0.5]);
+  for (const bad of ["0", "-1", "169", "soon"]) assert.throws(() => frozenAfterSetting(bad), /Frozen after/);
 });
 
 test("on-time and cycles: credited while on, split at midnight, a clock change's day 23 hours; gaps past Stale after and offline unknown; restart", (t) => {

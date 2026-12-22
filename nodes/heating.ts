@@ -8,7 +8,7 @@ import {channelNode} from "./heating-channel";
 
 export = channelNode({
   type: "home-house-heating",
-  link: true,
+  watchTemperature: true,
   channel: "heat",
   name: "heating",
   label: "Heating",

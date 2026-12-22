@@ -70,7 +70,7 @@
     "wires": [
       []
     ],
-    "linkLostAfterHours": "6"
+    "frozenAfterHours": "6"
   },
   {
     "id": "example-heating-hot-water",
