@@ -50,6 +50,11 @@
 <li><strong>Judge freshness by the time.</strong><p>Use <code>observedAt</code> as the reading’s time: compare it with the consumer’s own start, or a maximum age, and show how old it is.</p></li>
 <li><strong>Don’t take a replay for a reading.</strong><p>Device nodes don’t pass a retained or replayed message on as a reading: it is from before, and the device’s next reading follows.</p></li>
 </ul>
-<p>The <a href="node-shelly-gen1-temperature.html">Shelly Gen1 temperature</a> node sends readings this way, and the <a href="node-hot-water.html">hot water</a> node’s cylinder temperature input takes them.</p></section>
+<p>The <a href="node-shelly-gen1-temperature.html">Shelly Gen1 temperature</a> and <a href="node-awair-element.html">Awair Element</a> nodes send readings this way. A temperature reading is taken by:</p>
+<ul>
+<li>the <a href="node-hot-water.html">hot water</a> node, as its cylinder’s temperature;</li>
+<li>the <a href="node-heating.html#room-sensor">heating</a> node, as an independent room temperature, ignoring a device’s other measurements quietly;</li>
+<li>the <a href="node-cover-comfort-policy.html">cover comfort</a> policy, as a room or outdoor temperature (its sources <code>room-temperature</code> and <code>outdoor-temperature</code>).</li>
+</ul></section>
 <section id="why"><h2>Why this shape</h2><p>The package’s device-owner readings use <code>{kind: "observed", …, observedAt}</code> under a key of their own, for a node that owns one device. Sensor readings feed policies that already take <code>{source, payload}</code>; extending that shape with fields keeps every existing producer and consumer working. The two may converge in a later major version.</p></section>
 <p class="caption">Sources: lib/readings.ts, test/readings.test.ts, lib/heating-reporting.ts (the cylinder input).</p>

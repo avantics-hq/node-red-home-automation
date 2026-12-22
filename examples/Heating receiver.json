@@ -3,7 +3,7 @@
     "id": "example-heating-comment",
     "type": "comment",
     "name": "Heating receiver example",
-    "info": "A Zigbee2MQTT heating receiver, read-only: its heating on output 1 and hot water on output 2. Choose your broker and set the receiver's friendly name. Its status shows how often it reports. The heating and hot water nodes follow each channel; set their Publish for Home Assistant's Last reported and reporting sensors. The shelly gen1 temperature node reads a cylinder probe on a Shelly Gen1 temperature add-on into the hot water node: set its MQTT id and probe.",
+    "info": "A Zigbee2MQTT heating receiver, read-only: its heating on output 1 and hot water on output 2. Choose your broker and set the receiver's friendly name. Its status shows how often it reports. The heating and hot water nodes follow each channel; set their Publish for Home Assistant's Last reported and reporting sensors. The shelly gen1 temperature node reads a cylinder probe on a Shelly Gen1 temperature add-on into the hot water node: set its MQTT id and probe. An Awair Element (or any device node that sends a temperature reading) wired into the heating node gives it an independent room temperature.",
     "x": 170,
     "y": 40,
     "wires": []
@@ -101,6 +101,20 @@
     "wires": [
       [
         "example-heating-hot-water"
+      ]
+    ]
+  },
+  {
+    "id": "example-heating-room-sensor",
+    "type": "home-device-awair-element",
+    "name": "Room sensor",
+    "host": "192.0.2.20",
+    "pollSeconds": "60",
+    "x": 240,
+    "y": 320,
+    "wires": [
+      [
+        "example-heating-heating"
       ]
     ]
   },

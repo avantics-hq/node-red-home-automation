@@ -97,6 +97,14 @@
     <b>Stale after</b> past the last report, and none while the receiver is offline, which is counted neither on nor off. A day of
     a clock change is 23 or 25 hours. With a Broker: <b>Heating on today</b> (min), <b>Heating on 7 days</b> (h) and
     <b>Heating cycles today</b>, blank until known. The status adds <code>2h 10m on today, 3 cycles</code> once there's any.</p>
+  <h3>A room temperature from a sensor</h3>
+  <p>Optional, on its input: a readings contract temperature, <code>{source: "temperature", payload, unit, observedAt}</code>,
+    or its availability, from any device node. It's kept apart from the receiver's room temperature: passed on as
+    <code>roomTemperatureC</code>, <code>roomObservedAt</code> and <code>roomAvailable</code> once a sensor is wired, and shown as
+    <code>room 21.4°C at 12:04</code>. Fahrenheit is converted, other units refused; a device's other measurements (humidity,
+    co2, voc, pm25, air-quality-score) are ignored quietly. Never back in time; stale after <b>Stale after</b>. Room
+    temperature frozen stays on the receiver's temperature; the warm-up rate is learned from the sensor once one has given a
+    reading. Nothing new in Home Assistant: the sensor's own node already gives it the temperature.</p>
   <h3>Warm-up and schedule</h3>
   <p><b>Heating warm-up rate</b> (°C/h): learned from real runs while the heating runs, each run's rise to its peak over the
     time to it, at least 1 °C over 30 minutes; the median of recent runs, once there are 3. <b>Scheduled setpoint</b> and
