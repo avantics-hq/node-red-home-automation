@@ -1,11 +1,15 @@
 <!--{
  "title": "Release history",
  "lead": "Every release's notes, newest first, as written when it came out: what changed, and what to do when updating from the one before.",
- "description": "The notes of every release from 3.0.1 to 7.8.1: changes, fixes and what to do when updating.",
+ "description": "The notes of every release from 3.0.1 to 7.9.0: changes, fixes and what to do when updating.",
  "htmlTitle": "Release history · Node-RED Home Automation"
 }-->
 <div class="meta"><span class="tag">Project</span><a class="tag" href="releases.html">Releases and upgrading →</a><a class="tag" href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub release notes ↗</a></div>
 <section id="about"><h2>About these notes</h2><p>Each release’s notes, newest first, as written when it came out. For what each major version asks of you, step by step, start at <a href="releases.html">Releases and upgrading</a>; for 7.0, <a href="upgrade-7.html">Upgrade to 7.0</a>. Older notes describe nodes by the names and settings they had then.</p></section>
+<section id="790"><h2>7.9.0</h2>
+<p>Nothing to migrate from 7.8.1. The heating and hot water nodes gain a second output, for their controls’ requests; it sends nothing until a Home Assistant control is used.</p>
+<ul><li><strong>Heating controls through Node-RED:</strong> the zigbee2mqtt heating node takes requests on its input (a mode, a setpoint, a boost or ending one) and sets the receiver with one Zigbee2MQTT setting each, confirmed only from a fresh read-back, sent again a bounded number of times, and otherwise failed visibly; with no request it only reads. The heating and hot water nodes add Home Assistant controls, always announced: Mode, Setpoint (heating), Boost 30 and 60 min and End boost. Each press is a request on their new second output, for the zigbee2mqtt heating node, and its result shows on their status. Wire it, then disable or hide the receiver’s own Zigbee2MQTT climate entities in Home Assistant, so only one path commands the receiver. Nothing decides on its own yet.</li></ul>
+</section>
 <section id="781"><h2>7.8.1</h2>
 <p>Nothing to migrate from 7.8.0: two fixes (#379, #378).</p>
 <ul><li><strong>Heating room temperature:</strong> the heating node takes an independent room temperature from any device node’s temperature reading (°F converted), kept apart from the receiver’s, ignoring a multi-measurement device’s other readings quietly. Its warm-up rate is learned from it once wired; Room temperature frozen stays on the receiver’s temperature. Nothing new in Home Assistant. Unwired, nothing changes.</li>
