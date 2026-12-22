@@ -49,7 +49,11 @@ export function normaliseShellyGen1TemperatureConfig(config: {deviceId?: unknown
   if (unit !== "celsius" && unit !== "fahrenheit") throw new Error("the unit is celsius or fahrenheit");
   const deviceId = String(config.deviceId ?? "").trim();
   if (!deviceId) throw new Error("the device's MQTT id is required (its topics are shellies/<id>/...)");
-  if (/[+#/\s]/.test(deviceId)) throw new Error("the device's MQTT id can't contain /, +, # or spaces");
+  // A custom id may have several levels (a/b/c, topics shellies/a/b/c/...),
+  // but not a wildcard, a space, or an empty level.
+  if (/[+#\s]/.test(deviceId) || deviceId.split("/").some((level) => level === "")) {
+    throw new Error("the device's MQTT id can't contain +, # or spaces, or an empty level (a leading, trailing or doubled /)");
+  }
   const probe = String(config.probe ?? "0").trim();
   if (/^[0-4]$/.test(probe)) return {deviceId, probe: {index: Number(probe)}, unit};
   if (HW_ID.test(probe)) return {deviceId, probe: {hwId: probe.toLowerCase()}, unit};

@@ -19,7 +19,10 @@ test("settings: an MQTT id and a probe by index (0-4) or hardware ID; its topics
   assert.deepEqual(normaliseShellyGen1TemperatureConfig({deviceId: " boiler-probe ", probe: hw(1).toUpperCase()}),
     {deviceId: "boiler-probe", probe: {hwId: hw(1)}, unit: "celsius"});
   assert.deepEqual(normaliseShellyGen1TemperatureConfig({deviceId: "x"}).probe, {index: 0}, "probe 0 when not set");
-  for (const bad of [{probe: "0"}, {deviceId: "a/b"}, {deviceId: "a+"}, {deviceId: "ok", probe: "5"}, {deviceId: "ok", probe: "28fa"}]) {
+  // A multi-level id: a custom MQTT id may have several levels (#379).
+  assert.deepEqual(normaliseShellyGen1TemperatureConfig({deviceId: "house/boiler/probe", probe: "0"}).deviceId, "house/boiler/probe");
+  for (const bad of [{probe: "0"}, {deviceId: "a+"}, {deviceId: "a/#"}, {deviceId: "a b"}, {deviceId: "/a"}, {deviceId: "a/"}, {deviceId: "a//b"},
+    {deviceId: "ok", probe: "5"}, {deviceId: "ok", probe: "28fa"}]) {
     assert.throws(() => normaliseShellyGen1TemperatureConfig(bad), Error, JSON.stringify(bad));
   }
   assert.deepEqual(shellyGen1TemperatureTopics({deviceId: "d1", probe: {index: 0}, unit: "celsius"}), {base: "shellies/d1", online: "shellies/d1/online", value: "shellies/d1/ext_temperature/0"});
@@ -118,5 +121,22 @@ test("in fahrenheit: the probe's °C converted, sent with unit fahrenheit and sh
   const sent = (node.sent as Array<Array<Array<Record<string, unknown>>>>).flatMap((envelope) => envelope[0] ?? []);
   assert.deepEqual(sent.at(-1), {topic: "boiler-probe", source: "temperature", payload: 123.08, unit: "fahrenheit", observedAt: new Date().toISOString()});
   assert.equal((node.statuses.at(-1) as {text: string}).text, "123.08°F at 12:04");
+  assert.deepEqual(broker.published, []);
+});
+
+test("a multi-level MQTT id: its probe and online topics under every level, read and online as for one level (#379)", async (t) => {
+  t.mock.timers.enable({apis: ["Date"], now: new Date(2026, 11, 22, 12, 4).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-shelly-levels", broker);
+  const node = new (runtime(registerShellyGen1Temperature).Constructor)({id: "probe-levels", deviceId: "house/boiler/probe", probe: "0", broker: "broker-shelly-levels"});
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, []);
+  assert.deepEqual([...broker.subscriptions.keys()].sort(), ["shellies/house/boiler/probe/ext_temperature/0", "shellies/house/boiler/probe/online"]);
+  broker.connect();
+  await settle();
+  broker.deliver("shellies/house/boiler/probe/ext_temperature/0", "51.5");
+  broker.deliver("shellies/house/boiler/probe/online", "false", true);
+  const sent = (node.sent as Array<Array<Array<Record<string, unknown>>>>).flatMap((envelope) => envelope[0] ?? []);
+  assert.deepEqual(sent.map(({topic, payload, available}) => [topic, payload, available]), [["house/boiler/probe", 51.5, undefined], ["house/boiler/probe", null, false]]);
   assert.deepEqual(broker.published, []);
 });
