@@ -10,6 +10,13 @@
         // Minutes without a report before reporting is a problem; 0: never. A
         // node saved before it existed reads as 30.
         staleMinutes: {value: 30, validate: function (v) { return v === undefined || v === "" || (/^\d+(\.\d+)?$/.test(String(v).trim())); }},
+        // °C at which the cylinder is ready, 20 to 80. No default: empty
+        // (the default) says no readiness at all.
+        readyAtC: {value: "", validate: function (v) {
+          if (v === undefined || v === "") return true;
+          var c = Number(v);
+          return /^\d+(\.\d+)?$/.test(String(v).trim()) && c >= 20 && c <= 80;
+        }},
         // Home Assistant, through its Broker: off until chosen.
         homeAssistant: {value: "off"},
         broker: {value: "", type: "mqtt-broker", required: false},
@@ -43,6 +50,7 @@
 
 <script type="text/html" data-template-name="home-house-hot-water">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
+  <div class="form-row"><label for="node-input-readyAtC">Ready at</label><input type="text" id="node-input-readyAtC" style="width:80px" placeholder="none"> °C at the cylinder probe (empty: none)</div>
   <div class="form-row"><label for="node-input-staleMinutes">Stale after</label><input type="text" id="node-input-staleMinutes" style="width:80px" placeholder="30"> minutes without a report (0: never)</div>
   <!-- include: publish-select -->
   <!-- include: broker-row -->
@@ -89,6 +97,16 @@
     (auto, heat or off), a <b>Boost</b> binary sensor and a <b>Boost minutes left</b> sensor; each <code>None</code>
     (unknown) while the receiver hasn't said. And a <b>Cylinder temperature</b> sensor (°C), on <code>cylinder-temperature/state</code>: <code>None</code> until the
     probe's first reading.</p>
+  <h3>Ready at</h3>
+  <p>Empty by default: no readiness is said. Set it (20 to 80 °C) and, with a cylinder probe, it says when the hot water will be
+    ready: <code>ready</code>, or, an
+    estimate while it heats, <code>ready in ~25 min</code> or <code>ready at ~07:40</code>, and in Home Assistant a <b>Hot water
+    ready at</b> timestamp (<code>None</code> when it can't say or it's ready) and a <b>Hot water ready</b> binary sensor. It
+    learns the cylinder's heat-up rate from runs of hot water: the rise to the run's highest reading over the time to it, so
+    the level part once the cylinder is hot doesn't count, at least 3 °C over at least 10 minutes. It uses the median of the
+    last 10, which absorbs runs slowed by water drawn or by the boiler heating the house too, and needs 3 first. No estimate while the probe is unavailable or its reading over 10 minutes old, the
+    receiver is offline, or it isn't heating and is below Ready at. It learns even while Ready at is empty, and keeps what it
+    learns in its context. The two ready sensors are always there, blank (unknown) while Ready at is empty or nothing can be said.</p>
   <h3>Stale after</h3>
   <p>Minutes without a report before its reporting is a problem (default 30; 0: never), checked on its own timer. It
     proves the receiver reported, not that a value is new: Zigbee2MQTT sends the whole cached state each time. With
