@@ -729,7 +729,7 @@ test("hot water ready (7.8): learned from real reheats, estimated on its status 
   assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
 });
 
-test("hot water ready with Ready at unset (7.8): no readiness on its status, no ready sensors announced, but it learns; set, it estimates at once", async (t) => {
+test("hot water ready with Ready at unset (7.8): no readiness on its status, its ready sensors announced but blank, and it learns; set, it estimates at once", async (t) => {
   t.mock.timers.enable({apis: ["Date", "setTimeout"], now: new Date(2026, 11, 21, 6, 0).getTime()});
   const broker = fakeBroker();
   builtNodes.set("broker-ready-unset", broker);
@@ -752,15 +752,17 @@ test("hot water ready with Ready at unset (7.8): no readiness on its status, no 
     await running(false);
     t.mock.timers.tick(60 * 60_000);
   }
-  // Unset: nothing said of readiness, whatever the temperature; no ready sensors.
+  // Unset: nothing said of readiness, whatever the temperature; its ready sensors announced, blank.
   await running(true);
   await probe(40);
   assert.doesNotMatch(status(), /ready/);
   await probe(60);
   assert.doesNotMatch(status(), /ready/);
-  // (Their topics are only cleared, empty, in case they were announced before Ready at was emptied.)
-  const readyTopics = broker.published.filter(({topic}) => /hot_water_ready(_at)?\/config$/.test(topic) || /\/ready(-at)?\/state$/.test(topic));
-  assert.ok(readyTopics.every(({payload}) => payload === ""), JSON.stringify(readyTopics));
+  const last = (topic: string) => broker.published.filter((message) => message.topic === topic).at(-1)?.payload;
+  for (const config of ["homeassistant/sensor/nrha_hot-water-unset_hot_water_ready_at/config", "homeassistant/binary_sensor/nrha_hot-water-unset_hot_water_ready/config"]) {
+    assert.ok(last(config), `${config} announced`);
+  }
+  assert.deepEqual([last("home/house/hot-water/ready-at/state"), last("home/house/hot-water/ready/state")], ["None", "None"]);
   // It learned meanwhile: set Ready at, and the next heat is estimated at once.
   await close(water);
   water = new Constructor({...config, readyAtC: "50"});

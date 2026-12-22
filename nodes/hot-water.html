@@ -106,7 +106,7 @@
     the level part once the cylinder is hot doesn't count, at least 3 °C over at least 10 minutes. It uses the median of the
     last 10, which absorbs runs slowed by water drawn or by the boiler heating the house too, and needs 3 first. No estimate while the probe is unavailable or its reading over 10 minutes old, the
     receiver is offline, or it isn't heating and is below Ready at. It learns even while Ready at is empty, and keeps what it
-    learns in its context; the two ready sensors are announced only once Ready at is set.</p>
+    learns in its context. The two ready sensors are always there, blank (unknown) while Ready at is empty or nothing can be said.</p>
   <h3>Stale after</h3>
   <p>Minutes without a report before its reporting is a problem (default 30; 0: never), checked on its own timer. It
     proves the receiver reported, not that a value is new: Zigbee2MQTT sends the whole cached state each time. With

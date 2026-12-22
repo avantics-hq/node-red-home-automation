@@ -111,7 +111,6 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           name: spec.name,
           label: spec.label,
           cylinder: spec.cylinder === true,
-          ready: readyAtC !== undefined,
           publishState: publish.publishState,
           discovery: publish.discovery,
           discoveryPrefix: discoveryPrefixSetting(config.discoveryPrefix),
@@ -133,8 +132,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       // Its two entities, through its Broker: announced on each connect from its context.
       const lifecycle = publishingSide(RED, node, broker, {
         retainedTopics: () => heatingRetainedTopics(publishing),
-        // Every topic it could publish, the ready sensors included, so ones announced before Ready at was cleared go.
-        possible: {owner: publishing, topics: () => publishesState(publishing) ? heatingRetainedTopics({...publishing, publishState: true, discovery: true, ready: publishing.cylinder}) : []},
+        possible: {owner: publishing, topics: () => publishesState(publishing) ? heatingRetainedTopics({...publishing, publishState: true, discovery: true}) : []},
         starting: () => heatingStartingOutputs(publishing, shownNow()),
         stopping: () => heatingStoppingOutputs(publishing),
         startupMessage: {source: "startup"},

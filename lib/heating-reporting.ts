@@ -231,10 +231,10 @@ export function transitionChannelReport(saved: Partial<ChannelReport> | undefine
 export interface HeatingPublishingConfig extends OptInPublishingConfig {
   name: "heating" | "hot-water";
   label: string;
-  // A Cylinder temperature sensor too (the hot water node).
+  // A Cylinder temperature sensor too, and Hot water ready at and Hot water
+  // ready (the hot water node): always announced, blank (None) without a
+  // value, so entities never come and go with a setting.
   cylinder?: boolean;
-  // Hot water ready at and Hot water ready too: only once Ready at is set.
-  ready?: boolean;
 }
 
 const topic = (config: HeatingPublishingConfig, path: string) => homeTopic(config, config.name, path);
@@ -284,9 +284,10 @@ export function heatingDiscovery(config: HeatingPublishingConfig): RetainedText[
       state_class: "measurement",
       unit_of_measurement: "°C",
       state_topic: cylinderTemperatureTopic(config)
-    }})] : []),
-    // When it estimates the cylinder will be ready, and whether it is: once Ready at is set.
-    ...(config.cylinder && config.ready ? [discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_ready_at`, name: "Hot water ready at", fields: {
+    }}),
+    // When it estimates the cylinder will be ready, and whether it is: None
+    // while Ready at is empty or nothing can be said.
+    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_ready_at`, name: "Hot water ready at", fields: {
       device_class: "timestamp",
       state_topic: readyAtTopic(config)
     }}),
@@ -308,8 +309,8 @@ export function heatingStateOutputs(config: HeatingPublishingConfig, report: Sho
     retainedText(heatingReportingTopic(config), report.problem === true ? "ON" : report.problem === false ? "OFF" : "None"),
     // "None" for what it hasn't said: Home Assistant's unknown, for sensors and binary sensors alike.
     ...modeOutputs(config, report.reading),
-    ...(config.cylinder ? [retainedText(cylinderTemperatureTopic(config), cylinderFields(report).cylinderTemperatureC === null ? "None" : String(report.cylinder!.temperatureC))] : []),
-    ...(config.cylinder && config.ready ? [retainedText(readyAtTopic(config), report.readiness?.state === "heating" ? report.readiness.readyAt : "None"),
+    ...(config.cylinder ? [retainedText(cylinderTemperatureTopic(config), cylinderFields(report).cylinderTemperatureC === null ? "None" : String(report.cylinder!.temperatureC)),
+      retainedText(readyAtTopic(config), report.readiness?.state === "heating" ? report.readiness.readyAt : "None"),
       retainedText(readyTopic(config), readyShown(report.readiness))] : [])
   ];
 }
@@ -346,8 +347,7 @@ const heating = publishingNode<ShownReport, HeatingPublishingConfig>({
   entries: heatingDiscovery,
   availabilityTopic: heatingAvailabilityTopic,
   stateTopics: (config) => [heatingLastReportedTopic(config), heatingReportingTopic(config), heatingModeTopic(config), heatingBoostTopic(config),
-    heatingBoostMinutesTopic(config), ...(config.cylinder ? [cylinderTemperatureTopic(config)] : []),
-    ...(config.cylinder && config.ready ? [readyAtTopic(config), readyTopic(config)] : [])],
+    heatingBoostMinutesTopic(config), ...(config.cylinder ? [cylinderTemperatureTopic(config), readyAtTopic(config), readyTopic(config)] : [])],
   stateOutputs: heatingStateOutputs
 });
 
