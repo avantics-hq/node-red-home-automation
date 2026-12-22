@@ -1,8 +1,10 @@
 "use strict";
 
 // A Zigbee2MQTT heating receiver (lib/z2m-heating.ts) as a device node:
-// read-only, its heating channel on output 1 and its hot water channel on
-// output 2.
+// its heating channel on output 1 and its hot water channel on output 2,
+// readings and the results of requests. It sets the receiver only for a
+// request on its input (lib/z2m-heating-requests.ts), confirmed by reading
+// it back.
 
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {CHANNELS, heatingStatus, normaliseZ2mHeatingConfig, transitionZ2mHeating, z2mHeatingTopics, type Z2mHeatingConfig, type Z2mHeatingEvent, type Z2mHeatingState} from "../lib/z2m-heating";
@@ -11,6 +13,7 @@ import {invalidConfig, onInput, runReducer, type InputMessage, type Send} from "
 import {deadlineTimer} from "./deadline-timer";
 import {deviceBroker, deviceSide} from "./device-side";
 import {scheduleRecheckAt} from "../lib/weekly-schedule";
+import {requestsWakeAt} from "../lib/z2m-heating-requests";
 import {inputNotice} from "./input-notice";
 import type {BrokerNode} from "./mqtt-broker-link";
 
@@ -40,17 +43,24 @@ const registerZ2mHeating: NodeInitializer = (RED) => {
 
     function process(event: Z2mHeatingEvent, send: Send) {
       const result = runReducer(node, trace, (saved: Partial<Z2mHeatingState> | undefined, now) => transitionZ2mHeating(saved, event, receiver, now));
-      // Only ever a get: it reads, and never sets.
+      // Gets, and a set only for a request.
       side.publish(result.publications);
-      if (result.readings.length) {
+      if (result.refused !== null) {
+        tell("request-refused", `a heating request was refused: ${result.refused}`, "request refused", {reason: result.refused});
+      }
+      if (result.readings.length || result.results.length) {
         send(CHANNELS.map((channel) => {
-          const mine = result.readings.filter((reading) => reading.channel === channel);
-          return mine.length ? mine.map((heating) => ({topic: receiver.friendlyName, payload: heating.kind === "observed" ? heating.running
-            : heating.kind === "availability" ? heating.online : heating.kind === "schedule" ? heating.currentSetpointC : undefined, heating})) : null;
+          const mine = [
+            ...result.readings.filter((reading) => reading.channel === channel).map((heating) => ({topic: receiver.friendlyName, payload: heating.kind === "observed" ? heating.running
+              : heating.kind === "availability" ? heating.online : heating.kind === "schedule" ? heating.currentSetpointC : undefined, heating})),
+            ...result.results.filter((heating) => heating.channel === channel).map((heating) => ({topic: receiver.friendlyName, payload: heating.outcome, heating}))
+          ];
+          return mine.length ? mine : null;
         }));
       }
-      // Its schedules' next change (or midnight): said again then, with no message.
-      const due = Math.min(...CHANNELS.map((channel) => result.state.schedules[channel] ? scheduleRecheckAt(result.state.schedules[channel]!, Date.now()) ?? Infinity : Infinity));
+      // Its schedules' next change (or midnight), and a request's next read-back or deadline: acted on then, with no message.
+      const due = Math.min(requestsWakeAt(result.state) ?? Infinity,
+        ...CHANNELS.map((channel) => result.state.schedules[channel] ? scheduleRecheckAt(result.state.schedules[channel]!, Date.now()) ?? Infinity : Infinity));
       scheduleTimer.at(Number.isFinite(due) ? due : null);
       const status = heatingStatus(result.state, (at) => formatClock(new Date(at).getHours() * 60 + new Date(at).getMinutes()));
       node.status({fill: status.fill, shape: status.fill === "grey" ? "ring" : "dot", text: status.text});
@@ -65,11 +75,16 @@ const registerZ2mHeating: NodeInitializer = (RED) => {
     const scheduleTimer = deadlineTimer(node, () => process({kind: "tick"}, node.send.bind(node)));
     process({kind: "start"}, node.send.bind(node));
 
-    onInput(node, (msg: InputMessage) => {
+    onInput(node, (msg: InputMessage, send: Send) => {
       // Zigbee2MQTT's messages come from the broker: an MQTT in node wired in changes nothing.
       if (side.fromBroker(msg)) return;
-      tell("input-not-used", "a zigbee2mqtt heating node takes no input: it reads the receiver itself, through its Broker, and never sets it",
-        "input not used");
+      const heating = msg.heating;
+      if (heating && typeof heating === "object" && (heating as {kind?: unknown}).kind === "request") {
+        process({kind: "request", request: heating as Record<string, unknown>}, send);
+        return;
+      }
+      tell("input-not-used", "a zigbee2mqtt heating node takes only requests on its input, msg.heating {kind: \"request\", ...}: it reads the receiver itself, " +
+        "through its Broker", "input not used");
     });
   }
 

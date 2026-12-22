@@ -33,6 +33,10 @@
 <p>Each <a href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub Release</a> also attaches the package tarball and its SHA-256 checksum, which <strong>Manage palette → Install → Upload module</strong> accepts.</p>
 </section>
 <section id="v7"><h2>Version 7</h2>
+<h3>7.9: in progress</h3>
+<ul>
+<li><strong>Heating controls through Node-RED:</strong> the zigbee2mqtt heating node takes requests on its input (a mode, a setpoint, a boost or ending one) and sets the receiver with one Zigbee2MQTT setting each, confirmed only from a fresh read-back, sent again a bounded number of times, and otherwise failed visibly; with no request it only reads. The heating and hot water nodes add Home Assistant controls, always announced: Mode, Setpoint (heating), Boost 30 and 60 min and End boost. Each press is a request on their new second output, for the zigbee2mqtt heating node, and its result shows on their status. Wire it, then disable or hide the receiver’s own Zigbee2MQTT climate entities in Home Assistant, so only one path commands the receiver. Nothing decides on its own yet.</li>
+</ul>
 <h3>7.8: heating and hot water figures, air quality</h3>
 <p>Nothing to migrate from 7.7. Every new setting that changes what a node reports is empty by default, so nothing new is reported until it is set.</p>
 <ul>

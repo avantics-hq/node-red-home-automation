@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import {commandStatus, controlAsk, controlSetTopics, ownRequest} from "../lib/heating-controls";
 import {cylinderInput, heatingDiscovery, heatingStateOutputs, modeStatus, shownReport, staleAt, transitionCylinder, reportingProblem, transitionChannelReport, type ChannelReport} from "../lib/heating-reporting";
 
 const fields = ["temperatureC", "setpointC", "mode", "running"];
@@ -62,8 +63,12 @@ test("its mode, boost and boost minutes left in Home Assistant: read-only sensor
   assert.deepEqual([boost.name, boost.state_topic, boost.payload_on, boost.payload_off], ["Boost", "home/house/heating/boost/state", "ON", "OFF"]);
   assert.deepEqual([minutes.name, minutes.device_class, minutes.unit_of_measurement, minutes.state_topic],
     ["Boost minutes left", "duration", "min", "home/house/heating/boost-minutes-left/state"]);
-  // Nothing that changes anything: no command topic on any entity, and no climate entity.
-  assert.ok(entries.every(([topic, entity]) => !("command_topic" in entity) && !topic.includes("/climate/")));
+  // Its sensors change nothing: only its controls have a command topic, the node's own set topics (requests
+  // to the node, never to the receiver), and there's no climate entity.
+  const commanding = entries.filter(([, entity]) => "command_topic" in entity);
+  assert.deepEqual(commanding.map(([, entity]) => entity.name), ["Mode", "Setpoint", "Boost 30 min", "Boost 60 min", "End boost"]);
+  assert.ok(commanding.every(([, entity]) => /^home\/house\/heating\/[a-z-]+\/set$/.test(entity.command_topic)));
+  assert.ok(entries.every(([topic]) => !topic.includes("/climate/")));
   const states = (reading: Record<string, unknown> | null) =>
     heatingStateOutputs(config, shownReport({reading, online: true, lastReportedAt: t(0)}, Date.parse(t(0)), 0)).slice(2, 5).map(({payload}) => payload);
   assert.deepEqual(states(null), ["None", "None", "None"]);
@@ -169,4 +174,27 @@ test("a report's time is when Zigbee2MQTT last heard the receiver, if it says: a
   // Without last_seen, the message's time; one not a time is ignored for it.
   report = step(report, {kind: "reported", channel: "heat", observedAt: t(70), lastSeenAt: "yesterday"});
   assert.equal(report.lastReportedAt, t(70));
+});
+
+test("the controls: hot water has Mode, Boost and End boost, no Setpoint; a control's payload as a request, or refused; its own generations always newer", () => {
+  const water = {topicRoot: "home", area: "House", name: "hot-water" as const, label: "Hot water", publishState: true, discovery: true, cylinder: true,
+    discoveryPrefix: "homeassistant", nodeId: "w1", idScheme: "node" as const};
+  const commanding = heatingDiscovery(water).map(({payload}) => JSON.parse(payload)).filter((entity) => "command_topic" in entity);
+  assert.deepEqual(commanding.map(({name, command_topic}) => [name, command_topic]), [["Mode", "home/house/hot-water/mode/set"],
+    ["Boost 30 min", "home/house/hot-water/boost/set"], ["Boost 60 min", "home/house/hot-water/boost/set"], ["End boost", "home/house/hot-water/end-boost/set"]]);
+  assert.deepEqual(controlSetTopics(water), ["home/house/hot-water/mode/set", "home/house/hot-water/boost/set", "home/house/hot-water/end-boost/set"]);
+  const heat = {topicRoot: "home", area: "House", name: "heating" as const};
+  assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", "off"), {ask: {mode: "off"}});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/setpoint/set", "20.5"), {ask: {setpointC: 20.5}});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/boost/set", "60"), {ask: {boost: {minutes: 60}}});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/end-boost/set", "PRESS"), {ask: {endBoost: true}});
+  assert.match(String((controlAsk(heat, "home/house/heating/setpoint/set", "warm") as {refused: string}).refused), /a setpoint is a number/);
+  assert.match(String((controlAsk(heat, "home/house/heating/boost/set", "") as {refused: string}).refused), /whole number of minutes/);
+  // Hot water takes no setpoint: its topic isn't one of its controls.
+  assert.equal(controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/setpoint/set", "20"), null);
+  // Newer than the last it gave, and than the time (a lost context starts no lower).
+  const first = ownRequest("heat", "n1", {mode: "auto"}, null, 1000, "2026-12-22T12:00:00.000Z");
+  assert.deepEqual([first.request.generation, first.request.id], [1000, "n1-1000"]);
+  assert.equal(ownRequest("heat", "n1", {mode: "auto"}, first.command, 1000, "2026-12-22T12:00:00.000Z").request.generation, 1001);
+  assert.equal(commandStatus({...first.command, outcome: "failed", reason: "no-read-back"}), "mode auto: failed (no-read-back)");
 });

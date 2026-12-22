@@ -1,10 +1,10 @@
 "use strict";
 
 // A Zigbee2MQTT heating receiver (a boiler's wireless receiver, with a
-// heating channel and, on some, a hot water channel) as neutral readings,
-// read-only: it never publishes a set. Later nodes judge the heating and the
-// hot water from these readings; this one only reports what the receiver
-// says, and how often it says it.
+// heating channel and, on some, a hot water channel) as neutral readings.
+// Later nodes judge the heating and the hot water from these readings; this
+// one reports what the receiver says, and how often it says it. It sets
+// nothing unless a request arrives on its input (lib/z2m-heating-requests.ts).
 //
 // From Zigbee2MQTT's documentation (MQTT topics and messages, device
 // availability, exposes):
@@ -29,9 +29,11 @@
 import type {TraceEntry} from "./bounded-trace";
 import {isObject, parsedPayload, type MqttPublication} from "./mqtt-message";
 import {mergeSchedule, restoreSchedule, scheduledNow, type ScheduleByDay, type ScheduleNow} from "./weekly-schedule";
+import {CHANNELS, parseRequest, type HeatingChannel, type HeatingResult} from "./heating-requests";
+import {heardChannel, restoreRequestState, takeRequest, tickRequests, type RequestState} from "./z2m-heating-requests";
 
-export type HeatingChannel = "heat" | "water";
-export const CHANNELS: readonly HeatingChannel[] = ["heat", "water"];
+// Its channels, as the heating request contract names them.
+export {CHANNELS, type HeatingChannel};
 
 // The properties read for each channel, as <name>_<channel>; each only if
 // the receiver exposes it readable. A setpoint hold (on some receivers, as
@@ -105,7 +107,7 @@ export function displayedMode(reading: Pick<ChannelReading, "mode" | "hold" | "h
   return {displayMode, boost, boostMinutesLeft};
 }
 
-export interface Z2mHeatingState {
+export interface Z2mHeatingState extends RequestState {
   channels: Record<HeatingChannel, ChannelReading | null>;
   online: boolean | null;
   // Read since this connect.
@@ -132,8 +134,10 @@ export type HeatingReading =
   // What its schedule says now (lib/weekly-schedule.ts): sent when it changes.
   | ({kind: "schedule"; channel: HeatingChannel; observedAt: string} & ScheduleNow);
 
-// tick: its own timer, when what a schedule says changes (lib/weekly-schedule.ts).
-export type Z2mHeatingEvent = {kind: "start"} | {kind: "connect"} | {kind: "tick"} | {kind: "message"; topic?: unknown; payload?: unknown; retain?: unknown};
+// tick: its own timer, when what a schedule says changes (lib/weekly-schedule.ts)
+// or a request is due a read-back. request: msg.heating {kind: "request"} on its input.
+export type Z2mHeatingEvent = {kind: "start"} | {kind: "connect"} | {kind: "tick"} | {kind: "message"; topic?: unknown; payload?: unknown; retain?: unknown}
+  | {kind: "request"; request: Record<string, unknown>};
 
 // The gaps kept for the typical one: enough for a week of five-minute reports.
 const INTERVALS_KEPT = 2016;
@@ -149,7 +153,7 @@ export function normaliseZ2mHeatingConfig(config: {baseTopic?: unknown; friendly
 
 export function z2mHeatingTopics(config: Z2mHeatingConfig) {
   const device = `${config.baseTopic}/${config.friendlyName}`;
-  return {device, get: `${device}/get`, availability: `${device}/availability`, devices: `${config.baseTopic}/bridge/devices`};
+  return {device, get: `${device}/get`, set: `${device}/set`, availability: `${device}/availability`, devices: `${config.baseTopic}/bridge/devices`};
 }
 
 // The receiver's readable channel properties, from its exposes.
@@ -187,7 +191,9 @@ function restore(saved: Partial<Z2mHeatingState> | undefined): Z2mHeatingState {
     reports: typeof saved?.reports === "number" ? saved.reports : 0,
     sentSinceStart: Array.isArray(saved?.sentSinceStart) ? saved!.sentSinceStart.filter((c): c is HeatingChannel => CHANNELS.includes(c)) : [],
     schedules: Object.fromEntries(CHANNELS.filter((channel) => isObject(saved?.schedules?.[channel])).map((channel) => [channel, restoreSchedule(saved!.schedules![channel])])),
-    scheduleSent: isObject(saved?.scheduleSent) ? {...saved!.scheduleSent} : {}
+    scheduleSent: isObject(saved?.scheduleSent) ? {...saved!.scheduleSent} : {},
+    // Requests in hand survive a restart, and carry on.
+    ...restoreRequestState(saved)
   };
 }
 
@@ -200,6 +206,9 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
   const topics = z2mHeatingTopics(config);
   const publications: MqttPublication[] = [];
   const readings: HeatingReading[] = [];
+  const results: HeatingResult[] = [];
+  // A request refused as sent: for the node to say.
+  let refused: string | null = null;
   const traces: TraceEntry[] = [];
   const trace = (kind: string, outcome: string, reason: string | null = null, details: Record<string, unknown> = {}) =>
     traces.push({event: kind, outcome, reason, details});
@@ -209,12 +218,12 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
     // Intervals are measured from this start; each channel's first reading is passed on.
     Object.assign(state, {readSent: false, lastReportAt: null, intervals: [], longestMs: 0, reports: 0, sentSinceStart: [], scheduleSent: {}});
     trace("start", "reset");
-    return {state, publications, readings, traces};
+    return {state, publications, readings, results, refused, traces};
   }
   if (event.kind === "connect") {
     // Its state isn't retained: read it once per connect, as the device list says how.
     state.readSent = false;
-    return {state, publications, readings, traces};
+    return {state, publications, readings, results, refused, traces};
   }
   // What each channel's schedule says now, sent when it changed.
   const sayScheduled = () => {
@@ -229,9 +238,32 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
     }
   };
   const at0 = now.getTime();
+  const take = (step: {publications: MqttPublication[]; results: HeatingResult[]; traces: TraceEntry[]}) => {
+    publications.push(...step.publications);
+    results.push(...step.results);
+    traces.push(...step.traces);
+  };
   if (event.kind === "tick") {
     sayScheduled();
-    return {state, publications, readings, traces};
+    take(tickRequests(state, state.channels, topics, at0, observedAt));
+    return {state, publications, readings, results, refused, traces};
+  }
+  if (event.kind === "request") {
+    const parsed = parseRequest(event.request);
+    if ("refused" in parsed) {
+      refused = parsed.refused;
+      if (parsed.channel) {
+        results.push({kind: "result", channel: parsed.channel, id: typeof event.request.id === "string" ? event.request.id : null,
+          generation: typeof event.request.generation === "number" ? event.request.generation : null, request: "request", outcome: "refused",
+          reason: parsed.refused, attempt: null, observed: null, observedAt});
+      }
+      trace("request", "refused", parsed.refused);
+    } else {
+      take(takeRequest(state, parsed.request, state.channels[parsed.request.channel], topics, at0, observedAt));
+      const own = results.find((result) => result.outcome === "refused" && result.id === parsed.request.id);
+      if (own) refused = own.reason;
+    }
+    return {state, publications, readings, results, refused, traces};
   }
 
   const topic = typeof event.topic === "string" ? event.topic : null;
@@ -292,6 +324,8 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
         const schedule = parseWeeklySchedule(value("weekly_schedule"));
         if (schedule) state.schedules[channel] = mergeSchedule(restoreSchedule(state.schedules[channel]), schedule.days, schedule.transitions);
         state.channels[channel] = reading;
+        // Heard now: a read-back's answer, and its mode before any boost.
+        heardChannel(state, channel, reading, at);
         const fresh = !state.sentSinceStart.includes(channel);
         if (fresh || !sameReading(before, reading)) {
           readings.push({kind: "observed", channel, ...reading, ...displayedMode(reading), observedAt, lastSeenAt});
@@ -315,7 +349,7 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
   } else {
     trace("message", "ignored", "other-topic", {topic});
   }
-  return {state, publications, readings, traces};
+  return {state, publications, readings, results, refused, traces};
 }
 
 // Zigbee2MQTT's last_seen as ISO, from an ISO date (with or without its

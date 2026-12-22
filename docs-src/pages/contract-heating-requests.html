@@ -1,0 +1,51 @@
+<!--{
+ "title": "Heating request contract",
+ "lead": "How a heating or hot water node asks a receiver for a mode, a setpoint or a boost, and how the receiver’s device node answers: neutral messages, so another receiver’s device node can take the same requests.",
+ "description": "",
+ "htmlTitle": "Heating request contract · Node-RED Home Automation"
+}-->
+<div class="meta"><span class="tag">Contract</span><span class="tag">msg.heating · request · result</span><span class="tag">lib/heating-requests.ts</span></div>
+<section id="summary"><h2>Ask in neutral words; the device node translates.</h2><p>The <a href="node-heating.html#controls">heating</a> and <a href="node-hot-water.html#controls">hot water</a> nodes, or a flow, ask a receiver for something with a <strong>request</strong>. A device node that commands a receiver takes it, translates it into its own device’s commands, confirms it from what it reads back, and answers with <strong>results</strong> on the channel’s output, beside its readings. The <a href="node-z2m-heating.html#requests">zigbee2mqtt heating</a> node is one. The generic nodes know only this contract, so a device node for another receiver needs only to take the same requests and send the same results.</p></section>
+<section id="request"><h2>A request</h2>
+<div class="code-block"><div class="code-label"><span>msg.heating · a request</span></div><pre><code>{
+  kind: "request",
+  channel: "heat",
+  id: "a1b2-1766404800000",
+  generation: 1766404800000,
+  boost: {minutes: 30}
+}</code></pre></div>
+<div class="table-wrap" role="region" aria-label="Fields of a request; scroll horizontally on a phone" tabindex="0"><table><caption>Fields of a request</caption><thead><tr><th scope="col">Field</th><th scope="col">Meaning</th></tr></thead><tbody>
+<tr><td><code>channel</code></td><td><code>heat</code> (the heating) or <code>water</code> (the hot water).</td></tr>
+<tr><td><code>id</code></td><td>The request’s own name, text: its results carry it.</td></tr>
+<tr><td><code>generation</code></td><td>A whole number, 1 or more, ordering a channel’s requests: a newer one supersedes the request in hand; an older one, or another ask with the same generation, is refused; the same request again is a repeat, ignored. The heating and hot water nodes use the time in milliseconds, or one more than their last, whichever is greater.</td></tr>
+<tr><td>One ask</td><td>
+<code>mode</code>: <code>auto</code> (the receiver’s own schedule), <code>heat</code> (on, held) or <code>off</code>; on the heat channel, heat may carry <code>setpointC</code>.<br>
+<code>setpointC</code>: 5 to 32 °C, in half degrees (the heat channel only).<br>
+<code>boost: {minutes, setpointC}</code>: 1 to 360 minutes, the setpoint optional and on the heat channel only.<br>
+<code>endBoost: true</code>: back to what it did before the boost.</td></tr>
+</tbody></table></div>
+<p>A request that doesn’t fit this shape is refused: nothing is sent to the receiver, the device node says so on its status with a warning once per deploy, and a <code>refused</code> result goes back when its channel can be read.</p></section>
+<section id="result"><h2>A result</h2>
+<div class="code-block"><div class="code-label"><span>msg.heating · a result</span></div><pre><code>{
+  kind: "result",
+  channel: "heat",
+  id: "a1b2-1766404800000",
+  generation: 1766404800000,
+  request: "boost 30 min",
+  outcome: "confirmed",
+  reason: null,
+  attempt: 1,
+  observed: {mode: "emergency_heating", hold: true, holdDurationMin: null, setpointC: 21,
+             displayMode: "heat", boost: true, boostMinutesLeft: null},
+  observedAt: "2026-12-22T12:00:10.000Z"
+}</code></pre></div>
+<div class="table-wrap" role="region" aria-label="Outcomes; scroll horizontally on a phone" tabindex="0"><table><caption>Outcomes</caption><thead><tr><th scope="col">Outcome</th><th scope="col">Meaning</th></tr></thead><tbody>
+<tr><td><code>sent</code></td><td>Sent to the receiver; not yet confirmed.</td></tr>
+<tr><td><code>retry</code></td><td>Not confirmed in time: sent again (<code>attempt</code> says which).</td></tr>
+<tr><td><code>confirmed</code></td><td>Read back from the receiver as asked, from a reading taken after the request: never a cached state.</td></tr>
+<tr><td><code>failed</code></td><td>Not confirmed after its last attempt; <code>reason</code> says why, such as a read-back that differs, or none at all.</td></tr>
+<tr><td><code>superseded</code></td><td>A newer request for the channel replaced it.</td></tr>
+<tr><td><code>refused</code></td><td>Not carried out; <code>reason</code> says why. Nothing was sent.</td></tr>
+</tbody></table></div>
+<p><code>request</code> says what was asked in words, for a status. <code>observed</code> is the channel as last read back, with a <code>confirmed</code> or <code>failed</code> result (else <code>null</code>): fields a receiver doesn’t report are <code>null</code>, never assumed. The heating and hot water nodes show the last result on their status, whoever sent the request.</p></section>
+<section id="device-node"><h2>For a device node</h2><ul class="rule-list"><li><strong>Translate, don’t extend</strong>: take these requests as they are, and keep the device’s own words (its properties, its mode names) inside the device node.</li><li><strong>Confirm from a fresh reading</strong>: only a reading taken after the request counts, through the shared request loop (<code>lib/request-core.ts</code>): read back, retry a bounded number of times, then fail visibly.</li><li><strong>Read-only without a request</strong>: a device node sends nothing to the receiver but in answer to a request.</li></ul></section>

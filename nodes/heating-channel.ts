@@ -5,9 +5,11 @@
 // them on its status, and, with a Broker, gives Home Assistant when it last
 // reported and whether its reporting is a problem: offline, or no report
 // for longer than its Stale after setting, checked on its own timer, so
-// silence shows without another message. Read-only: neither ever
-// writes to the receiver. Each node says only what differs (heating.ts,
-// hot-water.ts).
+// silence shows without another message. Its Home Assistant controls
+// (lib/heating-controls.ts) become requests on its second output, for the
+// zigbee2mqtt heating node, which alone writes to the receiver; their
+// results come back with its readings. Each node says only what differs
+// (heating.ts, hot-water.ts).
 
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {ID_SCHEMES, discoveryPrefixSetting} from "../lib/ha-discovery";
@@ -33,11 +35,12 @@ import {
   type HeatingPublishingConfig
 } from "../lib/heating-reporting";
 import {publishingChoice} from "../lib/home-assistant-setting";
+import {commandFromResult, commandStatus, controlAsk, controlSetTopics, ownRequest, restoreCommand} from "../lib/heating-controls";
+import type {HeatingChannel, HeatingResult} from "../lib/heating-requests";
 import {publishesState} from "../lib/publishing-node";
 import {optionalChoiceSetting} from "../lib/settings";
 import {publishingArea} from "../lib/topic-names";
 import {formatClock} from "../lib/wall-clock";
-import type {HeatingChannel} from "../lib/z2m-heating";
 import {invalidConfig, objectField, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deadlineTimer} from "./deadline-timer";
 import {roomInput} from "../lib/room-temperature";
@@ -150,7 +153,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         ...(state.warmup ? {warmup: state.warmup} : {}), ...(state.room !== undefined ? {room: state.room} : {}),
         ...(state.warmupRoom ? {warmupRoom: state.warmupRoom} : {}), ...(state.scheduled !== undefined ? {scheduled: state.scheduled} : {}),
         ...(state.hygieneLastAt !== undefined ? {hygieneLastAt: state.hygieneLastAt} : {}), ...(state.cooling ? {cooling: state.cooling} : {}),
-        ...(state.cylinderDay !== undefined ? {cylinderDay: state.cylinderDay} : {})});
+        ...(state.cylinderDay !== undefined ? {cylinderDay: state.cylinderDay} : {}), ...(state.command !== undefined ? {command: state.command} : {})});
       // Its report as of now: what the status and Home Assistant show.
       const shownNow = (report: ChannelReport = asReport(saved())) => shownReport(report, Date.now(), staleMs, readyAtC, frozenAfterMs);
 
@@ -165,7 +168,8 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         reconnect: "announce",
         connect: "announce",
         wiredForm: "msg.heating, from a zigbee2mqtt heating node",
-        setTopics: []
+        // Its controls' set topics: requests, never written to the receiver from here.
+        setTopics: publishesState(publishing) ? controlSetTopics(publishing) : []
       }, trace, (msg, send) => handle(msg, send));
 
       function show(report: ShownReport) {
@@ -191,7 +195,9 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         const today = report.figures.onTodayMin === null || (report.figures.onTodayMin === 0 && !report.figures.cyclesToday) ? ""
           : `${report.figures.onTodayMin < 60 ? `${report.figures.onTodayMin}m` : `${Math.floor(report.figures.onTodayMin / 60)}h ${report.figures.onTodayMin % 60}m`} on today, ` +
             `${report.figures.cyclesToday} ${report.figures.cyclesToday === 1 ? "cycle" : "cycles"}`;
-        const withCylinder = (text: string) => [text, room, cylinder, readiness, frozen, scheduled, today].filter(Boolean).join(" · ");
+        // The last request and what became of it: "boost 30 min: confirmed".
+        const command = commandStatus(report.command ?? null);
+        const withCylinder = (text: string) => [text, room, cylinder, readiness, frozen, scheduled, today, command].filter(Boolean).join(" · ");
         if (report.problem === true) {
           node.status({fill: "red", shape: "ring", text: withCylinder(report.online === false ? "offline" : "not reporting") + reported});
         } else if (report.problem === null) {
@@ -272,11 +278,49 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         return true;
       }
 
+      // A Home Assistant control: a request on the second output, for the
+      // zigbee2mqtt heating node; what can't be one is refused, said once.
+      function takeControl(msg: InputMessage, send: Send): boolean {
+        // Only from its Broker: by wire, a set topic is refused before here.
+        if (!lifecycle.broker || typeof msg.topic !== "string" || !controlSetTopics(publishing).includes(msg.topic)) return false;
+        const control = controlAsk(publishing, msg.topic, msg.payload);
+        if (!control) return false;
+        if ("refused" in control) {
+          tell("control-refused", `a ${spec.label.toLowerCase()} control was refused: ${control.refused}`, "control refused", {topic: msg.topic});
+          return true;
+        }
+        const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined, now) => {
+          const own = ownRequest(spec.channel, node.id, control.ask, restoreCommand(state?.command), now.getTime(), now.toISOString());
+          return {state: {...(state ?? {}), command: own.command}, request: own.request, traces: own.traces};
+        });
+        send([null, {topic: spec.name, payload: result.state.command!.request, heating: result.request}]);
+        settle(send, asReport(result.state));
+        return true;
+      }
+
+      // A request's result from the zigbee2mqtt heating node: kept to show, and passed on.
+      function takeResult(heating: Record<string, unknown>, send: Send): boolean {
+        if (heating.kind !== "result") return false;
+        if (heating.channel !== spec.channel) {
+          tell("other-channel", `this ${spec.label.toLowerCase()} node takes the ${spec.channel} channel, not ${String(heating.channel)}: wire it to the zigbee2mqtt heating node's ` +
+            `${spec.channel === "heat" ? "first" : "second"} output`, `wired to the ${String(heating.channel)} output`);
+          return true;
+        }
+        const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined) => {
+          const command = commandFromResult(heating as unknown as HeatingResult, restoreCommand(state?.command));
+          return {state: {...(state ?? {}), command}, traces: [{event: "request", outcome: command.outcome, reason: command.reason, details: {id: command.id, request: command.request}}]};
+        });
+        send({topic: spec.name, payload: heating.outcome, heating});
+        settle(send, asReport(result.state));
+        return true;
+      }
+
       function handle(msg: InputMessage, send: Send) {
         if (msg.source === "startup") {
           lifecycle.startup(send, heatingStartingOutputs(publishing, shownNow()));
           return;
         }
+        if (takeControl(msg, send)) return;
         if (takeCylinder(msg, send)) return;
         if (takeRoomTemperature(msg, send)) return;
         const heating = objectField<HeatingInput>(msg, "heating");
@@ -285,6 +329,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
             "input not understood");
           return;
         }
+        if (takeResult(heating as Record<string, unknown>, send)) return;
         const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined) => {
           const next = transitionChannelReport(state, heating, spec.channel, spec.fields);
           // Its own channel's reading: on-time, cycles and the link with it.

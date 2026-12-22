@@ -27,7 +27,8 @@ import {temperatureFrozen, frozenRecheckAt, observeRunning, restoreTemperatureWa
 import {endLearning, learnFromReading, readyEstimate, readyRecheckAt, restoreLearning, type ReadyEstimate, type ReadyLearning} from "./hot-water-ready";
 import {convertUnit, parseReading} from "./readings";
 import {homeTopic} from "./topic-names";
-import type {HeatingChannel} from "./z2m-heating";
+import type {HeatingChannel} from "./heating-requests";
+import {controlEntries, restoreCommand, setpointStateTopic, type CommandRecord} from "./heating-controls";
 
 // The hold, boost and displayed mode both nodes pass on (lib/z2m-heating.ts
 // displayedMode), and what their status says of them: "(auto)", the
@@ -69,6 +70,8 @@ export interface ChannelReport {
   hygieneLastAt?: string | null;
   cooling?: CoolLearning;
   cylinderDay?: CylinderDay | null;
+  // The last request it knows of, and what became of it (lib/heating-controls.ts).
+  command?: CommandRecord | null;
 }
 
 // The probe's last value and when. Once it can't be read (available false)
@@ -157,7 +160,8 @@ function restoreReport(saved: Partial<ChannelReport> | undefined): ChannelReport
     ...(saved?.scheduled !== undefined ? {scheduled: restoreScheduled(saved.scheduled)} : {}),
     ...(saved?.hygieneLastAt !== undefined ? {hygieneLastAt: typeof saved.hygieneLastAt === "string" ? saved.hygieneLastAt : null} : {}),
     ...(saved?.cooling !== undefined ? {cooling: restoreCooling(saved.cooling)} : {}),
-    ...(saved?.cylinderDay !== undefined ? {cylinderDay: restoreCylinderDay(saved.cylinderDay)} : {})
+    ...(saved?.cylinderDay !== undefined ? {cylinderDay: restoreCylinderDay(saved.cylinderDay)} : {}),
+    ...(saved?.command !== undefined ? {command: restoreCommand(saved.command)} : {})
   };
 }
 
@@ -418,7 +422,9 @@ export function heatingDiscovery(config: HeatingPublishingConfig): RetainedText[
     }}),
     discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_cylinder_max_today`, name: "Cylinder max today", fields: {
       device_class: "temperature", unit_of_measurement: "°C", state_topic: cylinderMaxTopic(config)
-    }})] : [])
+    }})] : []),
+    // Its controls: requests to the receiver, through the zigbee2mqtt heating node.
+    ...controlEntries(config, device, availability, heatingModeTopic(config))
   ];
 }
 
@@ -432,6 +438,8 @@ export function heatingStateOutputs(config: HeatingPublishingConfig, report: Sho
     retainedText(heatingReportingTopic(config), report.problem === true ? "ON" : report.problem === false ? "OFF" : "None"),
     // "None" for what it hasn't said: Home Assistant's unknown, for sensors and binary sensors alike.
     ...modeOutputs(config, report.reading),
+    // The receiver's setpoint, for the Setpoint control (the heating node).
+    ...(config.name === "heating" ? [retainedText(setpointStateTopic(config), typeof report.reading?.setpointC === "number" ? String(report.reading.setpointC) : "None")] : []),
     ...(config.cylinder ? [retainedText(cylinderTemperatureTopic(config), cylinderFields(report).cylinderTemperatureC === null ? "None" : String(report.cylinder!.temperatureC)),
       retainedText(readyAtTopic(config), report.readiness?.state === "heating" ? report.readiness.readyAt : "None"),
       retainedText(readyTopic(config), readyShown(report.readiness))] : []),
@@ -492,14 +500,14 @@ export function heatingShownChanged(before: ShownReport, after: ShownReport): bo
   if (before.figures.onTodayMin !== after.figures.onTodayMin || before.figures.onSevenDaysH !== after.figures.onSevenDaysH ||
     before.figures.cyclesToday !== after.figures.cyclesToday) return true;
   if (JSON.stringify([before.rates, before.hygieneLastAt ?? null]) !== JSON.stringify([after.rates, after.hygieneLastAt ?? null])) return true;
-  return MODE_FIELDS.some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
+  return [...MODE_FIELDS, "setpointC"].some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
 }
 
 const heating = publishingNode<ShownReport, HeatingPublishingConfig>({
   entries: heatingDiscovery,
   availabilityTopic: heatingAvailabilityTopic,
   stateTopics: (config) => [heatingLastReportedTopic(config), heatingReportingTopic(config), heatingModeTopic(config), heatingBoostTopic(config),
-    heatingBoostMinutesTopic(config), ...(config.cylinder ? [cylinderTemperatureTopic(config), readyAtTopic(config), readyTopic(config)] : []),
+    heatingBoostMinutesTopic(config), ...(config.name === "heating" ? [setpointStateTopic(config)] : []), ...(config.cylinder ? [cylinderTemperatureTopic(config), readyAtTopic(config), readyTopic(config)] : []),
     onTodayTopic(config), onSevenDaysTopic(config), cyclesTodayTopic(config),
     ...(config.frozen ? [temperatureFrozenTopic(config), roomTemperatureChangedTopic(config), warmupRateTopic(config), scheduledSetpointTopic(config), nextScheduleChangeTopic(config)] : []),
     ...(config.cylinder ? [lastHygieneTopic(config), hoursSinceHygieneTopic(config), cooldownRateTopic(config), cylinderMinTopic(config), cylinderMaxTopic(config)] : [])],

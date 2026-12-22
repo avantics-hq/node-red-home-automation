@@ -37,8 +37,9 @@
 
 <script type="text/html" data-help-name="home-device-z2m-heating">
   <p>Reads a Zigbee2MQTT heating receiver, the boiler's wireless receiver, as neutral readings. Its heating channel goes
-    on output 1, and its hot water channel, if it has one, on output 2. It is <b>read-only</b>: it never sends the
-    receiver a setting. It also shows how often the receiver reports, so you can see when it stops.</p>
+    on output 1, and its hot water channel, if it has one, on output 2. It sends the receiver a setting only for a
+    <b>request</b> on its input, and confirms it by reading it back; otherwise it only reads. It also shows how often the
+    receiver reports, so you can see when it stops.</p>
   <h3>Readings</h3>
   <p>For each channel, on each change, and the first after each start:
     <code>msg.heating = {kind: "observed", channel, temperatureC, setpointC, mode, running, hold, holdDurationMin,
@@ -71,13 +72,37 @@
   <h3>Reading on start</h3>
   <p>The receiver's state isn't retained, so each time its Broker connects it asks the receiver to report:
     <code>&lt;base&gt;/&lt;name&gt;/get</code> with the channel properties Zigbee2MQTT lists as readable for it (in
-    its <code>bridge/devices</code>). A get reads; it changes nothing. It never publishes to <code>/set</code>.</p>
+    its <code>bridge/devices</code>). A get reads; it changes nothing. It publishes to <code>/set</code> only for a request.</p>
   <h3>Status</h3>
   <p>The heating's reading, then how often the receiver reports, since this start:
     <code>heat on 19.5°C → 20°C · water off · last 12:04 · typical 5m, longest 22m</code>. Watching it for a while
     shows what normal reporting looks like for your receiver; <code>offline</code> when Zigbee2MQTT marks it so.</p>
-  <h3>Input</h3>
-  <p>None used: it reads the receiver itself, through its Broker. A message by wire is refused: its status says
-    <code>input not used</code>, with a warning once per deploy; the receiver's topics by wire (an MQTT in node) are
-    refused the same way.</p>
+  <h3>Input: requests</h3>
+  <p>A request to one channel: <code>msg.heating = {kind: "request", channel: "heat" or "water", id, generation, ...}</code> with
+    one of:</p>
+  <ul>
+    <li><code>mode: "auto"</code> (the receiver's schedule), <code>"heat"</code> (on, held) or <code>"off"</code>; on the heat
+      channel, heat takes <code>setpointC</code> too, else the receiver's own setpoint while it holds a real one;</li>
+    <li><code>setpointC</code>: 5 to 32 °C in half degrees (the heat channel only);</li>
+    <li><code>boost: {minutes, setpointC}</code>: 1 to 360 minutes, the setpoint optional and on the heat channel only;</li>
+    <li><code>endBoost: true</code>: back to the mode it had before the boost, which clears the hold.</li>
+  </ul>
+  <p>Each is one <code>&lt;base&gt;/&lt;name&gt;/set</code> of the channel's properties as Zigbee2MQTT documents them for the
+    receiver: <code>system_mode</code>, <code>temperature_setpoint_hold</code> and, for heat and a boost,
+    <code>occupied_heating_setpoint</code> and a boost's <code>temperature_setpoint_hold_duration</code>, suffixed with the
+    channel. It never writes a hold for ever (65535). Then it reads them back with a <code>/get</code> every 5 s, and judges what
+    the receiver said after each read-back, never Zigbee2MQTT's cached state or its echo of the set. It's sent again if not
+    confirmed in 30 s, 3 times in all, then failed. A boost is confirmed by its mode and hold; its minutes left and setpoint
+    are reported as read back, which a receiver may give as <code>null</code>.</p>
+  <p><code>generation</code> is a whole number: a newer one supersedes a request in hand; an older one, or another with the
+    same generation, is refused; the same request again is ignored. A request in hand is kept across a restart and carries on.
+    What becomes of each goes out on the channel's output: <code>msg.heating = {kind: "result", channel, id, generation,
+    request, outcome, reason, attempt, observed, observedAt}</code>, <code>outcome</code> one of <code>sent</code>,
+    <code>retry</code>, <code>confirmed</code>, <code>failed</code> (<code>reason</code> <code>read-back-differs</code> or
+    <code>no-read-back</code>), <code>superseded</code> or <code>refused</code>, and <code>observed</code> the channel as read
+    back. A request that isn't valid is refused: its status says <code>request refused</code>, with a warning once per deploy,
+    and nothing is sent.</p>
+  <p>The <b>heating</b> and <b>hot water</b> nodes' Home Assistant controls send these requests: wire their second output into
+    this node's input. Anything else by wire is refused, said the same way; the receiver's topics by wire (an MQTT in node)
+    are refused too.</p>
 </script>
