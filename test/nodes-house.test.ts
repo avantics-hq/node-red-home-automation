@@ -1083,8 +1083,10 @@ test("the hot water hygiene policy on the node: at the window's start a boost re
   t.mock.timers.tick(40 * 60_000);
   collect(await receive(water, {source: "temperature", payload: 60.5, unit: "celsius", observedAt: now()}));
   assert.deepEqual([state("house", "hygiene-policy"), state("house", "hygiene-due")], ["done", "OFF"]);
+  // Reached during its own boost: that boost ended, once; then nothing more.
+  assert.deepEqual(requests.slice(1).map((request) => ({...request, id: "?", generation: "?"})), [{kind: "request", channel: "water", id: "?", generation: "?", endBoost: true}]);
   collect(await receive(water, reading(false, false)));
-  assert.equal(requests.length, 1, "done: not renewed");
+  assert.equal(requests.length, 2, "done: not renewed");
   // Every decision traced.
   assert.ok(traces(water).some((entry) => entry.event === "hygiene-policy" && entry.outcome === "asked"));
 });

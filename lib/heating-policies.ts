@@ -115,6 +115,11 @@ export interface PolicyState {
   // boost is renewed only once it has, so a result that comes before the
   // reading isn't taken for a boost already ended.
   seenBoost: boolean;
+  // Hygiene: its own boost is the one running (seen boosting since its own
+  // request, with no other request since, until seen not boosting), and the
+  // request it sent to end it once hygiene was reached.
+  ownBoostRunning: boolean;
+  endId: string | null;
 }
 
 export function restorePolicy(saved: unknown): PolicyState {
@@ -127,7 +132,9 @@ export function restorePolicy(saved: unknown): PolicyState {
     boosts: number(value.boosts) ?? 0,
     active: value.active === true,
     idleSince: number(value.idleSince),
-    seenBoost: value.seenBoost === true
+    seenBoost: value.seenBoost === true,
+    ownBoostRunning: value.ownBoostRunning === true,
+    endId: typeof value.endId === "string" ? value.endId : null
   };
 }
 
@@ -170,8 +177,10 @@ function ownRequest(state: PolicyState, command: CommandRecord | null, nowMs: nu
   return null;
 }
 
-// A request asked: remembered as its own (the node fills in the id).
-export function asked(state: PolicyState, id: string, nowMs: number): PolicyState {
+// A request asked: remembered as its own (the node fills in the id). Ending
+// its boost is remembered apart: it's no boost, and isn't counted.
+export function asked(state: PolicyState, id: string, nowMs: number, ask: HeatingAsk | null = null): PolicyState {
+  if (ask && "endBoost" in ask) return {...state, endId: id, ownBoostRunning: false};
   return {...state, pendingId: id, lastAskAt: nowMs, boosts: state.boosts + 1, seenBoost: false};
 }
 
@@ -197,9 +206,26 @@ export function hygieneStep(input: {settings: HygieneSettings | null; dryRun: bo
     const later = times.filter((time): time is number => time !== null && time > nowMs);
     return later.length ? Math.min(...later) : null;
   };
+  // Whether the boost running is its own: seen boosting while its own
+  // request is the last the node knows of, until seen not boosting. Anyone
+  // else's boost (a control's, the receiver's app's) never is.
+  const ownLatest = state.pendingId !== null && command?.id === state.pendingId;
+  if (channel.boost === false && state.ownBoostRunning) state = {...state, ownBoostRunning: false};
+  else if (channel.boost === true && ownLatest && command!.outcome !== "failed" && command!.outcome !== "refused" && command!.outcome !== "superseded") {
+    state = {...state, ownBoostRunning: true};
+  }
   if (!due) {
     const done = state.windowOpenedAt !== null && lastMs >= state.windowOpenedAt;
-    return {state, shown: {state: done ? "done" : "idle", reason: done ? `reached ${settings.hygieneAtC}°C at ${clock(lastMs)}` : `${since}; next due ${new Date(dueAt!).toISOString().slice(0, 10)}`, due: false},
+    const reached = `reached ${settings.hygieneAtC}°C at ${clock(lastMs)}`;
+    // Reached during its own boost: ended, once (never in dry run, which asks for none).
+    if (done && !dryRun && state.ownBoostRunning && channel.boost === true && ownLatest) {
+      return {state, shown: {state: "done", reason: `${reached}; ending its boost`, due: false}, ask: {endBoost: true}, recheckAt: recheck(dueAt, window.nextAt)};
+    }
+    // Its end request failed: said, and not asked again (the request loop has retried it).
+    const ending = state.endId !== null && command?.id === state.endId ? command : null;
+    const endFailed = ending && (ending.outcome === "failed" || ending.outcome === "refused")
+      ? `; ending its boost ${ending.outcome}${ending.reason ? ` (${ending.reason})` : ""}` : "";
+    return {state, shown: {state: done ? "done" : "idle", reason: done ? reached + endFailed : `${since}; next due ${new Date(dueAt!).toISOString().slice(0, 10)}`, due: false},
       ask: null, recheckAt: recheck(dueAt, window.nextAt)};
   }
   if (!window.open) {

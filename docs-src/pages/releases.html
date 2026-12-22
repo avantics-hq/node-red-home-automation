@@ -36,6 +36,7 @@
 <h3>7.10: in progress</h3>
 <ul>
 <li><strong>Heating policies:</strong> the hot water node can heat the cylinder for hygiene, every so many days in a window you set (such as overnight), boosting until its probe reads Hygiene at and renewing a boost the receiver cuts short, at most 4 times a window; the heating node can keep the house above a frost floor, boosting to a degree above it from the room sensor’s or the receiver’s temperature, and says so when the receiver doesn’t heat. Both are off until set, start in dry run (saying what they would ask for), ask only through the heating request contract, and show in Home Assistant as Hygiene due, Hygiene policy and Frost protection.</li>
+<li><strong>Hygiene ends its boost:</strong> once the probe reads Hygiene at during the hygiene policy’s own boost, it ends that boost, so the hot water goes back to its schedule; a boost it didn’t start is never ended.</li>
 <li><strong>Fixed:</strong> a heating request for auto, the receiver’s own schedule, now sets the receiver to heat with its hold off, which follows the schedule, and is confirmed only by that; the receiver’s own <code>auto</code> mode was seen not to follow it. Ending a boost goes back to the schedule when the boost started from it.</li>
 </ul>
 <h3>7.9: heating controls through Node-RED</h3>
