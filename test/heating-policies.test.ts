@@ -56,10 +56,13 @@ function hygiene(lastHygieneAt: string | null, dryRun = false) {
   let state: PolicyState = restorePolicy(undefined);
   let last = lastHygieneAt;
   let id = 0;
+  // The last request the node knows of: the policy's latest, as the node keeps it.
+  let latest: string | null = null;
   return {
     step(nowMs: number, channel: ChannelNow = idle, outcome: CommandRecord["outcome"] | null = null) {
-      const step = hygieneStep({settings, dryRun, state, lastHygieneAt: last, channel, command: outcome && state.pendingId ? command(state.pendingId, outcome) : null, nowMs});
-      state = step.ask ? asked(step.state, `r${++id}`, nowMs) : step.state;
+      const step = hygieneStep({settings, dryRun, state, lastHygieneAt: last, channel, command: outcome && latest ? command(latest, outcome) : null, nowMs});
+      if (step.ask) latest = `r${++id}`;
+      state = step.ask ? asked(step.state, latest!, nowMs, step.ask) : step.state;
       return step;
     },
     reached(nowMs: number) { last = iso(nowMs); },
@@ -90,10 +93,11 @@ test("hygiene: waits while its request is in hand or the receiver boosts; renews
   // The receiver cut the boost short at its schedule change: still due, so renewed.
   const renewed = policy.step(at("02:12"), idle, "confirmed");
   assert.deepEqual([renewed.shown.state, renewed.ask, policy.state().boosts], ["boosting", {boost: {minutes: 60}}, 2]);
-  // The probe read 60 °C: done, nothing more asked.
+  // The probe read 60 °C during its own boost: done, and that boost ended, once.
   policy.reached(at("03:10"));
   const done = policy.step(at("03:10"), {boost: true, running: true}, "confirmed");
-  assert.deepEqual([done.shown.state, done.shown.due, done.ask], ["done", false, null]);
+  assert.deepEqual([done.shown.state, done.shown.due, done.ask], ["done", false, {endBoost: true}]);
+  assert.equal(policy.step(at("03:11"), {boost: true, running: true}, "sent").ask, null, "asked once");
   assert.equal(policy.step(at("04:00"), idle, "confirmed").ask, null);
 });
 
@@ -182,4 +186,29 @@ test("a confirmed boost isn't renewed until the receiver has been seen boosting;
   assert.equal(policy.step(at("02:01"), idle, "confirmed").ask, null);
   // Never seen boosting: asked again once the gap has passed.
   assert.ok(policy.step(at("02:00") + RETRY_GAP_MS, idle, "confirmed").ask);
+});
+
+test("hygiene reached: its own boost ended once; a boost it didn't start never; an end that failed said, not asked again; dry run sends nothing", () => {
+  // A Home Assistant boost running when the probe reaches 60 °C: the last request is the control's, not the policy's.
+  const manual = hygiene(iso(at("03:00", -8)));
+  assert.ok(manual.step(at("02:00")).ask);
+  manual.reached(at("02:30"));
+  const notOurs = hygieneStep({settings, dryRun: false, state: manual.state(), lastHygieneAt: iso(at("02:30")), channel: {boost: true, running: true},
+    command: command("control-1", "confirmed"), nowMs: at("02:30")});
+  assert.deepEqual([notOurs.shown.state, notOurs.ask], ["done", null]);
+  // Its end request failed: said, and not asked again.
+  let state = restorePolicy({pendingId: "r1", seenBoost: true, ownBoostRunning: true, windowOpenedAt: at("02:00")});
+  const reached = iso(at("02:40"));
+  const end = hygieneStep({settings, dryRun: false, state, lastHygieneAt: reached, channel: {boost: true, running: true}, command: command("r1", "confirmed"), nowMs: at("02:40")});
+  assert.deepEqual(end.ask, {endBoost: true});
+  state = asked(end.state, "e1", at("02:40"), end.ask);
+  const failed = hygieneStep({settings, dryRun: false, state, lastHygieneAt: reached, channel: {boost: true, running: true},
+    command: {...command("e1", "failed"), reason: "no-read-back"}, nowMs: at("02:42")});
+  assert.deepEqual([failed.shown.state, failed.ask], ["done", null]);
+  assert.match(failed.shown.reason, /ending its boost failed \(no-read-back\)/);
+  // Dry run: never asked for a boost, so never ends one.
+  const dry = hygiene(null, true);
+  dry.step(at("02:00"));
+  dry.reached(at("02:30"));
+  assert.equal(dry.step(at("02:30"), {boost: true, running: true}).ask, null);
 });

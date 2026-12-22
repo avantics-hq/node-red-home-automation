@@ -261,7 +261,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
             next.command = own.command;
             requests.push(own.request);
             traces.push(...own.traces);
-            return asked(step.state, own.request.id, nowMs);
+            return asked(step.state, own.request.id, nowMs, step.ask);
           };
           if (hygienePolicy) {
             const step = hygieneStep({settings: hygienePolicy, dryRun, state: restorePolicy(report.hygienePolicy?.state), lastHygieneAt: report.hygieneLastAt ?? null,

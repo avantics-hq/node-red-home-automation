@@ -163,7 +163,8 @@
     midnight) are set, with <b>Hygiene at</b>; none has a default. It's due when the last hygiene heat is older than Hygiene every,
     or none has been seen. In the window, it asks for a 60-minute hot water boost on the second output, as a control does, and
     renews it when the receiver ends it (a receiver may cut a boost short at its own schedule's next change) while still due. It
-    stops when the probe reads Hygiene at, or the window ends; it asks at most 4 times a window, then says it failed, and a failed
+    stops when the probe reads Hygiene at, ending its own boost then with one end-boost request (never a boost it didn't
+    start; an end that fails is said on the status, not asked again), or when the window ends; it asks at most 4 times a window, then says it failed, and a failed
     request isn't asked again for 10 minutes. It never says the water heated: only what the receiver and probe report.
     <b>Dry run</b> (on for a new node) sends nothing and says <code>would boost</code>. With a Broker: <b>Hygiene due</b> and
     <b>Hygiene policy</b> (<code>off</code>, <code>idle</code>, <code>due</code>, <code>boosting</code>, <code>done</code>,
