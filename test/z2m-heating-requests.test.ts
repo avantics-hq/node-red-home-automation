@@ -1,0 +1,210 @@
+"use strict";
+
+// Requests to a Zigbee2MQTT heating receiver (lib/z2m-heating-requests.ts),
+// through the zigbee2mqtt heating node's reducer: the exact /set for each,
+// confirmed only from a fresh read-back, sent again and failed, refusals,
+// and nothing written without a request.
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import {transitionZ2mHeating, type Z2mHeatingEvent, type Z2mHeatingState} from "../lib/z2m-heating";
+import {parseRequest, writeFor, type HeatingResult} from "../lib/z2m-heating-requests";
+
+const config = {baseTopic: "z2m", friendlyName: "boiler/receiver"};
+const START = Date.UTC(2026, 11, 22, 12, 0);
+
+// A receiver driven through the reducer: messages, requests and its timer, at times from START.
+function receiver() {
+  let state: Partial<Z2mHeatingState> | undefined;
+  const published: Array<{topic: string; payload: Record<string, unknown>}> = [];
+  const results: HeatingResult[] = [];
+  const step = (event: Z2mHeatingEvent, seconds: number) => {
+    const out = transitionZ2mHeating(state, event, config, new Date(START + seconds * 1000));
+    state = out.state;
+    published.push(...out.publications.map(({topic, payload}) => ({topic, payload: JSON.parse(String(payload)) as Record<string, unknown>})));
+    results.push(...out.results);
+    return out;
+  };
+  return {
+    published, results,
+    state: () => state as Z2mHeatingState,
+    report: (fields: Record<string, unknown>, seconds: number) => step({kind: "message", topic: "z2m/boiler/receiver", payload: JSON.stringify(fields)}, seconds),
+    request: (request: Record<string, unknown>, seconds: number) => step({kind: "request", request: {kind: "request", ...request}}, seconds),
+    tick: (seconds: number) => step({kind: "tick"}, seconds),
+    sets: () => published.filter(({topic}) => topic === "z2m/boiler/receiver/set").map(({payload}) => payload),
+    gets: () => published.filter(({topic}) => topic === "z2m/boiler/receiver/get").map(({payload}) => payload),
+    outcomes: () => results.map(({outcome, reason}) => reason ? `${outcome} (${reason})` : outcome)
+  };
+}
+
+const heatOff = {system_mode_heat: "off", temperature_setpoint_hold_heat: false, temperature_setpoint_hold_duration_heat: 0, occupied_heating_setpoint_heat: 1,
+  running_state_heat: "idle", local_temperature_heat: 18.4};
+
+test("each request is one /set of the documented endpoint properties; never a hold of 65535", () => {
+  const sent = (request: Record<string, unknown>, before: Record<string, unknown> | null = null, beforeBoost?: {mode: "auto" | "heat" | "off"; setpointC: number | null}) => {
+    const parsed = parseRequest({id: "r", generation: 1, ...request});
+    assert.ok("request" in parsed, JSON.stringify(parsed));
+    const write = writeFor(parsed.request, before as never, beforeBoost);
+    return "write" in write ? write.write : write;
+  };
+  assert.deepEqual(sent({channel: "heat", mode: "auto"}), {system_mode_heat: "auto", temperature_setpoint_hold_heat: 0});
+  assert.deepEqual(sent({channel: "heat", mode: "off"}), {system_mode_heat: "off", temperature_setpoint_hold_heat: 0});
+  assert.deepEqual(sent({channel: "heat", mode: "heat", setpointC: 20.5}), {system_mode_heat: "heat", temperature_setpoint_hold_heat: 1, occupied_heating_setpoint_heat: 20.5});
+  // Heat with no setpoint asked: the receiver's own, while it's a real one; off's 1 °C isn't.
+  assert.deepEqual(sent({channel: "heat", mode: "heat"}, {setpointC: 19}), {system_mode_heat: "heat", temperature_setpoint_hold_heat: 1, occupied_heating_setpoint_heat: 19});
+  assert.deepEqual(sent({channel: "heat", mode: "heat"}, {setpointC: 1}), {refused: "heat needs a setpoint: the receiver doesn't hold one, so ask with setpointC"});
+  assert.deepEqual(sent({channel: "water", mode: "heat"}), {system_mode_water: "heat", temperature_setpoint_hold_water: 1});
+  assert.deepEqual(sent({channel: "heat", setpointC: 21}), {occupied_heating_setpoint_heat: 21});
+  assert.deepEqual(sent({channel: "heat", boost: {minutes: 30, setpointC: 22}}),
+    {system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: 1, temperature_setpoint_hold_duration_heat: 30, occupied_heating_setpoint_heat: 22});
+  assert.deepEqual(sent({channel: "heat", boost: {minutes: 60}}), {system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: 1, temperature_setpoint_hold_duration_heat: 60});
+  assert.deepEqual(sent({channel: "water", boost: {minutes: 30}}), {system_mode_water: "emergency_heating", temperature_setpoint_hold_water: 1, temperature_setpoint_hold_duration_water: 30});
+  // Ending a boost: the mode it had before, which clears the hold.
+  const boosting = {mode: "emergency_heating", setpointC: 21, hold: true};
+  assert.deepEqual(sent({channel: "heat", endBoost: true}, boosting, {mode: "auto", setpointC: 18}), {system_mode_heat: "auto", temperature_setpoint_hold_heat: 0});
+  assert.deepEqual(sent({channel: "heat", endBoost: true}, boosting, {mode: "heat", setpointC: 19.5}),
+    {system_mode_heat: "heat", temperature_setpoint_hold_heat: 1, occupied_heating_setpoint_heat: 19.5});
+  assert.deepEqual(sent({channel: "heat", endBoost: true}, boosting), {refused: "its mode before the boost isn't known: ask for a mode instead"});
+  assert.deepEqual(sent({channel: "heat", endBoost: true}, {mode: "auto", hold: false}, {mode: "auto", setpointC: 18}), {refused: "there's no boost to end"});
+  // No request writes an indefinite hold, or any duration but a boost's.
+  for (const request of [{mode: "heat", setpointC: 20}, {mode: "auto"}, {mode: "off"}, {setpointC: 20}]) {
+    assert.ok(!Object.keys(sent({channel: "heat", ...request})).some((key) => key.includes("duration")), JSON.stringify(request));
+  }
+});
+
+test("a request is checked: anything else is refused with its reason", () => {
+  const refused = (request: Record<string, unknown>) => {
+    const parsed = parseRequest(request);
+    return "refused" in parsed ? parsed.refused : "taken";
+  };
+  const base = {channel: "heat", id: "r", generation: 1};
+  assert.equal(refused({...base, mode: "auto"}), "taken");
+  assert.match(refused({id: "r", generation: 1, mode: "auto"}), /channel "heat" or "water"/);
+  assert.match(refused({channel: "heat", generation: 1, mode: "auto"}), /needs an id/);
+  assert.match(refused({channel: "heat", id: "r", generation: 0, mode: "auto"}), /generation/);
+  assert.match(refused({...base, mode: "boost"}), /auto, heat or off/);
+  assert.match(refused({...base, mode: "auto", boost: {minutes: 30}}), /asks one thing/);
+  assert.match(refused({...base}), /asks one thing/);
+  assert.match(refused({...base, setpointC: 4.5}), /5 to 32 °C in half degrees/);
+  assert.match(refused({...base, setpointC: 20.3}), /half degrees/);
+  assert.match(refused({...base, setpointC: 33}), /5 to 32/);
+  assert.match(refused({...base, channel: "water", setpointC: 20}), /water channel has no setpoint/);
+  assert.match(refused({...base, mode: "auto", setpointC: 20}), /only heat/);
+  assert.match(refused({...base, boost: {minutes: 0}}), /1 to 360/);
+  assert.match(refused({...base, boost: {minutes: 361}}), /1 to 360/);
+  assert.match(refused({...base, boost: {minutes: 65535}}), /1 to 360/);
+  assert.match(refused({...base, boost: {minutes: 30.5}}), /1 to 360/);
+  assert.match(refused({...base, channel: "water", boost: {minutes: 30, setpointC: 22}}), /hot water boost has no setpoint/);
+  assert.match(refused({...base, endBoost: false}), /endBoost must be true/);
+});
+
+test("confirmed only from a fresh read-back: Zigbee2MQTT's echo of the set, and its cached state, don't confirm", () => {
+  const r = receiver();
+  r.report(heatOff, 0);
+  r.request({channel: "heat", id: "a", generation: 1, mode: "heat", setpointC: 21}, 1);
+  assert.deepEqual(r.sets(), [{system_mode_heat: "heat", temperature_setpoint_hold_heat: 1, occupied_heating_setpoint_heat: 21}]);
+  // Zigbee2MQTT echoes what was set, before any read-back: not confirmed.
+  r.report({...heatOff, system_mode_heat: "heat", temperature_setpoint_hold_heat: true, occupied_heating_setpoint_heat: 21}, 2);
+  r.tick(6);
+  assert.deepEqual(r.outcomes(), ["sent"]);
+  // The read-back, of the channel's mode, hold, duration and setpoint.
+  assert.deepEqual(r.gets(), [{system_mode_heat: "", temperature_setpoint_hold_heat: "", temperature_setpoint_hold_duration_heat: "", occupied_heating_setpoint_heat: ""}]);
+  // Nothing heard since the read-back went: the cached state, matching or not, confirms nothing.
+  r.tick(11);
+  assert.deepEqual(r.outcomes(), ["sent"]);
+  assert.equal(r.gets().length, 2, "read back again");
+  // The receiver's answer: confirmed, as read back.
+  r.report({system_mode_heat: "heat", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: 65535, occupied_heating_setpoint_heat: 21}, 12);
+  r.tick(16);
+  assert.deepEqual(r.outcomes(), ["sent", "confirmed"]);
+  assert.deepEqual(r.results.at(-1)!.observed, {mode: "heat", hold: true, holdDurationMin: 65535, setpointC: 21, displayMode: "heat", boost: false, boostMinutesLeft: null});
+  // Done: nothing more sent.
+  r.tick(60);
+  assert.equal(r.sets().length, 1);
+  assert.equal(r.gets().length, 2);
+});
+
+test("a boost is confirmed by its mode and hold; its duration and setpoint are reported as read back, null included", () => {
+  const r = receiver();
+  r.report(heatOff, 0);
+  r.request({channel: "heat", id: "b", generation: 1, boost: {minutes: 2, setpointC: 21.5}}, 1);
+  r.tick(6);
+  // As a receiver has answered: the hold's duration unreadable, and the setpoint not kept.
+  r.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: null, occupied_heating_setpoint_heat: 1}, 7);
+  r.tick(11);
+  assert.deepEqual(r.outcomes(), ["sent", "confirmed"]);
+  assert.deepEqual(r.results.at(-1)!.observed, {mode: "emergency_heating", hold: true, holdDurationMin: null, setpointC: 1, displayMode: "heat", boost: true, boostMinutesLeft: null});
+});
+
+test("not confirmed: read back again, sent again at the deadline, then failed with what was read back; or with no answer at all", () => {
+  const r = receiver();
+  r.report(heatOff, 0);
+  r.request({channel: "heat", id: "c", generation: 1, mode: "auto"}, 0);
+  // The receiver answers every read-back, still off.
+  for (let seconds = 5; seconds <= 90; seconds += 5) {
+    r.tick(seconds);
+    r.report({system_mode_heat: "off", temperature_setpoint_hold_heat: false}, seconds + 1);
+  }
+  assert.deepEqual(r.outcomes(), ["sent", "retry (not-confirmed)", "retry (not-confirmed)", "failed (read-back-differs)"]);
+  assert.equal(r.sets().length, 3, "three sends in all");
+  assert.deepEqual(r.results.at(-1)!.observed?.mode, "off");
+  assert.equal(r.state().requests.heat, undefined);
+  // Never answered: failed, saying so.
+  const quiet = receiver();
+  quiet.report(heatOff, 0);
+  quiet.request({channel: "water", id: "d", generation: 1, boost: {minutes: 30}}, 0);
+  for (let seconds = 5; seconds <= 90; seconds += 5) quiet.tick(seconds);
+  assert.deepEqual(quiet.outcomes(), ["sent", "retry (not-confirmed)", "retry (not-confirmed)", "failed (no-read-back)"]);
+});
+
+test("generations: a newer request supersedes the one in hand; an older one, or another with the same generation, is refused; a repeat is ignored", () => {
+  const r = receiver();
+  r.report(heatOff, 0);
+  r.request({channel: "heat", id: "e", generation: 5, mode: "auto"}, 0);
+  r.request({channel: "heat", id: "e", generation: 5, mode: "auto"}, 1);
+  assert.equal(r.sets().length, 1, "a repeat sends nothing");
+  r.request({channel: "heat", id: "f", generation: 6, mode: "off"}, 2);
+  assert.deepEqual(r.results.map(({id, outcome}) => `${id} ${outcome}`), ["e sent", "e superseded", "f sent"]);
+  r.request({channel: "heat", id: "g", generation: 4, mode: "auto"}, 3);
+  r.request({channel: "heat", id: "h", generation: 6, mode: "auto"}, 3);
+  assert.deepEqual(r.outcomes().slice(-2), ["refused (older-generation)", "refused (generation-conflict)"]);
+  assert.equal(r.sets().length, 2);
+  // The other channel is its own.
+  r.request({channel: "water", id: "w", generation: 1, mode: "off"}, 4);
+  assert.equal(r.results.at(-1)!.outcome, "sent");
+});
+
+test("a request refused as sent: said, and nothing written; ending a boost from the mode it had before", () => {
+  const r = receiver();
+  const out = r.request({channel: "heat", id: "x", generation: 1, setpointC: 40}, 0);
+  assert.match(String(out.refused), /5 to 32/);
+  assert.deepEqual(r.outcomes(), ["refused (a setpoint is 5 to 32 °C in half degrees)"]);
+  assert.equal(r.sets().length, 0);
+  // Its mode before a boost started elsewhere: auto, then boosting; ended back to auto.
+  r.report({system_mode_heat: "auto", temperature_setpoint_hold_heat: false, occupied_heating_setpoint_heat: 19}, 1);
+  r.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true}, 2);
+  r.request({channel: "heat", id: "y", generation: 2, endBoost: true}, 3);
+  assert.deepEqual(r.sets(), [{system_mode_heat: "auto", temperature_setpoint_hold_heat: 0}]);
+});
+
+test("nothing is written without a request: readings, reports and its timer only ever read", () => {
+  const r = receiver();
+  r.report(heatOff, 0);
+  for (let seconds = 5; seconds < 600; seconds += 5) r.tick(seconds);
+  r.report({...heatOff, system_mode_heat: "auto"}, 600);
+  assert.deepEqual([r.sets(), r.gets(), r.results], [[], [], []]);
+});
+
+test("a restart mid-request: the request in hand is saved with its state, and carries on", () => {
+  const r = receiver();
+  r.report(heatOff, 0);
+  r.request({channel: "heat", id: "z", generation: 1, mode: "off"}, 0);
+  const saved = JSON.parse(JSON.stringify(r.state())) as Z2mHeatingState;
+  const started = transitionZ2mHeating(saved, {kind: "start"}, config, new Date(START + 2000));
+  assert.equal(started.state.requests.heat?.id, "z");
+  const read = transitionZ2mHeating(started.state, {kind: "tick"}, config, new Date(START + 5000));
+  assert.deepEqual(read.publications.map(({topic}) => topic), ["z2m/boiler/receiver/get"]);
+  const heard = transitionZ2mHeating(read.state, {kind: "message", topic: "z2m/boiler/receiver", payload: JSON.stringify(heatOff)}, config, new Date(START + 6000));
+  const done = transitionZ2mHeating(heard.state, {kind: "tick"}, config, new Date(START + 10_000));
+  assert.deepEqual(done.results.map(({outcome}) => outcome), ["confirmed"]);
+});

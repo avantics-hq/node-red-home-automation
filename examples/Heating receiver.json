@@ -3,7 +3,7 @@
     "id": "example-heating-comment",
     "type": "comment",
     "name": "Heating receiver example",
-    "info": "A Zigbee2MQTT heating receiver, read-only: its heating on output 1 and hot water on output 2. Choose your broker and set the receiver's friendly name. Its status shows how often it reports. The heating and hot water nodes follow each channel; set their Publish for Home Assistant's Last reported and reporting sensors. The shelly gen1 temperature node reads a cylinder probe on a Shelly Gen1 temperature add-on into the hot water node: set its MQTT id and probe. An Awair Element (or any device node that sends a temperature reading) wired into the heating node gives it an independent room temperature.",
+    "info": "A Zigbee2MQTT heating receiver: its heating on output 1 and hot water on output 2. It sets the receiver only for a request on its input, confirmed by reading it back. Choose your broker and set the receiver's friendly name. Its status shows how often it reports. The heating and hot water nodes follow each channel and publish to Home Assistant through the broker, with controls: Mode, Setpoint (heating), Boost 30 and 60 min and End boost. Each press is a request on their second output, wired back into the receiver node, and its result shows on their status. Once this is running, disable or hide the receiver's own Zigbee2MQTT climate entities in Home Assistant, so only one path commands it. The shelly gen1 temperature node reads a cylinder probe on a Shelly Gen1 temperature add-on into the hot water node: set its MQTT id and probe. An Awair Element (or any device node that sends a temperature reading) wired into the heating node gives it an independent room temperature.",
     "x": 170,
     "y": 40,
     "wires": []
@@ -60,7 +60,7 @@
     "id": "example-heating-heating",
     "type": "home-house-heating",
     "name": "",
-    "homeAssistant": "off",
+    "homeAssistant": "discovery",
     "broker": "example-mqtt-broker",
     "area": "house",
     "discoveryPrefix": "homeassistant",
@@ -68,7 +68,10 @@
     "x": 480,
     "y": 200,
     "wires": [
-      []
+      [],
+      [
+        "example-heating-receiver"
+      ]
     ],
     "frozenAfterHours": "6"
   },
@@ -76,7 +79,7 @@
     "id": "example-heating-hot-water",
     "type": "home-house-hot-water",
     "name": "",
-    "homeAssistant": "off",
+    "homeAssistant": "discovery",
     "broker": "example-mqtt-broker",
     "area": "house",
     "discoveryPrefix": "homeassistant",
@@ -84,7 +87,10 @@
     "x": 490,
     "y": 240,
     "wires": [
-      []
+      [],
+      [
+        "example-heating-receiver"
+      ]
     ],
     "readyAtC": "",
     "hygieneAtC": "60"

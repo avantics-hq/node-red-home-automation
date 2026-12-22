@@ -32,9 +32,9 @@
         idScheme: {value: "node"}
       },
       inputs: 1,
-      outputs: 1,
+      outputs: 2,
       inputLabels: "msg.heating, from a zigbee2mqtt heating node's second output (water)",
-      outputLabels: ["hot water readings (msg.heating)"],
+      outputLabels: ["hot water readings (msg.heating)", "requests from its controls (msg.heating), for the zigbee2mqtt heating node"],
       icon: "font-awesome/fa-shower",
       label: function () { return this.name || "hot water"; },
       paletteLabel: "hot water",
@@ -70,10 +70,11 @@
 <script type="text/html" data-help-name="home-house-hot-water">
   <p>The hot water from a <b>zigbee2mqtt heating</b> node: wire that node's second output (water) into it. It passes
     the readings on, shows them on its status, and can show Home Assistant when the receiver last reported and whether its
-    reporting is a problem. It is <b>read-only</b>: it never writes to the receiver.</p>
+    reporting is a problem. Its Home Assistant controls send requests on its second output, for the zigbee2mqtt heating node,
+    which alone writes to the receiver: it never does.</p>
   <h3>Input</h3>
-  <p><code>msg.heating</code> from the zigbee2mqtt heating node's second output. A reading from the other output is refused,
-    and anything else: its status says so, with a warning once per deploy.</p>
+  <p><code>msg.heating</code> from the zigbee2mqtt heating node's second output: its readings, and the results of requests.
+    A reading from the other output is refused, and anything else: its status says so, with a warning once per deploy.</p>
   <p>Optionally, the cylinder's own temperature from a probe, as the readings contract has it:
     <code>{source: "temperature", payload, unit: "celsius" or "fahrenheit", observedAt}</code>, fahrenheit converted to °C (the older
     <code>{source: "temperature", payload}</code>, or a plain number in <code>msg.payload</code>, still works), and the probe's
@@ -93,13 +94,21 @@
     store from the zigbee2mqtt heating node, as the InfluxDB history guide does. And its
     availability, <code>{kind: "availability", channel: "water", online, observedAt}</code>. <code>msg.payload</code> is
     <code>running</code> (or <code>online</code>).</p>
+  <h3>Controls</h3>
+  <p>With a Broker, always announced with discovery: a <b>Mode</b> select (auto, heat or off), <b>Boost 30 min</b> and <b>Boost 60 min</b> buttons and an
+    <b>End boost</b> button, on <code>home/&lt;area&gt;/hot-water/…/set</code>. Each becomes a request on the second output
+    (<code>msg.heating = {kind: "request", channel: "water", id, generation, …}</code>): wire it into the zigbee2mqtt heating
+    node's input, which sets the receiver and confirms it by reading it back. The result comes back with its readings, is passed on, and
+    shows on the status: <code>boost 30 min: confirmed</code>, or <code>failed (no-read-back)</code>. A control's payload that can't be
+    a request is refused, said once. Once this is wired, disable or hide the receiver's own Zigbee2MQTT climate entity in Home
+    Assistant, so only one path commands it.</p>
   <h3>Home Assistant</h3>
   <p>With <b>Publish</b> set and a <b>Broker</b>, under <code>home/&lt;area&gt;/hot-water/</code>, retained:
     <code>last-reported/state</code> (when the receiver last reported, ISO, from any report, changed or not) and
     <code>reporting/state</code> (<code>ON</code> while its reporting is a problem: the receiver offline, or no report for
     longer than <b>Stale after</b>; <code>None</code> until it first reports). With
     discovery, two entities: a <b>Last reported</b> timestamp sensor and a <b>Hot water reporting</b> problem sensor. No
-    climate entity: Zigbee2MQTT already gives Home Assistant one. Also, read-only, with no controls:
+    climate entity. Also, read-only:
     <code>mode/state</code>, <code>boost/state</code> and <code>boost-minutes-left/state</code>, as a <b>Mode</b> sensor
     (auto, heat or off), a <b>Boost</b> binary sensor and a <b>Boost minutes left</b> sensor; each <code>None</code>
     (unknown) while the receiver hasn't said. And a <b>Cylinder temperature</b> sensor (°C), on <code>cylinder-temperature/state</code>: <code>None</code> until the

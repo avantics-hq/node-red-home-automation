@@ -248,7 +248,7 @@ test("zigbee2mqtt heating through a broker: it reads the receiver on connect, se
   assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
   // A message by wire: refused, said once.
   for (let i = 0; i < 2; i += 1) await receive(receiver, {payload: "on"});
-  assert.equal(receiver.warnings.filter((warning) => /takes no input/.test(String(warning))).length, 1);
+  assert.equal(receiver.warnings.filter((warning) => /takes only requests on its input/.test(String(warning))).length, 1);
   const nameless = new (runtime(registerZ2mHeating).Constructor)({id: "heating-nameless", broker: "broker-heating"});
   t.after(() => close(nameless));
   assert.match(String(nameless.errors[0]), /friendly name is required/);

@@ -974,3 +974,65 @@ test("an independent room temperature on the heating node (#378): °C and °F, o
   assert.equal(heating.context().get("state") && typeof (heating.context().get("state") as {warmupRoom?: unknown}).warmupRoom, "object");
   assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
 });
+
+test("the heating write path: a Home Assistant control on the heating node becomes a request, the zigbee2mqtt heating node sets the receiver and confirms it from a read-back, and the result shows", async (t) => {
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: Date.parse("2026-12-22T12:00:00.000Z")});
+  const broker = fakeBroker();
+  builtNodes.set("broker-write", broker);
+  const heating = new (runtime(registerHeating).Constructor)({id: "heating-write", area: "House", homeAssistant: "discovery", broker: "broker-write"});
+  const device = new (runtime(registerZ2mHeating).Constructor)({id: "receiver-write", baseTopic: "z2m", friendlyName: "boiler/receiver", broker: "broker-write"});
+  t.after(() => close(heating));
+  t.after(() => close(device));
+  assert.deepEqual([heating.errors, device.errors], [[], []]);
+  broker.connect();
+  await settle();
+  // Its controls, always announced: requests to the node itself, never to Zigbee2MQTT.
+  const config = (path: string) => broker.published.filter(({topic}) => topic.startsWith("homeassistant/") && topic.includes(path)).map(({payload}) => JSON.parse(payload));
+  assert.deepEqual(config("/select/").map(({name, command_topic, state_topic, options}) => [name, command_topic, state_topic, options]),
+    [["Mode", "home/house/heating/mode/set", "home/house/heating/mode/state", ["auto", "heat", "off"]]]);
+  assert.deepEqual(config("/number/").map(({name, command_topic, min, max, step}) => [name, command_topic, min, max, step]), [["Setpoint", "home/house/heating/setpoint/set", 5, 32, 0.5]]);
+  assert.deepEqual(config("/button/").map(({name, payload_press}) => [name, payload_press]), [["Boost 30 min", "30"], ["Boost 60 min", "60"], ["End boost", "PRESS"]]);
+  // The device node's readings into the heating node, as wired.
+  const forward = async (from: number) => {
+    for (const envelope of device.sent.slice(from) as Array<Array<Array<Record<string, unknown>> | null>>) {
+      for (const msg of envelope[0] ?? []) await receive(heating, msg);
+    }
+  };
+  let seen = device.sent.length;
+  broker.deliver("z2m/boiler/receiver", JSON.stringify({system_mode_heat: "auto", temperature_setpoint_hold_heat: false, occupied_heating_setpoint_heat: 19,
+    running_state_heat: "idle", local_temperature_heat: 18.4}));
+  await forward(seen);
+  const sets = () => broker.published.filter(({topic}) => topic === "z2m/boiler/receiver/set").map(({payload}) => JSON.parse(payload));
+  assert.deepEqual(sets(), [], "nothing set without a request");
+  // Home Assistant presses Boost 30 min: a request on the heating node's second output.
+  const sentBefore = heating.sent.length;
+  broker.deliver("home/house/heating/boost/set", "30");
+  await settle();
+  const requests = (heating.sent.slice(sentBefore) as Array<Array<Record<string, unknown> | null>>).map((envelope) => envelope[1]).filter(Boolean) as Array<{heating: Record<string, unknown>}>;
+  assert.equal(requests.length, 1);
+  assert.deepEqual({...requests[0]!.heating, id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", boost: {minutes: 30}});
+  assert.match((heating.statuses.at(-1) as {text: string}).text, /boost 30 min: requested/);
+  // Wired into the device node: one set, as Zigbee2MQTT documents it.
+  const answered = await receive<Array<Array<Record<string, unknown>> | null>>(device, requests[0]!);
+  for (const msg of answered.flatMap((envelope) => envelope[0] ?? [])) await receive(heating, msg);
+  assert.deepEqual(sets(), [{system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: 1, temperature_setpoint_hold_duration_heat: 30}]);
+  assert.match((heating.statuses.at(-1) as {text: string}).text, /boost 30 min: sending/);
+  // Its read-back 5 s later, the receiver's answer, and the judgement a poll after.
+  seen = device.sent.length;
+  t.mock.timers.tick(5000);
+  assert.equal(broker.published.filter(({topic}) => topic === "z2m/boiler/receiver/get").length >= 1, true);
+  broker.deliver("z2m/boiler/receiver", JSON.stringify({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: 30}));
+  t.mock.timers.tick(5000);
+  await forward(seen);
+  assert.match((heating.statuses.at(-1) as {text: string}).text, /\(heat\) · boost 30m.*boost 30 min: confirmed/);
+  // Home Assistant's boost entity follows the reading.
+  assert.equal(broker.published.filter(({topic}) => topic === "home/house/heating/boost/state").at(-1)?.payload, "ON");
+  // A control that can't be a request: refused, said once, nothing sent.
+  const before = heating.sent.length;
+  broker.deliver("home/house/heating/mode/set", "boost");
+  broker.deliver("home/house/heating/mode/set", "boost");
+  await settle();
+  assert.equal(heating.sent.length, before);
+  assert.equal(heating.warnings.filter((warning) => /control was refused: a mode is auto, heat or off/.test(String(warning))).length, 1);
+  assert.equal(sets().length, 1);
+});
