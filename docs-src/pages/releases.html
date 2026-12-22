@@ -33,7 +33,8 @@
 <p>Each <a href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub Release</a> also attaches the package tarball and its SHA-256 checksum, which <strong>Manage palette → Install → Upload module</strong> accepts.</p>
 </section>
 <section id="v7"><h2>Version 7</h2>
-<h3>7.8: in progress</h3>
+<h3>7.8: heating and hot water figures, air quality</h3>
+<p>Nothing to migrate from 7.7. Every new setting that changes what a node reports is empty by default, so nothing new is reported until it is set.</p>
 <ul>
 <li><strong>Heating rates and the schedule:</strong> the heating node learns its warm-up rate (°C/h) from real runs, and shows the receiver’s scheduled setpoint and next change, as the zigbee2mqtt heating node now works them out from the receiver’s weekly schedule and sends them as a neutral schedule reading. The hot water node gives the last hygiene heat (with a new <strong>Hygiene at</strong> setting, no default), the hours since, the cylinder’s cool-down rate (water drawn left out) and its minimum and maximum today. All read-only, kept across restarts, and in Home Assistant, blank until known.</li>
 <li><strong>Heating figures:</strong> the heating node says when its room temperature is frozen: the receiver reporting while its room temperature hasn’t moved by 0.1 °C for a new <strong>Frozen after</strong> time (no default; empty is off), with Room temperature frozen and Room temperature last changed in Home Assistant. Both nodes count their on-time today and over 7 days and their cycles today, across midnight and clock changes, with gaps unknown rather than on or off, and give Home Assistant a sensor for each. All kept across restarts; all read-only.</li>
