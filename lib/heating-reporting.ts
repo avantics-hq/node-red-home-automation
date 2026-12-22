@@ -27,7 +27,7 @@ import {temperatureFrozen, frozenRecheckAt, observeRunning, restoreTemperatureWa
 import {endLearning, learnFromReading, readyEstimate, readyRecheckAt, restoreLearning, type ReadyEstimate, type ReadyLearning} from "./hot-water-ready";
 import {convertUnit, parseReading} from "./readings";
 import {homeTopic} from "./topic-names";
-import type {HeatingChannel} from "./z2m-heating";
+import type {HeatingChannel} from "./heating-requests";
 import {controlEntries, restoreCommand, setpointStateTopic, type CommandRecord} from "./heating-controls";
 
 // The hold, boost and displayed mode both nodes pass on (lib/z2m-heating.ts

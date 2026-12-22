@@ -36,12 +36,11 @@ import {
 } from "../lib/heating-reporting";
 import {publishingChoice} from "../lib/home-assistant-setting";
 import {commandFromResult, commandStatus, controlAsk, controlSetTopics, ownRequest, restoreCommand} from "../lib/heating-controls";
-import type {HeatingResult} from "../lib/z2m-heating-requests";
+import type {HeatingChannel, HeatingResult} from "../lib/heating-requests";
 import {publishesState} from "../lib/publishing-node";
 import {optionalChoiceSetting} from "../lib/settings";
 import {publishingArea} from "../lib/topic-names";
 import {formatClock} from "../lib/wall-clock";
-import type {HeatingChannel} from "../lib/z2m-heating";
 import {invalidConfig, objectField, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deadlineTimer} from "./deadline-timer";
 import {roomInput} from "../lib/room-temperature";

@@ -33,44 +33,11 @@
 import {isObject, type MqttPublication} from "./mqtt-message";
 import {judgeReading, readingFreshness, requestArrival, sendOperation, tickRequest, type RequestSlot, type RequestTiming} from "./request-core";
 import type {TraceEntry} from "./bounded-trace";
-import {CHANNELS, displayedMode, type ChannelReading, type HeatingChannel} from "./z2m-heating";
+import {CHANNELS, displayedMode, type ChannelReading} from "./z2m-heating";
+import {askKey, describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingMode, type HeatingRequest, type HeatingResult, type RequestOutcomeName} from "./heating-requests";
 
 // Read back every 5 s; a send not confirmed in 30 s is sent again, 3 times in all, then failed.
 export const REQUEST_TIMING: RequestTiming = {confirmationTimeoutMs: 30_000, pollMs: 5_000, maxAttempts: 3};
-
-export const SETPOINT_MIN_C = 5;
-export const SETPOINT_MAX_C = 32;
-export const BOOST_MINUTES_MAX = 360;
-
-export type HeatingMode = "auto" | "heat" | "off";
-
-// One of these, for one channel.
-export type HeatingAsk =
-  | {mode: HeatingMode; setpointC?: number}
-  | {setpointC: number}
-  | {boost: {minutes: number; setpointC?: number}}
-  | {endBoost: true};
-
-export type HeatingRequest = {channel: HeatingChannel; id: string; generation: number} & HeatingAsk;
-
-export type RequestOutcomeName = "sent" | "retry" | "confirmed" | "failed" | "superseded" | "refused";
-
-// What the device node says of a request, on the channel's output.
-export interface HeatingResult {
-  kind: "result";
-  channel: HeatingChannel;
-  id: string | null;
-  generation: number | null;
-  // What was asked, in words: "mode auto", "setpoint 20.5°C", "boost 30 min", "end boost".
-  request: string;
-  outcome: RequestOutcomeName;
-  reason: string | null;
-  attempt: number | null;
-  // The channel as read back when confirmed or failed; null otherwise.
-  observed: {mode: string | null; hold: boolean | null; holdDurationMin: number | null; setpointC: number | null; displayMode: string | null;
-    boost: boolean | null; boostMinutesLeft: number | null} | null;
-  observedAt: string;
-}
 
 // What a read-back must show: the mode and hold, and a setpoint where asked.
 interface Expected {
@@ -114,69 +81,6 @@ export function restoreRequestState(saved: Partial<RequestState> | undefined): R
     beforeBoost: perChannel(saved?.beforeBoost, (entry) => entry.mode === "auto" || entry.mode === "heat" || entry.mode === "off")
   };
 }
-
-const MODES: readonly HeatingMode[] = ["auto", "heat", "off"];
-const halfDegrees = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= SETPOINT_MIN_C && value <= SETPOINT_MAX_C &&
-  Number.isInteger(value * 2);
-const SETPOINT_RULE = `a setpoint is ${SETPOINT_MIN_C} to ${SETPOINT_MAX_C} °C in half degrees`;
-
-// A request as sent, checked: the request, or why it's refused (and its
-// channel, when that much could be read).
-export function parseRequest(raw: Record<string, unknown>): {request: HeatingRequest} | {refused: string; channel: HeatingChannel | null} {
-  const channel: HeatingChannel | null = raw.channel === "heat" || raw.channel === "water" ? raw.channel : null;
-  const refuse = (refused: string) => ({refused, channel});
-  if (!channel) return refuse(`a request needs channel "heat" or "water"`);
-  if (typeof raw.id !== "string" || !raw.id.trim()) return refuse("a request needs an id (text)");
-  if (!Number.isInteger(raw.generation) || (raw.generation as number) < 1) return refuse("a request needs a generation (a whole number, 1 or more)");
-  const asks = ["mode", "setpointC", "boost", "endBoost"].filter((field) => raw[field] !== undefined);
-  // A mode of heat may carry its setpoint.
-  const isModeWithSetpoint = asks.length === 2 && asks.includes("mode") && asks.includes("setpointC");
-  if (asks.length !== 1 && !isModeWithSetpoint) return refuse("a request asks one thing: mode, setpointC, boost or endBoost");
-  const base = {channel, id: raw.id.trim(), generation: raw.generation as number};
-  if (raw.mode !== undefined) {
-    if (!MODES.includes(raw.mode as HeatingMode)) return refuse(`mode must be auto, heat or off, not ${JSON.stringify(raw.mode)}`);
-    if (raw.setpointC !== undefined) {
-      if (raw.mode !== "heat" || channel !== "heat") return refuse("only heat on the heat channel takes a setpoint with its mode");
-      if (!halfDegrees(raw.setpointC)) return refuse(SETPOINT_RULE);
-      return {request: {...base, mode: "heat", setpointC: raw.setpointC as number}};
-    }
-    return {request: {...base, mode: raw.mode as HeatingMode}};
-  }
-  if (raw.setpointC !== undefined) {
-    if (channel !== "heat") return refuse("the water channel has no setpoint: ask for a mode or a boost");
-    if (!halfDegrees(raw.setpointC)) return refuse(SETPOINT_RULE);
-    return {request: {...base, setpointC: raw.setpointC as number}};
-  }
-  if (raw.boost !== undefined) {
-    const boost = isObject(raw.boost) ? raw.boost : null;
-    const minutes = boost?.minutes;
-    if (!boost || !Number.isInteger(minutes) || (minutes as number) < 1 || (minutes as number) > BOOST_MINUTES_MAX) {
-      return refuse(`a boost is {minutes: 1 to ${BOOST_MINUTES_MAX}}`);
-    }
-    if (boost.setpointC !== undefined) {
-      if (channel !== "heat") return refuse("a hot water boost has no setpoint");
-      if (!halfDegrees(boost.setpointC)) return refuse(SETPOINT_RULE);
-      return {request: {...base, boost: {minutes: minutes as number, setpointC: boost.setpointC as number}}};
-    }
-    return {request: {...base, boost: {minutes: minutes as number}}};
-  }
-  if (raw.endBoost !== true) return refuse("endBoost must be true");
-  return {request: {...base, endBoost: true}};
-}
-
-// The request in words, for its result and the status.
-export function describeRequest(request: HeatingAsk): string {
-  if ("boost" in request) return `boost ${request.boost.minutes} min` + (request.boost.setpointC !== undefined ? ` at ${request.boost.setpointC}°C` : "");
-  if ("endBoost" in request) return "end boost";
-  if ("mode" in request) return `mode ${request.mode}` + (request.setpointC !== undefined ? ` at ${request.setpointC}°C` : "");
-  return `setpoint ${request.setpointC}°C`;
-}
-
-// The ask without its id and generation, to tell a repeat from a conflict.
-const askKey = (request: HeatingRequest) => {
-  const {channel: _channel, id: _id, generation: _generation, ...ask} = request;
-  return JSON.stringify(ask);
-};
 
 // A mode as written, and what its read-back shows. setpointC: heat's, on the heat channel.
 function modeWrite(channel: HeatingChannel, mode: HeatingMode, setpointC: number | null): {write: Record<string, unknown>; expected: Expected} {

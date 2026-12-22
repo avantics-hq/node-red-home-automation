@@ -29,10 +29,11 @@
 import type {TraceEntry} from "./bounded-trace";
 import {isObject, parsedPayload, type MqttPublication} from "./mqtt-message";
 import {mergeSchedule, restoreSchedule, scheduledNow, type ScheduleByDay, type ScheduleNow} from "./weekly-schedule";
-import {heardChannel, parseRequest, restoreRequestState, takeRequest, tickRequests, type HeatingResult, type RequestState} from "./z2m-heating-requests";
+import {CHANNELS, parseRequest, type HeatingChannel, type HeatingResult} from "./heating-requests";
+import {heardChannel, restoreRequestState, takeRequest, tickRequests, type RequestState} from "./z2m-heating-requests";
 
-export type HeatingChannel = "heat" | "water";
-export const CHANNELS: readonly HeatingChannel[] = ["heat", "water"];
+// Its channels, as the heating request contract names them.
+export {CHANNELS, type HeatingChannel};
 
 // The properties read for each channel, as <name>_<channel>; each only if
 // the receiver exposes it readable. A setpoint hold (on some receivers, as

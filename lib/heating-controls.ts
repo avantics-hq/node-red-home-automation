@@ -10,9 +10,7 @@
 import type {TraceEntry} from "./bounded-trace";
 import {discoveryEntry, type PublishingDevice, type RetainedText} from "./publishing-node";
 import {homeTopic} from "./topic-names";
-import type {HeatingChannel} from "./z2m-heating";
-import type {HeatingAsk, HeatingResult} from "./z2m-heating-requests";
-import {describeRequest} from "./z2m-heating-requests";
+import {describeRequest, type HeatingAsk, type HeatingChannel, type HeatingResult} from "./heating-requests";
 
 // The Boost buttons, in minutes.
 export const BOOST_BUTTONS = [30, 60] as const;

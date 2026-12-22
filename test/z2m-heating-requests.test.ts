@@ -8,7 +8,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {transitionZ2mHeating, type Z2mHeatingEvent, type Z2mHeatingState} from "../lib/z2m-heating";
-import {parseRequest, writeFor, type HeatingResult} from "../lib/z2m-heating-requests";
+import {parseRequest, type HeatingResult} from "../lib/heating-requests";
+import {writeFor} from "../lib/z2m-heating-requests";
 
 const config = {baseTopic: "z2m", friendlyName: "boiler/receiver"};
 const START = Date.UTC(2026, 11, 22, 12, 0);
