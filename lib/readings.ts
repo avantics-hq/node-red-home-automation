@@ -34,7 +34,14 @@ export const UNITS = {
   fahrenheit: {label: "°F", quantity: "temperature"},
   percent: {label: "%", quantity: "ratio"},
   lux: {label: "lx", quantity: "illuminance"},
-  watt: {label: "W", quantity: "power"}
+  watt: {label: "W", quantity: "power"},
+  // A gas's share of the air, by volume.
+  ppm: {label: "ppm", quantity: "volume-fraction"},
+  ppb: {label: "ppb", quantity: "volume-fraction"},
+  // Particles' mass in a volume of air.
+  "microgram-per-cubic-metre": {label: "µg/m³", quantity: "mass-concentration"},
+  // A device's own 0 to 100 index, with no physical quantity (an air quality score).
+  score: {label: "/100", quantity: "index"}
 } as const;
 
 export type UnitCode = keyof typeof UNITS;
@@ -42,7 +49,13 @@ export type UnitCode = keyof typeof UNITS;
 // Each scalar source and its default unit, which a reading without one is
 // in. Humidity, moisture, rain and the rest join here with theirs.
 export const SOURCE_UNITS = {
-  temperature: "celsius"
+  temperature: "celsius",
+  humidity: "percent",
+  co2: "ppm",
+  voc: "ppb",
+  pm25: "microgram-per-cubic-metre",
+  // 0 to 100, higher better: as the device scores the air.
+  "air-quality-score": "score"
 } as const satisfies Record<string, UnitCode>;
 
 export type ScalarSource = keyof typeof SOURCE_UNITS;
@@ -62,6 +75,8 @@ export function convertUnit(value: number, from: UnitCode, to: UnitCode): number
   let converted = value;
   if (from === "celsius" && to === "fahrenheit") converted = value * 9 / 5 + 32;
   else if (from === "fahrenheit" && to === "celsius") converted = (value - 32) * 5 / 9;
+  else if (from === "ppm" && to === "ppb") converted = value * 1000;
+  else if (from === "ppb" && to === "ppm") converted = value / 1000;
   else if (from !== to) throw new Error(`no conversion from ${from} to ${to}`);
   return Math.round(converted * 100) / 100 + 0;
 }
