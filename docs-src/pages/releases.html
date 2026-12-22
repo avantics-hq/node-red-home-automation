@@ -33,6 +33,10 @@
 <p>Each <a href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub Release</a> also attaches the package tarball and its SHA-256 checksum, which <strong>Manage palette → Install → Upload module</strong> accepts.</p>
 </section>
 <section id="v7"><h2>Version 7</h2>
+<h3>7.9: in progress</h3>
+<ul>
+<li><strong>Fixed:</strong> the Shelly Gen1 temperature node takes a custom MQTT id with several levels (such as <code>house/boiler/probe</code>, topics <code>shellies/house/boiler/probe/…</code>), as a Gen1 device allows; ids with a wildcard, a space or an empty level are still refused.</li>
+</ul>
 <h3>7.8: heating and hot water figures, air quality</h3>
 <p>Nothing to migrate from 7.7. Every new setting that changes what a node reports is empty by default, so nothing new is reported until it is set.</p>
 <ul>
