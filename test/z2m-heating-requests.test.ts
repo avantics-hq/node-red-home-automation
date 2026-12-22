@@ -48,7 +48,9 @@ test("each request is one /set of the documented endpoint properties; never a ho
     const write = writeFor(parsed.request, before as never, beforeBoost);
     return "write" in write ? write.write : write;
   };
-  assert.deepEqual(sent({channel: "heat", mode: "auto"}), {system_mode_heat: "auto", temperature_setpoint_hold_heat: 0});
+  // Auto, the schedule: heat with the hold off and stopped; never system_mode auto.
+  assert.deepEqual(sent({channel: "heat", mode: "auto"}), {system_mode_heat: "heat", temperature_setpoint_hold_heat: 0, temperature_setpoint_hold_duration_heat: 0});
+  assert.deepEqual(sent({channel: "water", mode: "auto"}), {system_mode_water: "heat", temperature_setpoint_hold_water: 0, temperature_setpoint_hold_duration_water: 0});
   assert.deepEqual(sent({channel: "heat", mode: "off"}), {system_mode_heat: "off", temperature_setpoint_hold_heat: 0});
   assert.deepEqual(sent({channel: "heat", mode: "heat", setpointC: 20.5}), {system_mode_heat: "heat", temperature_setpoint_hold_heat: 1, occupied_heating_setpoint_heat: 20.5});
   // Heat with no setpoint asked: the receiver's own, while it's a real one; off's 1 °C isn't.
@@ -62,13 +64,14 @@ test("each request is one /set of the documented endpoint properties; never a ho
   assert.deepEqual(sent({channel: "water", boost: {minutes: 30}}), {system_mode_water: "emergency_heating", temperature_setpoint_hold_water: 1, temperature_setpoint_hold_duration_water: 30});
   // Ending a boost: the mode it had before, which clears the hold.
   const boosting = {mode: "emergency_heating", setpointC: 21, hold: true};
-  assert.deepEqual(sent({channel: "heat", endBoost: true}, boosting, {mode: "auto", setpointC: 18}), {system_mode_heat: "auto", temperature_setpoint_hold_heat: 0});
+  assert.deepEqual(sent({channel: "heat", endBoost: true}, boosting, {mode: "auto", setpointC: 18}), {system_mode_heat: "heat", temperature_setpoint_hold_heat: 0, temperature_setpoint_hold_duration_heat: 0});
   assert.deepEqual(sent({channel: "heat", endBoost: true}, boosting, {mode: "heat", setpointC: 19.5}),
     {system_mode_heat: "heat", temperature_setpoint_hold_heat: 1, occupied_heating_setpoint_heat: 19.5});
   assert.deepEqual(sent({channel: "heat", endBoost: true}, boosting), {refused: "its mode before the boost isn't known: ask for a mode instead"});
   assert.deepEqual(sent({channel: "heat", endBoost: true}, {mode: "auto", hold: false}, {mode: "auto", setpointC: 18}), {refused: "there's no boost to end"});
-  // No request writes an indefinite hold, or any duration but a boost's.
-  for (const request of [{mode: "heat", setpointC: 20}, {mode: "auto"}, {mode: "off"}, {setpointC: 20}]) {
+  // No request writes an indefinite hold, or any duration but a boost's, or auto's 0 (the hold stopped).
+  assert.equal((sent({channel: "heat", mode: "auto"}) as Record<string, unknown>).temperature_setpoint_hold_duration_heat, 0);
+  for (const request of [{mode: "heat", setpointC: 20}, {mode: "off"}, {setpointC: 20}]) {
     assert.ok(!Object.keys(sent({channel: "heat", ...request})).some((key) => key.includes("duration")), JSON.stringify(request));
   }
 });
@@ -185,7 +188,7 @@ test("a request refused as sent: said, and nothing written; ending a boost from 
   r.report({system_mode_heat: "auto", temperature_setpoint_hold_heat: false, occupied_heating_setpoint_heat: 19}, 1);
   r.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true}, 2);
   r.request({channel: "heat", id: "y", generation: 2, endBoost: true}, 3);
-  assert.deepEqual(r.sets(), [{system_mode_heat: "auto", temperature_setpoint_hold_heat: 0}]);
+  assert.deepEqual(r.sets(), [{system_mode_heat: "heat", temperature_setpoint_hold_heat: 0, temperature_setpoint_hold_duration_heat: 0}]);
 });
 
 test("nothing is written without a request: readings, reports and its timer only ever read", () => {
@@ -208,4 +211,46 @@ test("a restart mid-request: the request in hand is saved with its state, and ca
   const heard = transitionZ2mHeating(read.state, {kind: "message", topic: "z2m/boiler/receiver", payload: JSON.stringify(heatOff)}, config, new Date(START + 6000));
   const done = transitionZ2mHeating(heard.state, {kind: "tick"}, config, new Date(START + 10_000));
   assert.deepEqual(done.results.map(({outcome}) => outcome), ["confirmed"]);
+});
+
+test("auto (#388): heat with the hold off, confirmed only by that; a read-back of system_mode auto doesn't confirm it; both channels", () => {
+  for (const channel of ["heat", "water"] as const) {
+    const p = (name: string) => `${name}_${channel}`;
+    const r = receiver();
+    r.report({[p("system_mode")]: "off", [p("temperature_setpoint_hold")]: false}, 0);
+    r.request({channel, id: `auto-${channel}`, generation: 1, mode: "auto"}, 0);
+    assert.deepEqual(r.sets(), [{[p("system_mode")]: "heat", [p("temperature_setpoint_hold")]: 0, [p("temperature_setpoint_hold_duration")]: 0}]);
+    // The receiver reads back system_mode auto: not the schedule on this receiver, so not confirmed.
+    for (let seconds = 5; seconds <= 30; seconds += 5) {
+      r.tick(seconds);
+      r.report({[p("system_mode")]: "auto", [p("temperature_setpoint_hold")]: false}, seconds + 1);
+    }
+    assert.ok(!r.outcomes().includes("confirmed"), channel);
+    // Heat with the hold off: confirmed.
+    r.tick(35);
+    r.report({[p("system_mode")]: "heat", [p("temperature_setpoint_hold")]: false, [p("temperature_setpoint_hold_duration")]: 0}, 36);
+    r.tick(40);
+    assert.equal(r.results.at(-1)!.outcome, "confirmed", channel);
+    assert.equal(r.results.at(-1)!.observed?.displayMode, "auto");
+  }
+});
+
+test("ending a boost goes back to what it was before: the schedule (heat, hold off) to auto, a manual heat to heat; both channels", () => {
+  for (const channel of ["heat", "water"] as const) {
+    const p = (name: string) => `${name}_${channel}`;
+    // Before the boost: heat with the hold off, the schedule.
+    const scheduled = receiver();
+    scheduled.report({[p("system_mode")]: "heat", [p("temperature_setpoint_hold")]: false, [p("occupied_heating_setpoint")]: 20}, 0);
+    scheduled.report({[p("system_mode")]: "emergency_heating", [p("temperature_setpoint_hold")]: true}, 1);
+    scheduled.request({channel, id: "end", generation: 1, endBoost: true}, 2);
+    assert.deepEqual(scheduled.sets(), [{[p("system_mode")]: "heat", [p("temperature_setpoint_hold")]: 0, [p("temperature_setpoint_hold_duration")]: 0}], channel);
+    // Before the boost: a manual heat (hold on).
+    const manual = receiver();
+    manual.report({[p("system_mode")]: "heat", [p("temperature_setpoint_hold")]: true, [p("occupied_heating_setpoint")]: 19.5}, 0);
+    manual.report({[p("system_mode")]: "emergency_heating", [p("temperature_setpoint_hold")]: true}, 1);
+    manual.request({channel, id: "end", generation: 1, endBoost: true}, 2);
+    assert.deepEqual(manual.sets(), [channel === "heat"
+      ? {system_mode_heat: "heat", temperature_setpoint_hold_heat: 1, occupied_heating_setpoint_heat: 19.5}
+      : {system_mode_water: "heat", temperature_setpoint_hold_water: 1}], channel);
+  }
 });

@@ -11,14 +11,20 @@
 // - heat: system_mode heat, temperature_setpoint_hold 1, and on the heat
 //   channel the setpoint (the water channel is on/off, with a fixed one);
 // - off: system_mode off, temperature_setpoint_hold 0;
-// - auto (the receiver's own schedule): system_mode auto,
-//   temperature_setpoint_hold 0 (the hold off: "run normally");
+// - auto (the receiver's own schedule): system_mode heat with
+//   temperature_setpoint_hold 0 and temperature_setpoint_hold_duration 0
+//   (the documented stop): heat with the hold off follows the schedule.
+//   A receiver of this kind was seen to read back system_mode auto when
+//   set to it, yet hold its setpoint at 1 °C through a scheduled slot, so
+//   auto isn't written, and a read-back of it doesn't confirm a request;
+//   read back, heat with the hold off is auto, and with it on, heat
+//   (lib/z2m-heating.ts displayedMode);
 // - a boost: system_mode emergency_heating, temperature_setpoint_hold 1,
 //   temperature_setpoint_hold_duration in minutes (360 at most), and on the
 //   heat channel the setpoint if one is asked for;
 // - ending a boost: the mode it had before, which clears the hold.
-// It never writes a hold duration other than a boost's 1 to 360 minutes:
-// never 65535, an indefinite hold.
+// It never writes a hold duration other than a boost's 1 to 360 minutes,
+// or auto's 0 (the hold stopped): never 65535, an indefinite hold.
 //
 // Confirmed only from a reading that arrived after a read-back (a /get) was
 // sent, judged a poll later, when the receiver has answered all it was
@@ -91,7 +97,11 @@ function modeWrite(channel: HeatingChannel, mode: HeatingMode, setpointC: number
       expected: {mode: "heat", hold: true, setpointC: channel === "heat" ? setpointC : null}
     };
   }
-  return {write: {[p("system_mode")]: mode, [p("temperature_setpoint_hold")]: 0}, expected: {mode, hold: false, setpointC: null}};
+  if (mode === "auto") {
+    return {write: {[p("system_mode")]: "heat", [p("temperature_setpoint_hold")]: 0, [p("temperature_setpoint_hold_duration")]: 0},
+      expected: {mode: "heat", hold: false, setpointC: null}};
+  }
+  return {write: {[p("system_mode")]: "off", [p("temperature_setpoint_hold")]: 0}, expected: {mode: "off", hold: false, setpointC: null}};
 }
 
 // What to send for a request, given the channel as last read: or why it can't be.
@@ -251,8 +261,11 @@ export function tickRequests(state: RequestState, readings: Record<HeatingChanne
 export function heardChannel(state: RequestState, channel: HeatingChannel, reading: ChannelReading, nowMs: number): void {
   state.heardAt = {...state.heardAt, [channel]: nowMs};
   if (state.requests[channel]) return;
-  if (reading.mode === "auto" || reading.mode === "heat" || reading.mode === "off") {
-    state.beforeBoost = {...state.beforeBoost, [channel]: {mode: reading.mode, setpointC: reading.setpointC}};
+  // As the receiver's app shows it (heat with the hold off is auto, the
+  // schedule), so ending a boost goes back to the schedule, not to a hold.
+  const shown = displayedMode(reading);
+  if (shown.boost === false && shown.displayMode !== null) {
+    state.beforeBoost = {...state.beforeBoost, [channel]: {mode: shown.displayMode, setpointC: reading.setpointC}};
   }
 }
 

@@ -81,7 +81,9 @@
   <p>A request to one channel: <code>msg.heating = {kind: "request", channel: "heat" or "water", id, generation, ...}</code> with
     one of:</p>
   <ul>
-    <li><code>mode: "auto"</code> (the receiver's schedule), <code>"heat"</code> (on, held) or <code>"off"</code>; on the heat
+    <li><code>mode: "auto"</code> (the receiver's schedule: written as heat with the hold off and its duration 0, as
+      <code>system_mode</code> auto doesn't follow the schedule on this kind of receiver; confirmed by heat with the hold off),
+      <code>"heat"</code> (on, held) or <code>"off"</code>; on the heat
       channel, heat takes <code>setpointC</code> too, else the receiver's own setpoint while it holds a real one;</li>
     <li><code>setpointC</code>: 5 to 32 °C in half degrees (the heat channel only);</li>
     <li><code>boost: {minutes, setpointC}</code>: 1 to 360 minutes, the setpoint optional and on the heat channel only;</li>
@@ -90,7 +92,8 @@
   <p>Each is one <code>&lt;base&gt;/&lt;name&gt;/set</code> of the channel's properties as Zigbee2MQTT documents them for the
     receiver: <code>system_mode</code>, <code>temperature_setpoint_hold</code> and, for heat and a boost,
     <code>occupied_heating_setpoint</code> and a boost's <code>temperature_setpoint_hold_duration</code>, suffixed with the
-    channel. It never writes a hold for ever (65535). Then it reads them back with a <code>/get</code> every 5 s, and judges what
+    channel. It never writes a hold for ever (65535). Ending a boost goes back to the mode it showed before it: auto (the
+    schedule) or heat. Then it reads them back with a <code>/get</code> every 5 s, and judges what
     the receiver said after each read-back, never Zigbee2MQTT's cached state or its echo of the set. It's sent again if not
     confirmed in 30 s, 3 times in all, then failed. A boost is confirmed by its mode and hold; its minutes left and setpoint
     are reported as read back, which a receiver may give as <code>null</code>.</p>
