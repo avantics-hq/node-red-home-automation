@@ -1,0 +1,41 @@
+[
+  {
+    "id": "example-air-comment",
+    "type": "comment",
+    "name": "Air quality",
+    "info": "An Awair Element read over its own Local API (turn it on in the Awair app: Awair+, Awair APIs, Local API): set the node's Host to the Awair's address. Each measurement is a reading; the debug node shows them.",
+    "x": 120,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "example-air-awair",
+    "type": "home-device-awair-element",
+    "name": "",
+    "host": "192.0.2.20",
+    "pollSeconds": "60",
+    "x": 150,
+    "y": 100,
+    "wires": [
+      [
+        "example-air-debug"
+      ]
+    ]
+  },
+  {
+    "id": "example-air-debug",
+    "type": "debug",
+    "name": "Readings",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 350,
+    "y": 100,
+    "wires": []
+  }
+]

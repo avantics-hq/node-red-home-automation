@@ -25,11 +25,20 @@
 <tr><td><code>percent</code></td><td>%</td><td>ratio</td></tr>
 <tr><td><code>lux</code></td><td>lx</td><td>illuminance</td></tr>
 <tr><td><code>watt</code></td><td>W</td><td>power</td></tr>
+<tr><td><code>ppm</code></td><td>ppm</td><td>volume-fraction</td></tr>
+<tr><td><code>ppb</code></td><td>ppb</td><td>volume-fraction</td></tr>
+<tr><td><code>microgram-per-cubic-metre</code></td><td>µg/m³</td><td>mass-concentration</td></tr>
+<tr><td><code>score</code></td><td>/100</td><td>index</td></tr>
 </tbody></table></div>
 <div class="table-wrap" role="region" aria-label="Scalar sources and their default units; scroll horizontally on a phone" tabindex="0"><table><caption>Scalar sources and their default units</caption><thead><tr><th scope="col">source</th><th scope="col">Default unit</th></tr></thead><tbody>
 <tr><td><code>temperature</code></td><td><code>celsius</code></td></tr>
+<tr><td><code>humidity</code></td><td><code>percent</code></td></tr>
+<tr><td><code>co2</code></td><td><code>ppm</code></td></tr>
+<tr><td><code>voc</code></td><td><code>ppb</code></td></tr>
+<tr><td><code>pm25</code></td><td><code>microgram-per-cubic-metre</code></td></tr>
+<tr><td><code>air-quality-score</code></td><td><code>score</code></td></tr>
 </tbody></table></div>
-<p>Messages carry the code; its label is shown from this table, not sent in each message. Between celsius and fahrenheit there is one shared conversion (<code>convertUnit</code> in lib/readings.ts), rounded to two decimal places.</p>
+<p>Messages carry the code; its label is shown from this table, not sent in each message. Between celsius and fahrenheit, and between ppm and ppb, there is one shared conversion (<code>convertUnit</code> in lib/readings.ts), rounded to two decimal places.</p>
 <p>Humidity, moisture, rain and the like join this table with their units as nodes read them. Categorical readings (<code>contact</code>, <code>leak</code>, <code>motion</code>, <code>presence</code>) keep their payloads and have no unit; they can carry <code>observedAt</code> the same way.</p></section>
 <section id="availability"><h2>Availability</h2>
 <div class="code-block"><div class="code-label"><span>msg · the device can’t be read</span></div><pre><code>{source: "temperature", payload: null, available: false, observedAt: "2026-12-20T12:05:00.000Z"}</code></pre></div>

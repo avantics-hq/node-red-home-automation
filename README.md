@@ -78,7 +78,7 @@ safety timer, a plug's power dropping, a wall switch or the room going vacant.
 
 ## Included nodes
 
-Forty-five nodes in six groups of the Node-RED palette. Each links to its
+Forty-six nodes in six groups of the Node-RED palette. Each links to its
 reference page; each group has an example flow to import.
 
 **Home lighting**
@@ -119,6 +119,7 @@ reference page; each group has an example flow to import.
 - [shelly cover](https://avantics-hq.github.io/node-red-home-automation/node-shelly-cover.html): a Shelly cover module.
 - [shelly power](https://avantics-hq.github.io/node-red-home-automation/node-shelly-power.html): a Shelly channel's power reading.
 - [shelly gen1 temperature](https://avantics-hq.github.io/node-red-home-automation/node-shelly-gen1-temperature.html): a Shelly Gen1 temperature add-on's probe, read-only, as a temperature reading.
+- [awair element](https://avantics-hq.github.io/node-red-home-automation/node-awair-element.html): an Awair Element's air quality over its Local API, read-only, as readings.
 - [wled](https://avantics-hq.github.io/node-red-home-automation/node-wled.html): a WLED strip as a light.
 - [everything presence one](https://avantics-hq.github.io/node-red-home-automation/node-everything-presence-one.html): an Everything Presence One sensor.
 - [apollo r pro-1](https://avantics-hq.github.io/node-red-home-automation/node-apollo-r-pro-1.html): an Apollo R PRO-1 sensor.

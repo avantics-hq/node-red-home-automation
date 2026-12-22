@@ -1,0 +1,52 @@
+<script type="text/javascript">
+  RED.nodes.registerType("home-device-awair-element", {
+    category: "home devices",
+    color: "#e2d96e",
+    defaults: {
+      name: {value: ""},
+      // No default: it names the user's own device.
+      host: {value: "", required: true, validate: function (v) { return /^[a-zA-Z0-9.-]+(?::[0-9]+)?$/.test(String(v || "").trim()); }},
+      // How often it polls, not a value it reports.
+      pollSeconds: {value: 60, required: true, validate: function (v) { var s = Number(v); return /^\d+(\.\d+)?$/.test(String(v).trim()) && s >= 10; }}
+    },
+    inputs: 1,
+    outputs: 1,
+    outputLabels: ["readings (msg.source and msg.payload, one message per measurement)"],
+    icon: "font-awesome/fa-leaf",
+    label: function () { return this.name || (this.host ? "awair " + this.host : "awair element"); },
+    paletteLabel: "awair element"
+  });
+</script>
+
+<script type="text/html" data-template-name="home-device-awair-element">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
+  <div class="form-row"><label for="node-input-host">Host</label><input type="text" id="node-input-host" placeholder="the Awair's IP address or name"></div>
+  <div class="form-row"><label for="node-input-pollSeconds">Poll every</label><input type="text" id="node-input-pollSeconds" style="width:80px"> seconds (10 or more)</div>
+  <div class="form-tips">Read-only: it reads the Awair's Local API (turn it on in the Awair app: Awair+, Awair APIs, Local API) and never changes the device.</div>
+</script>
+
+<script type="text/html" data-help-name="home-device-awair-element">
+  <p>Reads an Awair Element air quality monitor over its own <b>Local API</b>, with no cloud, and sends each measurement as a
+    reading. It is <b>read-only</b>: it only ever GETs <code>http://&lt;host&gt;/air-data/latest</code>. Turn the Local API on
+    in the Awair app: Awair+, Awair APIs, Local API.</p>
+  <h3>Settings</h3>
+  <dl class="message-properties">
+    <dt>Host</dt><dd>The Awair's IP address or name (<code>host</code> or <code>host:port</code>).</dd>
+    <dt>Poll every</dt><dd>Seconds between reads, 10 or more (default 60). A read waits at most 5 seconds.</dd>
+  </dl>
+  <h3>Output</h3>
+  <p>One message per measurement, each a <a href="https://avantics-hq.github.io/node-red-home-automation/contract-readings.html">readings contract</a>
+    reading, <code>{source, payload, unit, observedAt}</code>, <code>observedAt</code> being the Awair's own time for the sample:
+    <code>temperature</code> (<code>celsius</code>), <code>humidity</code> (<code>percent</code>), <code>co2</code>
+    (<code>ppm</code>), <code>voc</code> (<code>ppb</code>), <code>pm25</code> (<code>microgram-per-cubic-metre</code>), and
+    <code>air-quality-score</code> (<code>score</code>, Awair's 0 to 100), each only when the Awair reports it. Its estimates
+    (<code>pm10_est</code>, <code>co2_est</code>), raw and baseline values aren't sent. The same sample read twice isn't sent again. <code>msg.topic</code> is its host.</p>
+  <h3>When it can't be read</h3>
+  <p>A timeout, an HTTP error or an answer that isn't its readings: once, for each measurement,
+    <code>{source, payload: null, available: false}</code>; its status says so, it warns once per deploy, and it keeps
+    polling. When it answers again, <code>available: true</code> for each, then its readings. An answer that isn't its readings
+    is also said on its status.</p>
+  <h3>Status</h3>
+  <p><code>21.4°C · 45% · CO₂ 612 ppm at 12:04</code>; <code>unavailable: timeout</code>; <code>waiting for a reading</code>
+    until the first.</p>
+</script>

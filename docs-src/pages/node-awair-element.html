@@ -1,0 +1,33 @@
+<!--{
+ "title": "Awair Element",
+ "lead": "What it reads, what it sends, and what happens when it can’t be read: an Awair Element air quality monitor over its own Local API, as readings, read-only.",
+ "description": "",
+ "htmlTitle": "Awair Element · Node-RED Home Automation",
+ "node": "home-device-awair-element"
+}-->
+<div class="meta"><span class="tag"><code>home-device-awair-element</code></span><span class="tag">1 input · 1 output</span></div>
+<section id="summary"><h2>The air, read locally.</h2><p>Reads an Awair Element over its own <strong>Local API</strong>, with no cloud and no Home Assistant, and sends each measurement as a <a href="contract-readings.html">readings contract</a> reading. It is <strong>read-only</strong>: it only ever GETs <code>http://&lt;host&gt;/air-data/latest</code>. Turn the Local API on in the Awair app: <em>Awair+ → Awair APIs → Local API</em>. In the palette it is <strong>awair element</strong> under <strong>home devices</strong>.</p></section>
+<section id="outputs"><h2>Outputs</h2>
+<p>One message per measurement, each <code>{source, payload, unit, observedAt}</code>, <code>observedAt</code> being the Awair’s own time for the sample (its <code>timestamp</code>, UTC). <code>msg.topic</code> is its host. A measurement the Awair doesn’t report isn’t sent; the same sample read twice isn’t sent again.</p>
+<div class="table-wrap" role="region" aria-label="Measurements; scroll horizontally on a phone" tabindex="0"><table><caption>Measurements</caption><thead><tr><th scope="col">source</th><th scope="col">unit</th><th scope="col">From</th></tr></thead><tbody>
+<tr><td><code>temperature</code></td><td><code>celsius</code> (°C)</td><td><code>temp</code></td></tr>
+<tr><td><code>humidity</code></td><td><code>percent</code> (%)</td><td><code>humid</code>, relative</td></tr>
+<tr><td><code>co2</code></td><td><code>ppm</code></td><td><code>co2</code></td></tr>
+<tr><td><code>voc</code></td><td><code>ppb</code></td><td><code>voc</code>, total volatile organic compounds</td></tr>
+<tr><td><code>pm25</code></td><td><code>microgram-per-cubic-metre</code> (µg/m³)</td><td><code>pm25</code></td></tr>
+<tr><td><code>air-quality-score</code></td><td><code>score</code> (/100)</td><td><code>score</code>, Awair’s 0 to 100, higher is better</td></tr>
+</tbody></table></div>
+<p>Its other keys aren’t sent: estimates the Awair derives rather than measures (<code>pm10_est</code>, <code>co2_est</code>), which a reading has no way to mark as estimated; raw and baseline values; and dew point and absolute humidity, which follow from the temperature and humidity.</p></section>
+<section id="unavailable"><h2>When it can’t be read</h2><ul class="rule-list">
+<li><strong>A timeout</strong> (a read waits at most 5 seconds), <strong>an HTTP error</strong>, or <strong>an answer that isn’t its readings</strong> (no timestamp or no measurement): once, for each measurement it was sending, <code>{source, payload: null, available: false}</code>. Its status says why, it warns once per deploy, and it keeps polling.</li>
+<li><strong>When it answers again</strong>: <code>available: true</code> for each measurement, then its readings.</li>
+<li><strong>An answer that isn’t its readings</strong> is also said on its status: is the Local API on?</li>
+</ul></section>
+<section id="settings"><h2>Settings</h2><p>Defaults below are from the editor definition.</p>
+<div class="table-wrap" role="region" aria-label="Editor settings and exact defaults; scroll horizontally on a phone" tabindex="0"><table><caption>Editor settings and exact defaults</caption><thead><tr><th scope="col">Setting / property</th><th scope="col">Default</th><th scope="col">Meaning</th></tr></thead><tbody>
+<tr><td>Name<span class="field">name · string</span></td><td>Empty</td><td>Display label.</td></tr>
+<tr><td>Host<span class="field">host · string</span></td><td>Empty</td><td>The Awair’s IP address or name, <code>host</code> or <code>host:port</code>. Required.</td></tr>
+<tr><td>Poll every<span class="field">pollSeconds · number</span></td><td><code>60</code></td><td>Seconds between reads, 10 or more. The next read is set after the last one ends, so two never overlap.</td></tr>
+</tbody></table></div></section>
+<section id="status"><h2>Status</h2><p><code>21.4°C · 45% · CO₂ 612 ppm at 12:04</code> (green); <code>unavailable: timeout</code> or <code>unavailable: http_500</code> (red ring); <code>waiting for a reading</code> (grey ring) until the first.</p></section>
+<p class="caption">Sources: nodes/awair-element.html, nodes/awair-element.ts, lib/awair-element.ts, lib/readings.ts, examples/Air quality.json.</p>
