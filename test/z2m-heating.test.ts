@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {duration, heatingStatus, normaliseZ2mHeatingConfig, readableProperties, reportingSummary, transitionZ2mHeating, type Z2mHeatingEvent, type Z2mHeatingState, displayedMode} from "../lib/z2m-heating";
+import {duration, heatingStatus, normaliseZ2mHeatingConfig, readableProperties, parseWeeklySchedule, reportingSummary, transitionZ2mHeating, type Z2mHeatingEvent, type Z2mHeatingState, displayedMode} from "../lib/z2m-heating";
 
 const config = normaliseZ2mHeatingConfig({baseTopic: "z2m", friendlyName: "boiler/receiver"});
 const at = (minutes: number) => new Date(Date.UTC(2026, 11, 20, 12, 0) + minutes * 60_000);
@@ -173,4 +173,26 @@ test("last_seen, when Zigbee2MQTT sends it, is passed on as lastSeenAt: ISO or e
   assert.equal(seen({running_state_heat: "heat", last_seen: "2026-12-20T11:59:00+00:00"}, 1), "2026-12-20T11:59:00.000Z");
   assert.equal(seen({running_state_heat: "idle", last_seen: Date.parse("2026-12-20T12:01:30Z")}, 2), "2026-12-20T12:01:30.000Z");
   assert.equal(seen({running_state_heat: "heat", last_seen: "not a time"}, 3), null);
+});
+
+test("the weekly schedule, as Zigbee2MQTT reports it: kept per day, and a neutral schedule reading sent when what it says changes, on a tick too (7.8)", (t) => {
+  const before = process.env.TZ;
+  process.env.TZ = "Europe/London";
+  t.after(() => { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; });
+  const run = runner();
+  run(0, devices([climate("heat")]));
+  // at(n) is 12:00 UTC + n minutes on Sunday 20 Dec 2026.
+  const schedule = {days: ["Sunday"], transitions: [{heating_setpoint: 21, time: 390}, {heating_setpoint: 16, time: 1320}, {heating_setpoint: 19, time: 1020}]};
+  let result = run(1, report({weekly_schedule_heat: schedule}));
+  const said = (readings: typeof result.readings) => readings.filter((reading) => reading.kind === "schedule");
+  assert.deepEqual(said(result.readings), [{kind: "schedule", channel: "heat", currentSetpointC: 21, nextSetpointC: 19, nextChangeAt: "2026-12-20T17:00:00.000Z", observedAt: at(1).toISOString()}]);
+  // The same again: nothing new to say.
+  assert.deepEqual(said(run(2, report({weekly_schedule_heat: schedule})).readings), []);
+  // Its own timer at 17:00: 19 °C now.
+  result = run(300, {kind: "tick"});
+  assert.deepEqual(said(result.readings).map(({currentSetpointC, nextSetpointC}) => [currentSetpointC, nextSetpointC]), [[19, 16]]);
+  // Not a schedule: none.
+  assert.equal(parseWeeklySchedule({days: ["someday"], transitions: [{heating_setpoint: 21, time: 390}]}), null);
+  assert.equal(parseWeeklySchedule({days: ["monday"], transitions: [{heating_setpoint: 21, time: 1440}]}), null);
+  assert.equal(parseWeeklySchedule("monday"), null);
 });

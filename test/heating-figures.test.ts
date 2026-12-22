@@ -5,7 +5,9 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {temperatureFrozen, frozenAfterSetting, frozenRecheckAt, observeRunning, restoreRuntime, runtimeFigures, runtimeUnknown, watchTemperature, type TemperatureWatch, type Runtime} from "../lib/heating-figures";
+import {coolingRate, cylinderToday, hoursSince, hygieneAtSetting, hygieneFromReading, learnCooling, temperatureFrozen, frozenAfterSetting, frozenRecheckAt, observeCylinderDay, observeRunning,
+  restoreCooling, restoreRuntime, runtimeFigures, runtimeUnknown, warmupRate, watchTemperature, WARMUP_RULES, type TemperatureWatch, type Runtime} from "../lib/heating-figures";
+import {learnFromReading, type ReadyLearning} from "../lib/hot-water-ready";
 
 function ukTime(t: {after(fn: () => void): void}) {
   const before = process.env.TZ;
@@ -91,4 +93,73 @@ test("on-time across the spring clock change: the 29 March 2026 day has 23 hours
   let autumn = restoreRuntime(undefined);
   for (let ms = at("2026-10-24T23:00:00Z"); ms <= at("2026-10-26T00:00:00Z"); ms += 20 * 60_000) autumn = observeRunning(autumn, true, ms, 0);
   assert.equal(autumn.days["2026-10-25"]!.onMs, 25 * HOUR);
+});
+
+test("warm-up rate: a room's runs, rise to peak, 1 °C over 30 minutes at least, readings up to 70 minutes apart; °C an hour once 3 runs", () => {
+  let learning: ReadyLearning = {rates: [], run: null};
+  const t0 = Date.parse("2026-12-22T06:00:00.000Z");
+  const iso = (minutes: number) => new Date(t0 + minutes * 60_000).toISOString();
+  // 18.0 to 19.2 °C over an hour (readings on each 0.1 °C, the last after an hour's gap), then level for an hour.
+  const run = (offset: number) => {
+    for (let step = 0; step <= 12; step += 1) learning = learnFromReading(learning, 18 + step / 10, iso(offset + step * 5), true, WARMUP_RULES);
+    learning = learnFromReading(learning, 19.2, iso(offset + 120), true, WARMUP_RULES);
+    learning = learnFromReading(learning, 19.2, iso(offset + 125), false, WARMUP_RULES);
+  };
+  run(0);
+  run(300);
+  assert.equal(warmupRate(learning), null, "two runs");
+  run(600);
+  assert.equal(warmupRate(learning), 1.2, "1.2 °C in 60 minutes, not diluted by the level hour");
+  // Too small a rise isn't learned: 0.8 °C.
+  let small: ReadyLearning = {rates: [], run: null};
+  for (let step = 0; step <= 8; step += 1) small = learnFromReading(small, 18 + step / 10, iso(step * 10), true, WARMUP_RULES);
+  assert.deepEqual(learnFromReading(small, 18.8, iso(90), false, WARMUP_RULES).rates, []);
+});
+
+test("cool-down: learned while the hot water is off from fresh readings; water drawn splits a span; a gap ends one; °C an hour, the median once 3", () => {
+  const t0 = Date.parse("2026-12-22T20:00:00.000Z");
+  const iso = (minutes: number) => new Date(t0 + minutes * 60_000).toISOString();
+  let cooling = restoreCooling(undefined);
+  // 3 hours off, 55.0 °C falling 0.5 °C an hour, a reading every 10 minutes; then the hot water runs.
+  const span = (offset: number, rate: number) => {
+    for (let m = 0; m <= 180; m += 10) cooling = learnCooling(cooling, 55 - rate * m / 60, iso(offset + m), false);
+    cooling = learnCooling(cooling, 50, iso(offset + 190), true);
+  };
+  span(0, 0.5);
+  span(300, 0.5);
+  assert.equal(coolingRate(cooling), null, "two spans");
+  span(600, 0.6);
+  assert.equal(coolingRate(cooling), 0.5);
+  // Water drawn: a 4 °C drop. The 3 hours before it are a span; it isn't counted.
+  let drawn = restoreCooling(undefined);
+  for (let m = 0; m <= 180; m += 10) drawn = learnCooling(drawn, 55 - 0.5 * m / 60, iso(m), false);
+  drawn = learnCooling(drawn, 49.5, iso(190), false);
+  assert.deepEqual(drawn.rates, [0.5]);
+  assert.deepEqual(drawn.span, {startC: 49.5, startAt: iso(190), lastC: 49.5, lastAt: iso(190)});
+  // A gap over 10 minutes ends a span; too short a span isn't learned.
+  let gap = restoreCooling(undefined);
+  gap = learnCooling(gap, 55, iso(0), false);
+  gap = learnCooling(gap, 54.9, iso(60), false);
+  assert.deepEqual(gap.rates, [], "an hour's span, ended by the gap, too short");
+  assert.equal(gap.span?.startAt, iso(60));
+});
+
+test("hygiene: when the probe last read at or above Hygiene at, and the hours since; off when unset. Today's min and max reset at local midnight", (t) => {
+  ukTime(t);
+  let last: string | null = null;
+  last = hygieneFromReading(last, 58, "2026-12-22T06:00:00.000Z", 60);
+  assert.equal(last, null);
+  last = hygieneFromReading(last, 60.2, "2026-12-22T06:30:00.000Z", 60);
+  last = hygieneFromReading(last, 59, "2026-12-22T07:00:00.000Z", 60);
+  assert.equal(last, "2026-12-22T06:30:00.000Z");
+  assert.equal(hoursSince(last, Date.parse("2026-12-22T09:29:00Z")), 2);
+  assert.equal(hygieneFromReading(null, 65, "2026-12-22T06:30:00.000Z", null), null, "off");
+  assert.deepEqual([hygieneAtSetting(""), hygieneAtSetting("60")], [null, 60]);
+  assert.throws(() => hygieneAtSetting("90"), /Hygiene at/);
+  let day = observeCylinderDay(null, 52, Date.parse("2026-12-22T22:00:00Z"));
+  day = observeCylinderDay(day, 48, Date.parse("2026-12-22T23:00:00Z"));
+  assert.deepEqual(cylinderToday(day, Date.parse("2026-12-22T23:30:00Z")), {date: "2026-12-22", minC: 48, maxC: 52});
+  assert.equal(cylinderToday(day, Date.parse("2026-12-23T00:00:00Z")), null, "a new day: not known yet");
+  day = observeCylinderDay(day, 47, Date.parse("2026-12-23T00:10:00Z"));
+  assert.deepEqual(day, {date: "2026-12-23", minC: 47, maxC: 47});
 });

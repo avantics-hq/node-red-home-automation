@@ -32,6 +32,18 @@ export const RATES_KEPT = 10;
 // A probe reading older than this isn't current.
 export const STALE_MS = 10 * 60_000;
 
+// What makes a heat-up run worth learning from, and the longest gap between
+// readings it's measured across. The cylinder's are the defaults; a room,
+// which heats more slowly and is reported on a 0.1 °C change or hourly,
+// has its own (lib/heating-figures.ts).
+export interface RunRules {
+  minRiseC: number;
+  minMinutes: number;
+  maxGapMs: number;
+}
+
+export const CYLINDER_RULES: RunRules = {minRiseC: MIN_RISE_C, minMinutes: MIN_RUN_MINUTES, maxGapMs: STALE_MS};
+
 export interface ReadyLearning {
   // Learned heat-up rates, °C a minute, oldest first.
   rates: number[];
@@ -52,22 +64,23 @@ export function restoreLearning(saved: unknown): ReadyLearning {
 
 // The run ended (hot water stopped, or the probe went away): learned from
 // if it was long and large enough.
-function endRun(learning: ReadyLearning): ReadyLearning {
+function endRun(learning: ReadyLearning, rules: RunRules = CYLINDER_RULES): ReadyLearning {
   const run = learning.run;
   if (!run) return learning;
   const rise = run.peakC - run.startC;
   const minutes = (Date.parse(run.peakAt) - Date.parse(run.startAt)) / 60_000;
-  const rates = rise >= MIN_RISE_C && minutes >= MIN_RUN_MINUTES ? [...learning.rates, rise / minutes].slice(-RATES_KEPT) : learning.rates;
+  const rates = rise >= rules.minRiseC && minutes >= rules.minMinutes ? [...learning.rates, rise / minutes].slice(-RATES_KEPT) : learning.rates;
   return {rates, run: null};
 }
 
-// A cylinder reading, with whether hot water is running as it was taken.
-export function learnFromReading(learning: ReadyLearning, temperatureC: number, at: string, running: boolean | null): ReadyLearning {
-  if (running !== true) return endRun(learning);
+// A reading, with whether the heat is running as it was taken: a cylinder's
+// by default, or one measured by other rules.
+export function learnFromReading(learning: ReadyLearning, temperatureC: number, at: string, running: boolean | null, rules: RunRules = CYLINDER_RULES): ReadyLearning {
+  if (running !== true) return endRun(learning, rules);
   const run = learning.run;
   const fresh = {startC: temperatureC, startAt: at, peakC: temperatureC, peakAt: at, lastAt: at};
   // A gap: not measured across. A new run starts here.
-  if (run && Date.parse(at) - Date.parse(run.lastAt) > STALE_MS) return {rates: learning.rates, run: fresh};
+  if (run && Date.parse(at) - Date.parse(run.lastAt) > rules.maxGapMs) return {rates: learning.rates, run: fresh};
   if (!run) return {rates: learning.rates, run: fresh};
   if (Date.parse(at) <= Date.parse(run.lastAt)) return learning;
   const peak = temperatureC > run.peakC ? {peakC: temperatureC, peakAt: at} : {};
@@ -78,8 +91,14 @@ export function learnFromReading(learning: ReadyLearning, temperatureC: number, 
 export const endLearning = endRun;
 
 export function learnedRate(learning: ReadyLearning): number | null {
-  if (learning.rates.length < MIN_RUNS) return null;
-  const sorted = [...learning.rates].sort((a, b) => a - b);
+  return medianOfEnough(learning.rates);
+}
+
+// The median of rates once there are MIN_RUNS of them, else null: so one
+// odd run doesn't drag it.
+export function medianOfEnough(rates: readonly number[]): number | null {
+  if (rates.length < MIN_RUNS) return null;
+  const sorted = [...rates].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }

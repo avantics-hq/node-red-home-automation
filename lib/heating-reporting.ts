@@ -20,6 +20,8 @@ import {
   type OptInPublishingConfig,
   type RetainedText
 } from "./publishing-node";
+import {WARMUP_RULES, coolingRate, cylinderToday, endCooling, figuresRecheckAt, hoursSince, hygieneFromReading, learnCooling, observeCylinderDay, restoreCooling, restoreCylinderDay, warmupRate, type CoolLearning, type CylinderDay} from "./heating-figures";
+import type {ScheduleNow} from "./weekly-schedule";
 import {temperatureFrozen, frozenRecheckAt, observeRunning, restoreTemperatureWatch, restoreRuntime, runtimeFigures, runtimeRecheckAt, runtimeUnknown, watchTemperature, type TemperatureWatch, type Runtime, type RuntimeFigures} from "./heating-figures";
 import {endLearning, learnFromReading, readyEstimate, readyRecheckAt, restoreLearning, type ReadyEstimate, type ReadyLearning} from "./hot-water-ready";
 import {convertUnit, parseReading} from "./readings";
@@ -54,6 +56,14 @@ export interface ChannelReport {
   // long and how often the channel ran (lib/heating-figures.ts).
   temperatureWatch?: TemperatureWatch;
   runtime?: Runtime;
+  // The heating node: its learned warm-up, and what the receiver's schedule
+  // says, as its device node last sent it (a neutral schedule reading).
+  warmup?: ReadyLearning;
+  scheduled?: ScheduleNow | null;
+  // The hot water node: the last hygiene heat, its cool-down, and today's range.
+  hygieneLastAt?: string | null;
+  cooling?: CoolLearning;
+  cylinderDay?: CylinderDay | null;
 }
 
 // The probe's last value and when. Once it can't be read (available false)
@@ -135,7 +145,12 @@ function restoreReport(saved: Partial<ChannelReport> | undefined): ChannelReport
       ? {temperatureC: cylinder.temperatureC, observedAt: cylinder.observedAt, available: cylinder.available !== false} : null,
     ...(saved?.ready !== undefined ? {ready: restoreLearning(saved.ready)} : {}),
     ...(saved?.temperatureWatch !== undefined ? {temperatureWatch: restoreTemperatureWatch(saved.temperatureWatch)} : {}),
-    ...(saved?.runtime !== undefined ? {runtime: restoreRuntime(saved.runtime)} : {})
+    ...(saved?.runtime !== undefined ? {runtime: restoreRuntime(saved.runtime)} : {}),
+    ...(saved?.warmup !== undefined ? {warmup: restoreLearning(saved.warmup)} : {}),
+    ...(saved?.scheduled !== undefined ? {scheduled: restoreScheduled(saved.scheduled)} : {}),
+    ...(saved?.hygieneLastAt !== undefined ? {hygieneLastAt: typeof saved.hygieneLastAt === "string" ? saved.hygieneLastAt : null} : {}),
+    ...(saved?.cooling !== undefined ? {cooling: restoreCooling(saved.cooling)} : {}),
+    ...(saved?.cylinderDay !== undefined ? {cylinderDay: restoreCylinderDay(saved.cylinderDay)} : {})
   };
 }
 
@@ -167,7 +182,16 @@ export function staleAt(report: ChannelReport, staleMs: number): number | null {
 
 // What the node shows and publishes at a moment: its report with the
 // problem as of then.
-export type ShownReport = ChannelReport & {problem: boolean | null; readiness: ReadyEstimate | null; temperatureFrozen: boolean | null; figures: RuntimeFigures};
+export type ShownReport = ChannelReport & {problem: boolean | null; readiness: ReadyEstimate | null; temperatureFrozen: boolean | null; figures: RuntimeFigures; rates: ShownRates};
+
+// The learned rates and the schedule as of a moment: null until known.
+export interface ShownRates {
+  warmupCPerH: number | null;
+  scheduled: ScheduleNow | null;
+  cooldownCPerH: number | null;
+  hygieneHours: number | null;
+  cylinderToday: CylinderDay | null;
+}
 
 // readyAtC: the hot water node's Ready at; without it, no readiness.
 // frozenAfterMs: the heating node's Frozen after; without it, no frozen check.
@@ -184,7 +208,14 @@ export function shownReport(report: ChannelReport, nowMs: number, staleMs: numbe
   return {
     ...report, problem, readiness,
     temperatureFrozen: temperatureFrozen(restoreTemperatureWatch(report.temperatureWatch), nowMs, frozenAfterMs, problem),
-    figures: runtimeFigures(restoreRuntime(report.runtime), nowMs, staleMs)
+    figures: runtimeFigures(restoreRuntime(report.runtime), nowMs, staleMs),
+    rates: {
+      warmupCPerH: warmupRate(restoreLearning(report.warmup)),
+      scheduled: report.scheduled ?? null,
+      cooldownCPerH: coolingRate(restoreCooling(report.cooling)),
+      hygieneHours: hoursSince(report.hygieneLastAt ?? null, nowMs),
+      cylinderToday: cylinderToday(restoreCylinderDay(report.cylinderDay), nowMs)
+    }
   };
 }
 
@@ -192,7 +223,9 @@ export function shownReport(report: ChannelReport, nowMs: number, staleMs: numbe
 // its cylinder reading going stale.
 export function shownRecheckAt(report: ChannelReport, staleMs: number, frozenAfterMs: number | null = null): number | null {
   const times = [staleAt(report, staleMs), readyRecheckAt(report.cylinder ?? null), frozenRecheckAt(restoreTemperatureWatch(report.temperatureWatch), frozenAfterMs),
-    runtimeRecheckAt(restoreRuntime(report.runtime), Date.now())].filter((time): time is number => time !== null && time > Date.now());
+    runtimeRecheckAt(restoreRuntime(report.runtime), Date.now()),
+    figuresRecheckAt(Date.now(), report.hygieneLastAt ?? null)]
+    .filter((time): time is number => time !== null && time > Date.now());
   return times.length ? Math.min(...times) : null;
 }
 
@@ -202,8 +235,8 @@ export function transitionChannelReport(saved: Partial<ChannelReport> | undefine
   const report = restoreReport(saved);
   const traces: TraceEntry[] = [];
   const kind = input.kind;
-  if (kind !== "observed" && kind !== "reported" && kind !== "availability") {
-    throw new Error("msg.heating must be a zigbee2mqtt heating node's reading: observed, reported or availability");
+  if (kind !== "observed" && kind !== "reported" && kind !== "availability" && kind !== "schedule") {
+    throw new Error("msg.heating must be a zigbee2mqtt heating node's reading: observed, reported, availability or schedule");
   }
   if (input.channel !== channel) {
     // The other channel's: wired to the wrong output.
@@ -211,7 +244,12 @@ export function transitionChannelReport(saved: Partial<ChannelReport> | undefine
   }
   const observedAt = typeof input.observedAt === "string" ? input.observedAt : null;
   let out: Record<string, unknown> | null = null;
-  if (kind === "availability") {
+  if (kind === "schedule") {
+    // What the receiver's schedule says, as its device node worked it out: kept to show, and passed on.
+    report.scheduled = restoreScheduled(input);
+    out = {kind: "schedule", channel, ...report.scheduled, observedAt};
+    traces.push({event: "schedule", outcome: "observed", reason: null, details: {...report.scheduled}});
+  } else if (kind === "availability") {
     report.online = input.online === true;
     // Offline: whether it heats can't be seen, so a run being measured ends.
     if (!report.online && report.ready) report.ready = endLearning(restoreLearning(report.ready));
@@ -264,6 +302,14 @@ export const onTodayTopic = (config: HeatingPublishingConfig) => topic(config, "
 export const onSevenDaysTopic = (config: HeatingPublishingConfig) => topic(config, "on-7-days/state");
 export const cyclesTodayTopic = (config: HeatingPublishingConfig) => topic(config, "cycles-today/state");
 export const temperatureFrozenTopic = (config: HeatingPublishingConfig) => topic(config, "room-temperature-frozen/state");
+export const warmupRateTopic = (config: HeatingPublishingConfig) => topic(config, "warm-up-rate/state");
+export const scheduledSetpointTopic = (config: HeatingPublishingConfig) => topic(config, "scheduled-setpoint/state");
+export const nextScheduleChangeTopic = (config: HeatingPublishingConfig) => topic(config, "next-schedule-change/state");
+export const lastHygieneTopic = (config: HeatingPublishingConfig) => topic(config, "last-hygiene-heat/state");
+export const hoursSinceHygieneTopic = (config: HeatingPublishingConfig) => topic(config, "hours-since-hygiene-heat/state");
+export const cooldownRateTopic = (config: HeatingPublishingConfig) => topic(config, "cool-down-rate/state");
+export const cylinderMinTopic = (config: HeatingPublishingConfig) => topic(config, "cylinder-min-today/state");
+export const cylinderMaxTopic = (config: HeatingPublishingConfig) => topic(config, "cylinder-max-today/state");
 export const roomTemperatureChangedTopic = (config: HeatingPublishingConfig) => topic(config, "room-temperature-changed/state");
 export const readyTopic = (config: HeatingPublishingConfig) => topic(config, "ready/state");
 export const heatingReportingTopic = (config: HeatingPublishingConfig) => topic(config, "reporting/state");
@@ -333,6 +379,31 @@ export function heatingDiscovery(config: HeatingPublishingConfig): RetainedText[
     }}),
     discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_room_temperature_changed`, name: "Room temperature last changed", fields: {
       device_class: "timestamp", state_topic: roomTemperatureChangedTopic(config)
+    }}),
+    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_warm_up_rate`, name: "Heating warm-up rate", fields: {
+      unit_of_measurement: "°C/h", state_class: "measurement", state_topic: warmupRateTopic(config)
+    }}),
+    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_scheduled_setpoint`, name: "Scheduled setpoint", fields: {
+      device_class: "temperature", unit_of_measurement: "°C", state_topic: scheduledSetpointTopic(config)
+    }}),
+    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_next_schedule_change`, name: "Next schedule change", fields: {
+      device_class: "timestamp", state_topic: nextScheduleChangeTopic(config)
+    }})] : []),
+    // The cylinder's hygiene heat, cool-down and today's range (hot water).
+    ...(config.cylinder ? [discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_last_hygiene_heat`, name: "Last hygiene heat", fields: {
+      device_class: "timestamp", state_topic: lastHygieneTopic(config)
+    }}),
+    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_hours_since_hygiene_heat`, name: "Hours since hygiene heat", fields: {
+      device_class: "duration", unit_of_measurement: "h", state_topic: hoursSinceHygieneTopic(config)
+    }}),
+    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_cool_down_rate`, name: "Cylinder cool-down rate", fields: {
+      unit_of_measurement: "°C/h", state_class: "measurement", state_topic: cooldownRateTopic(config)
+    }}),
+    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_cylinder_min_today`, name: "Cylinder min today", fields: {
+      device_class: "temperature", unit_of_measurement: "°C", state_topic: cylinderMinTopic(config)
+    }}),
+    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_cylinder_max_today`, name: "Cylinder max today", fields: {
+      device_class: "temperature", unit_of_measurement: "°C", state_topic: cylinderMaxTopic(config)
     }})] : [])
   ];
 }
@@ -363,7 +434,17 @@ function figureOutputs(config: HeatingPublishingConfig, report: ShownReport): Re
     retainedText(cyclesTodayTopic(config), shownNumber(report.figures.cyclesToday)),
     ...(config.frozen ? [
       retainedText(temperatureFrozenTopic(config), report.temperatureFrozen === true ? "ON" : report.temperatureFrozen === false ? "OFF" : "None"),
-      retainedText(roomTemperatureChangedTopic(config), report.temperatureWatch?.changedAt ?? "None")
+      retainedText(roomTemperatureChangedTopic(config), report.temperatureWatch?.changedAt ?? "None"),
+      retainedText(warmupRateTopic(config), shownNumber(report.rates.warmupCPerH)),
+      retainedText(scheduledSetpointTopic(config), shownNumber(report.rates.scheduled?.currentSetpointC ?? null)),
+      retainedText(nextScheduleChangeTopic(config), report.rates.scheduled?.nextChangeAt ?? "None")
+    ] : []),
+    ...(config.cylinder ? [
+      retainedText(lastHygieneTopic(config), report.hygieneLastAt ?? "None"),
+      retainedText(hoursSinceHygieneTopic(config), shownNumber(report.rates.hygieneHours)),
+      retainedText(cooldownRateTopic(config), shownNumber(report.rates.cooldownCPerH)),
+      retainedText(cylinderMinTopic(config), shownNumber(report.rates.cylinderToday?.minC ?? null)),
+      retainedText(cylinderMaxTopic(config), shownNumber(report.rates.cylinderToday?.maxC ?? null))
     ] : [])
   ];
 }
@@ -396,6 +477,7 @@ export function heatingShownChanged(before: ShownReport, after: ShownReport): bo
   if (before.temperatureFrozen !== after.temperatureFrozen || (before.temperatureWatch?.changedAt ?? null) !== (after.temperatureWatch?.changedAt ?? null)) return true;
   if (before.figures.onTodayMin !== after.figures.onTodayMin || before.figures.onSevenDaysH !== after.figures.onSevenDaysH ||
     before.figures.cyclesToday !== after.figures.cyclesToday) return true;
+  if (JSON.stringify([before.rates, before.hygieneLastAt ?? null]) !== JSON.stringify([after.rates, after.hygieneLastAt ?? null])) return true;
   return MODE_FIELDS.some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
 }
 
@@ -405,7 +487,8 @@ const heating = publishingNode<ShownReport, HeatingPublishingConfig>({
   stateTopics: (config) => [heatingLastReportedTopic(config), heatingReportingTopic(config), heatingModeTopic(config), heatingBoostTopic(config),
     heatingBoostMinutesTopic(config), ...(config.cylinder ? [cylinderTemperatureTopic(config), readyAtTopic(config), readyTopic(config)] : []),
     onTodayTopic(config), onSevenDaysTopic(config), cyclesTodayTopic(config),
-    ...(config.frozen ? [temperatureFrozenTopic(config), roomTemperatureChangedTopic(config)] : [])],
+    ...(config.frozen ? [temperatureFrozenTopic(config), roomTemperatureChangedTopic(config), warmupRateTopic(config), scheduledSetpointTopic(config), nextScheduleChangeTopic(config)] : []),
+    ...(config.cylinder ? [lastHygieneTopic(config), hoursSinceHygieneTopic(config), cooldownRateTopic(config), cylinderMinTopic(config), cylinderMaxTopic(config)] : [])],
   stateOutputs: heatingStateOutputs
 });
 
@@ -420,16 +503,59 @@ export function figuresFromReading(report: ChannelReport, input: HeatingInput, c
   const at = typeof input.observedAt === "string" ? Date.parse(input.observedAt) : NaN;
   if (!Number.isFinite(at)) return report;
   let runtime = restoreRuntime(report.runtime);
+  const next: ChannelReport = {...report};
+  const running = typeof report.reading?.running === "boolean" ? report.reading.running : null;
   if (input.kind === "availability") {
-    // Offline: unknown from here. Online alone says nothing of running.
-    if (input.online !== true) runtime = runtimeUnknown(runtime, at, capMs);
-  } else if (typeof report.reading?.running === "boolean") {
-    runtime = observeRunning(runtime, report.reading.running, at, capMs);
+    // Offline: unknown from here, and a run or span being measured ends. Online alone says nothing of running.
+    if (input.online !== true) {
+      runtime = runtimeUnknown(runtime, at, capMs);
+      if (report.warmup) next.warmup = endLearning(restoreLearning(report.warmup), WARMUP_RULES);
+      if (report.cooling) next.cooling = endCooling(restoreCooling(report.cooling));
+    }
+  } else if (running !== null) {
+    runtime = observeRunning(runtime, running, at, capMs);
+    // The hot water running: the cylinder isn't cooling.
+    if (running && report.cooling) next.cooling = endCooling(restoreCooling(report.cooling));
   }
-  const next: ChannelReport = {...report, runtime};
+  next.runtime = runtime;
+  if (watchRoom && input.kind !== "availability") {
+    // The room's warm-up, from its temperature while the heating runs.
+    const temperatureC = typeof input.temperatureC === "number" ? input.temperatureC : report.reading?.temperatureC;
+    const heardAt = typeof input.lastSeenAt === "string" && Number.isFinite(Date.parse(input.lastSeenAt)) ? input.lastSeenAt : input.observedAt as string;
+    if (typeof temperatureC === "number" && Number.isFinite(temperatureC)) {
+      next.warmup = learnFromReading(restoreLearning(report.warmup), temperatureC, heardAt, running, WARMUP_RULES);
+    }
+  }
   if (watchRoom && input.kind === "observed" && typeof input.temperatureC === "number" && Number.isFinite(input.temperatureC)) {
     const heardAt = typeof input.lastSeenAt === "string" && Number.isFinite(Date.parse(input.lastSeenAt)) ? input.lastSeenAt : input.observedAt as string;
     next.temperatureWatch = watchTemperature(restoreTemperatureWatch(report.temperatureWatch), input.temperatureC, heardAt);
   }
   return next;
+}
+
+// The cylinder figures a probe reading updates (the hot water node): its
+// cool-down while the hot water is off, its last hygiene heat (hygieneC:
+// Hygiene at, null when off), and today's range. A probe that can't be
+// read ends a cool-down span.
+export function cylinderFiguresFromReading(report: ChannelReport, input: Exclude<CylinderInput, {kind: "refused"}>, at: string, hygieneC: number | null): ChannelReport {
+  const cooling = restoreCooling(report.cooling);
+  if (input.kind !== "value") return input.available ? report : {...report, cooling: endCooling(cooling)};
+  const running = typeof report.reading?.running === "boolean" ? report.reading.running : null;
+  return {
+    ...report,
+    cooling: learnCooling(cooling, input.temperatureC, at, running),
+    hygieneLastAt: hygieneFromReading(report.hygieneLastAt ?? null, input.temperatureC, at, hygieneC),
+    cylinderDay: observeCylinderDay(restoreCylinderDay(report.cylinderDay), input.temperatureC, Date.parse(at))
+  };
+}
+
+// A schedule reading's values: numbers and an ISO time, or null.
+function restoreScheduled(value: unknown): ScheduleNow {
+  const fields = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const number = (field: unknown) => typeof field === "number" && Number.isFinite(field) ? field : null;
+  return {
+    currentSetpointC: number(fields.currentSetpointC),
+    nextSetpointC: number(fields.nextSetpointC),
+    nextChangeAt: typeof fields.nextChangeAt === "string" && Number.isFinite(Date.parse(fields.nextChangeAt)) ? fields.nextChangeAt : null
+  };
 }

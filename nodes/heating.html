@@ -97,6 +97,12 @@
     <b>Stale after</b> past the last report, and none while the receiver is offline, which is counted neither on nor off. A day of
     a clock change is 23 or 25 hours. With a Broker: <b>Heating on today</b> (min), <b>Heating on 7 days</b> (h) and
     <b>Heating cycles today</b>, blank until known. The status adds <code>2h 10m on today, 3 cycles</code> once there's any.</p>
+  <h3>Warm-up and schedule</h3>
+  <p><b>Heating warm-up rate</b> (°C/h): learned from real runs while the heating runs, each run's rise to its peak over the
+    time to it, at least 1 °C over 30 minutes; the median of recent runs, once there are 3. <b>Scheduled setpoint</b> and
+    <b>Next schedule change</b>: what the receiver's own schedule says, as the zigbee2mqtt heating node sends it
+    (<code>msg.heating = {kind: "schedule", currentSetpointC, nextSetpointC, nextChangeAt}</code>), passed on and shown
+    (<code>scheduled 21°C, 16°C at 22:00</code>): what the receiver last reported, not what it may do. Blank until known.</p>
   <h3>Stale after</h3>
   <p>Minutes without a report before its reporting is a problem (default 30; 0: never), checked on its own timer. It
     proves the receiver reported, not that a value is new: Zigbee2MQTT sends the whole cached state each time. With

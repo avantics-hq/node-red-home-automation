@@ -17,6 +17,7 @@ import {
   heatingStateOutputs,
   cylinderFields,
   cylinderInput,
+  cylinderFiguresFromReading,
   figuresFromReading,
   heatingShownChanged,
   heatingStoppingOutputs,
@@ -38,7 +39,7 @@ import type {HeatingChannel} from "../lib/z2m-heating";
 import {invalidConfig, objectField, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deadlineTimer} from "./deadline-timer";
 import {readyAtSetting} from "../lib/hot-water-ready";
-import {frozenAfterSetting} from "../lib/heating-figures";
+import {hygieneAtSetting, frozenAfterSetting} from "../lib/heating-figures";
 import {inputNotice} from "./input-notice";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import {topicRoot} from "./topic-root";
@@ -64,6 +65,8 @@ interface ChannelNodeConfig extends NodeDef {
   readyAtC?: string | number;
   // Hours an unchanged room temperature, while reporting, counts as frozen (heating); empty: off.
   frozenAfterHours?: string | number;
+  // °C the cylinder must reach for a hygiene heat (hot water); empty: off.
+  hygieneAtC?: string | number;
   // Minutes without a report before reporting is a problem; 0: never.
   staleMinutes?: string | number;
   area?: string;
@@ -104,6 +107,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       let staleMs: number;
       let readyAtC: number | undefined;
       let frozenAfterMs: number | null = null;
+      let hygieneC: number | null = null;
       const area = typeof config.area === "string" ? config.area.trim() : "";
       try {
         staleMs = staleMinutesSetting(config.staleMinutes) * 60_000;
@@ -112,6 +116,8 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         // No default: empty is off (the heating node only).
         const hours = spec.watchTemperature ? frozenAfterSetting(config.frozenAfterHours) : null;
         frozenAfterMs = hours === null ? null : hours * 3_600_000;
+        // No default: empty is off (the hot water node only).
+        hygieneC = spec.cylinder ? hygieneAtSetting(config.hygieneAtC) : null;
         const publish = publishingChoice(config, {publishState: false, discovery: false});
         if (publish.needsArea) publishingArea(area, true);
         broker = brokerSetting(RED, config.broker, publish.publishState);
@@ -137,7 +143,10 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       const saved = () => (node.context().get("state") as Partial<ChannelReport> | undefined) ?? {};
       const asReport = (state: Partial<ChannelReport>): ChannelReport => ({reading: state.reading ?? null, online: state.online ?? null,
         lastReportedAt: state.lastReportedAt ?? null, cylinder: state.cylinder ?? null, ...(state.ready ? {ready: state.ready} : {}),
-        ...(state.temperatureWatch ? {temperatureWatch: state.temperatureWatch} : {}), ...(state.runtime ? {runtime: state.runtime} : {})});
+        ...(state.temperatureWatch ? {temperatureWatch: state.temperatureWatch} : {}), ...(state.runtime ? {runtime: state.runtime} : {}),
+        ...(state.warmup ? {warmup: state.warmup} : {}), ...(state.scheduled !== undefined ? {scheduled: state.scheduled} : {}),
+        ...(state.hygieneLastAt !== undefined ? {hygieneLastAt: state.hygieneLastAt} : {}), ...(state.cooling ? {cooling: state.cooling} : {}),
+        ...(state.cylinderDay !== undefined ? {cylinderDay: state.cylinderDay} : {})});
       // Its report as of now: what the status and Home Assistant show.
       const shownNow = (report: ChannelReport = asReport(saved())) => shownReport(report, Date.now(), staleMs, readyAtC, frozenAfterMs);
 
@@ -167,11 +176,16 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
             ? (report.readiness.minutes < 60 ? `ready in ~${report.readiness.minutes} min` : `ready at ~${clock(report.readiness.readyAt)}`)
             : "";
         const frozen = report.temperatureFrozen === true ? "room temperature frozen" : "";
+        // What the receiver's schedule says, as its device node sent it.
+        const scheduled = spec.watchTemperature && report.rates.scheduled && report.rates.scheduled.currentSetpointC !== null
+          ? `scheduled ${report.rates.scheduled.currentSetpointC}°C` + (report.rates.scheduled.nextChangeAt && report.rates.scheduled.nextSetpointC !== null
+            ? `, ${report.rates.scheduled.nextSetpointC}°C at ${clock(report.rates.scheduled.nextChangeAt)}` : "")
+          : "";
         // Today's on-time and cycles, once there's any to say.
         const today = report.figures.onTodayMin === null || (report.figures.onTodayMin === 0 && !report.figures.cyclesToday) ? ""
           : `${report.figures.onTodayMin < 60 ? `${report.figures.onTodayMin}m` : `${Math.floor(report.figures.onTodayMin / 60)}h ${report.figures.onTodayMin % 60}m`} on today, ` +
             `${report.figures.cyclesToday} ${report.figures.cyclesToday === 1 ? "cycle" : "cycles"}`;
-        const withCylinder = (text: string) => [text, cylinder, readiness, frozen, today].filter(Boolean).join(" · ");
+        const withCylinder = (text: string) => [text, cylinder, readiness, frozen, scheduled, today].filter(Boolean).join(" · ");
         if (report.problem === true) {
           node.status({fill: "red", shape: "ring", text: withCylinder(report.online === false ? "offline" : "not reporting") + reported});
         } else if (report.problem === null) {
@@ -213,7 +227,9 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         }
         const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined, now) => {
           const next = transitionCylinder(state, input, now.toISOString(), spec.channel, spec.fields);
-          return {...next, state: next.report};
+          // The cylinder's cool-down, hygiene heat and today's range with it.
+          const report = cylinderFiguresFromReading(next.report, input, next.report.cylinder?.observedAt ?? now.toISOString(), hygieneC);
+          return {...next, report, state: report};
         });
         send({topic: spec.name, payload: result.out.running ?? null, heating: result.out});
         settle(send, result.report);
@@ -245,7 +261,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         }
         // The cylinder's temperature goes with the water channel's readings, null before the first.
         const out = result.out && spec.cylinder && result.out.kind === "observed" ? {...result.out, ...cylinderFields(result.report)} : result.out;
-        if (out) send({topic: spec.name, payload: out.kind === "availability" ? out.online : out.running, heating: out});
+        if (out) send({topic: spec.name, payload: out.kind === "availability" ? out.online : out.kind === "schedule" ? out.currentSetpointC : out.running, heating: out});
         // Home Assistant hears of a change in what it shows; the timer starts again.
         settle(send, result.report);
       }
