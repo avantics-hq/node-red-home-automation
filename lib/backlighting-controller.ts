@@ -1,5 +1,6 @@
 "use strict";
 
+import {commandResult, judgeReading, readingFreshness, requestArrival, resetRequest, sendOperation, tickRequest, type RequestOutcome} from "./request-core";
 import {isProbe, targetObservation, type TargetObservationOutput} from "./target-observation";
 import {ADOPTED_MISMATCH, adoptableRefresh, isAdopted, readsOnly, savedAdoptedGeneration, adoptionReason, carryOn, answersRequest, savedCarried, type Carried} from "./adopted-request";
 import type {TraceEntry} from "./bounded-trace";
@@ -30,8 +31,10 @@ export interface BacklightingObservation {
   observedAt: string;
 }
 
+export type BacklightingOperation = "set_power" | "observe";
+
 export interface BacklightingPending {
-  operation: "set_power" | "observe";
+  operation: BacklightingOperation;
   attempt: number;
   deadlineAt: number;
   nextAt: number;
@@ -186,17 +189,25 @@ export function transitionBacklighting(
     trace("backlighting", "failed", reason, {operation, power: state.desired?.power ?? null});
   }
 
-  function issue(operation: "set_power" | "observe", attempt: number) {
-    commands.push(commandFor(state, operation, attempt));
-    state.pending = {
-      operation,
-      attempt,
-      deadlineAt: nowMs + config.confirmationTimeoutMs,
-      nextAt: nowMs + config.pollMs
-    };
+  // The request loop (lib/request-core.ts): sending, reading back, retrying
+  // the power change, or failing; this controller keeps its phases and traces.
+  const publish = (operation: BacklightingOperation, attempt: number) => { commands.push(commandFor(state, operation, attempt)); };
+  const retryable = (operation: BacklightingOperation) => operation === "set_power";
+
+  function sent(operation: BacklightingOperation, attempt: number) {
     state.phase = operation === "set_power" ? "transitioning" : "confirming";
     trace("command", "emitted", null, {operation, power: state.desired?.power, attempt});
-    state.lastAttempt = Math.max(state.lastAttempt, attempt);
+  }
+
+  function issue(operation: BacklightingOperation, attempt: number) {
+    sendOperation(state, operation, attempt, nowMs, config, publish);
+    sent(operation, attempt);
+  }
+
+  // A retry or a failure from the loop, as this controller says it.
+  function settleOutcome(outcome: RequestOutcome<BacklightingOperation>) {
+    if (outcome.kind === "retry") sent(outcome.operation, outcome.attempt);
+    else if (outcome.kind === "failed") fail(outcome.operation, outcome.reason);
   }
 
   function acceptIntent(intent: Extract<BacklightingEvent, {kind: "intent"}>) {
@@ -209,13 +220,14 @@ export function transitionBacklighting(
     if (!Object.hasOwn(POWERS, intent.power)) throw new Error("unknown backlighting power");
     const requestedAt = intent.requestedAt || now.toISOString();
     if (!Number.isFinite(Date.parse(requestedAt))) throw new Error("backlighting requestedAt must be an ISO timestamp");
-    if (intent.generation < state.generation) {
+    const arrival = intent.generation < state.generation ? "stale"
+      : requestArrival(state.desired, intent.generation, intent.requestId, state.desired?.power === intent.power);
+    if (arrival === "stale") {
       trace("intent", "ignored", "stale-generation");
       return;
     }
-    if (intent.generation === state.generation && state.desired) {
-      const duplicate = state.desired.requestId === intent.requestId && state.desired.power === intent.power;
-      trace("intent", duplicate ? "duplicate" : "rejected", duplicate ? null : "generation-conflict");
+    if (arrival === "duplicate" || arrival === "conflict") {
+      trace("intent", arrival === "duplicate" ? "duplicate" : "rejected", arrival === "duplicate" ? null : "generation-conflict");
       return;
     }
     state.desired = {
@@ -226,11 +238,10 @@ export function transitionBacklighting(
     };
     state.generation = intent.generation;
     state.observed = null;
-    state.pending = null;
+    resetRequest(state);
     state.failure = null;
     state.blockedGeneration = null;
     state.classification = null;
-    state.lastAttempt = 0;
     issue("set_power", 1);
     trace("intent", "accepted", null, {power: intent.power, generation: intent.generation});
   }
@@ -264,7 +275,8 @@ export function transitionBacklighting(
     }
     const bounded = boundObservedAt(observation.observedAt, parsedAt, nowMs);
     if (bounded.skewed) trace("observation", "adjusted", "clock-skew", {reported: observation.observedAt, usedAt: bounded.observedAt});
-    if (bounded.ms < Date.parse(state.desired.requestedAt)) {
+    // A reading from before the request (a cached state) can't confirm it.
+    if (readingFreshness(bounded.ms, Date.parse(state.desired.requestedAt), null) === "before-request") {
       trace("observation", "ignored", "stale-observation");
       return;
     }
@@ -274,25 +286,23 @@ export function transitionBacklighting(
     }
     const wasReady = state.phase === "ready" && !state.pending;
     state.observed = {power: observation.power, observedAt: bounded.observedAt};
-    if (observation.power === state.desired.power) {
-      state.pending = null;
+    // A change seen after ready, or an adopted request the device doesn't
+    // match: someone else's, and never corrected.
+    const judged = judgeReading(state, observation.power === state.desired.power, wasReady || isAdopted(state), state.classification === "manual_override");
+    if (judged === "confirmed") {
       state.failure = null;
       state.blockedGeneration = null;
       state.classification = null;
       state.phase = "ready";
       trace("observation", "ready", null, {power: observation.power});
-    } else if (wasReady || isAdopted(state)) {
-      // A change seen after ready, or an adopted request the device doesn't
-      // match: someone else's, and never corrected.
-      state.pending = null;
+    } else if (judged === "manual-change") {
       state.classification = "manual_override";
       state.phase = "manual_override";
       trace("observation", "manual_override", wasReady ? null : ADOPTED_MISMATCH, {
         expected: state.desired.power,
         observed: observation.power
       });
-    } else if (state.classification === "manual_override") {
-      state.pending = null;
+    } else if (judged === "still-manual") {
       state.phase = "manual_override";
     } else {
       state.phase = "confirming";
@@ -337,29 +347,27 @@ export function transitionBacklighting(
   } else if (event.kind === "command_result") {
     if (!state.desired || !answersRequest(state.carried, state.generation, event.generation) || !state.pending) {
       trace("command-result", "ignored", "stale-generation");
-    } else if (event.ok === true) {
-      state.phase = "confirming";
-      state.pending.nextAt = nowMs;
-      trace("command-result", "accepted");
-    } else if (state.pending.operation === "set_power" && state.pending.attempt < config.maxAttempts) {
-      issue("set_power", state.pending.attempt + 1);
     } else {
-      fail(state.pending.operation, typeof event.reason === "string" && event.reason ? event.reason : "command-failed");
+      const outcome = commandResult(state, event.ok === true, typeof event.reason === "string" && event.reason ? event.reason : "command-failed",
+        nowMs, config, retryable, publish);
+      if (outcome.kind === "confirming") {
+        state.phase = "confirming";
+        trace("command-result", "accepted");
+      } else {
+        settleOutcome(outcome);
+      }
     }
   } else if (event.kind === "tick") {
     if (!state.desired || event.generation !== state.generation || !state.pending) {
       trace("tick", "ignored", "stale-generation");
-    } else if (nowMs >= state.pending.deadlineAt) {
-      if (state.pending.operation === "set_power" && state.pending.attempt < config.maxAttempts) {
-        issue("set_power", state.pending.attempt + 1);
+    } else {
+      const outcome = tickRequest(state, nowMs, config, retryable, publish, (attempt) => publish("observe", attempt));
+      if (outcome.kind === "polled") {
+        state.phase = "confirming";
+        trace("command", "emitted", null, {operation: "observe", power: state.desired.power});
       } else {
-        fail(state.pending.operation, "confirmation-timeout");
+        settleOutcome(outcome);
       }
-    } else if (nowMs >= state.pending.nextAt) {
-      commands.push(commandFor(state, "observe", state.pending.attempt));
-      state.pending.nextAt = nowMs + config.pollMs;
-      state.phase = "confirming";
-      trace("command", "emitted", null, {operation: "observe", power: state.desired.power});
     }
   } else if (!state.desired && isProbe(event)) {
     // The theatre's recovery probe: read the backlight and say what it shows.

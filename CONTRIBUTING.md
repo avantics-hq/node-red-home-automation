@@ -154,6 +154,25 @@ git worktree remove ../node-red-home-automation-<name>
 git branch -D <type>/<name>
 ```
 
+## Commanding a device: the request loop
+
+A node that changes a device (an owned target: a cover, a backlight, and soon the heating) runs one loop: send the
+request, confirm it from a **fresh** reading of the device, read back while waiting, retry a bounded number of times,
+and otherwise fail visibly. A newer request supersedes an older one, and a change seen once the target is ready is
+someone else's: reported, never fought.
+
+That loop is `lib/request-core.ts`, pure and with no device knowledge. Use it rather than writing the loop again:
+
+- keep its slot (`pending` and `lastAttempt`) in the controller's own state, so a node restarted mid-request carries on;
+- pass in how to send an operation and how to read the device back, and which operations may be retried;
+- confirm only from a reading `readingFreshness` calls fresh: a reading from before the request, such as a cached
+  state Zigbee2MQTT repeats, can't confirm it;
+- keep the controller's own phases, failure record and traces, acting on the outcomes the core returns;
+- wake its timer with `requestTimer` (`nodes/request-timer.ts`), at the next read-back or the deadline.
+
+The backlighting controller runs on it. The cover, receiver, display, source and activity lighting controllers still
+have their own copies; move each across when it is next changed.
+
 ## Local checks
 
 Install dependencies and run the same package checks used by CI:
