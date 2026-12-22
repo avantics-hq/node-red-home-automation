@@ -107,6 +107,12 @@
     last 10, which absorbs runs slowed by water drawn or by the boiler heating the house too, and needs 3 first. No estimate while the probe is unavailable or its reading over 10 minutes old, the
     receiver is offline, or it isn't heating and is below Ready at. It learns even while Ready at is empty, and keeps what it
     learns in its context. The two ready sensors are always there, blank (unknown) while Ready at is empty or nothing can be said.</p>
+  <h3>On-time and cycles</h3>
+  <p>How long the channel has been on today (reset at local midnight) and over the last 7 days, and how often it started
+    today (off to on), from its running state, kept across restarts. Time is counted only while it's known: no more than
+    <b>Stale after</b> past the last report, and none while the receiver is offline, which is counted neither on nor off. A day of
+    a clock change is 23 or 25 hours. With a Broker: <b>Hot water on today</b> (min), <b>Hot water on 7 days</b> (h) and
+    <b>Hot water cycles today</b>, blank until known. The status adds <code>2h 10m on today, 3 cycles</code> once there's any.</p>
   <h3>Stale after</h3>
   <p>Minutes without a report before its reporting is a problem (default 30; 0: never), checked on its own timer. It
     proves the receiver reported, not that a value is new: Zigbee2MQTT sends the whole cached state each time. With

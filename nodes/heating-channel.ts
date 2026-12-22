@@ -17,6 +17,7 @@ import {
   heatingStateOutputs,
   cylinderFields,
   cylinderInput,
+  figuresFromReading,
   heatingShownChanged,
   heatingStoppingOutputs,
   transitionCylinder,
@@ -37,6 +38,7 @@ import type {HeatingChannel} from "../lib/z2m-heating";
 import {invalidConfig, objectField, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deadlineTimer} from "./deadline-timer";
 import {readyAtSetting} from "../lib/hot-water-ready";
+import {linkLostAfterSetting} from "../lib/heating-figures";
 import {inputNotice} from "./input-notice";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import {topicRoot} from "./topic-root";
@@ -53,11 +55,15 @@ export interface ChannelNodeSpec {
   status(reading: Record<string, unknown>): string;
   // Takes a cylinder temperature from a probe on its input too (hot water).
   cylinder?: boolean;
+  // Watches whether its room temperature still moves (heating).
+  link?: boolean;
 }
 
 interface ChannelNodeConfig extends NodeDef {
   // °C at which the cylinder is ready (hot water); missing: 50.
   readyAtC?: string | number;
+  // Hours a frozen room temperature means the thermostat link is lost (heating); empty: off.
+  linkLostAfterHours?: string | number;
   // Minutes without a report before reporting is a problem; 0: never.
   staleMinutes?: string | number;
   area?: string;
@@ -97,11 +103,15 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       let broker: ReturnType<typeof brokerSetting>;
       let staleMs: number;
       let readyAtC: number | undefined;
+      let lostAfterMs: number | null = null;
       const area = typeof config.area === "string" ? config.area.trim() : "";
       try {
         staleMs = staleMinutesSetting(config.staleMinutes) * 60_000;
         // When the cylinder counts as ready: the hot water node only.
         readyAtC = spec.cylinder ? readyAtSetting(config.readyAtC) ?? undefined : undefined;
+        // No default: empty is off (the heating node only).
+        const hours = spec.link ? linkLostAfterSetting(config.linkLostAfterHours) : null;
+        lostAfterMs = hours === null ? null : hours * 3_600_000;
         const publish = publishingChoice(config, {publishState: false, discovery: false});
         if (publish.needsArea) publishingArea(area, true);
         broker = brokerSetting(RED, config.broker, publish.publishState);
@@ -111,6 +121,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           name: spec.name,
           label: spec.label,
           cylinder: spec.cylinder === true,
+          link: spec.link === true,
           publishState: publish.publishState,
           discovery: publish.discovery,
           discoveryPrefix: discoveryPrefixSetting(config.discoveryPrefix),
@@ -125,9 +136,10 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       const tell = inputNotice(node, trace);
       const saved = () => (node.context().get("state") as Partial<ChannelReport> | undefined) ?? {};
       const asReport = (state: Partial<ChannelReport>): ChannelReport => ({reading: state.reading ?? null, online: state.online ?? null,
-        lastReportedAt: state.lastReportedAt ?? null, cylinder: state.cylinder ?? null, ...(state.ready ? {ready: state.ready} : {})});
+        lastReportedAt: state.lastReportedAt ?? null, cylinder: state.cylinder ?? null, ...(state.ready ? {ready: state.ready} : {}),
+        ...(state.link ? {link: state.link} : {}), ...(state.runtime ? {runtime: state.runtime} : {})});
       // Its report as of now: what the status and Home Assistant show.
-      const shownNow = (report: ChannelReport = asReport(saved())) => shownReport(report, Date.now(), staleMs, readyAtC);
+      const shownNow = (report: ChannelReport = asReport(saved())) => shownReport(report, Date.now(), staleMs, readyAtC, lostAfterMs);
 
       // Its two entities, through its Broker: announced on each connect from its context.
       const lifecycle = publishingSide(RED, node, broker, {
@@ -154,7 +166,12 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           : report.readiness?.state === "heating"
             ? (report.readiness.minutes < 60 ? `ready in ~${report.readiness.minutes} min` : `ready at ~${clock(report.readiness.readyAt)}`)
             : "";
-        const withCylinder = (text: string) => [text, cylinder, readiness].filter(Boolean).join(" · ");
+        const link = report.linkLost === true ? "thermostat link lost" : "";
+        // Today's on-time and cycles, once there's any to say.
+        const today = report.figures.onTodayMin === null || (report.figures.onTodayMin === 0 && !report.figures.cyclesToday) ? ""
+          : `${report.figures.onTodayMin < 60 ? `${report.figures.onTodayMin}m` : `${Math.floor(report.figures.onTodayMin / 60)}h ${report.figures.onTodayMin % 60}m`} on today, ` +
+            `${report.figures.cyclesToday} ${report.figures.cyclesToday === 1 ? "cycle" : "cycles"}`;
+        const withCylinder = (text: string) => [text, cylinder, readiness, link, today].filter(Boolean).join(" · ");
         if (report.problem === true) {
           node.status({fill: "red", shape: "ring", text: withCylinder(report.online === false ? "offline" : "not reporting") + reported});
         } else if (report.problem === null) {
@@ -175,7 +192,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         if (heatingShownChanged(lastShown, now)) lifecycle.publish(send, heatingStateOutputs(publishing, now));
         lastShown = now;
         show(now);
-        stale.at(shownRecheckAt(report, staleMs));
+        stale.at(shownRecheckAt(report, staleMs, lostAfterMs));
       }
 
       // A cylinder temperature (hot water): kept, passed on with the receiver's
@@ -217,7 +234,9 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         }
         const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined) => {
           const next = transitionChannelReport(state, heating, spec.channel, spec.fields);
-          return {...next, state: next.report};
+          // Its own channel's reading: on-time, cycles and the link with it.
+          const report = next.wrongChannel === null ? figuresFromReading(next.report, heating, staleMs, spec.link === true) : next.report;
+          return {...next, report, state: report};
         });
         if (result.wrongChannel !== null) {
           tell("other-channel", `this ${spec.label.toLowerCase()} node takes the ${spec.channel} channel, not ${result.wrongChannel}: wire it to the zigbee2mqtt heating node's ` +
@@ -234,7 +253,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       // As it starts: what its saved state proves now (a report within the
       // setting is still fresh after a restart; none is unknown), and its timer.
       show(lastShown);
-      stale.at(shownRecheckAt(asReport(saved()), staleMs));
+      stale.at(shownRecheckAt(asReport(saved()), staleMs, lostAfterMs));
     }
     RED.nodes.registerType(spec.type, ChannelNode);
   };

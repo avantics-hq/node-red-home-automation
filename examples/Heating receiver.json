@@ -69,7 +69,8 @@
     "y": 200,
     "wires": [
       []
-    ]
+    ],
+    "linkLostAfterHours": "6"
   },
   {
     "id": "example-heating-hot-water",

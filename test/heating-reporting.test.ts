@@ -54,7 +54,7 @@ test("its mode, boost and boost minutes left in Home Assistant: read-only sensor
   const config = {topicRoot: "home", area: "House", name: "heating" as const, label: "Heating", publishState: true, discovery: true,
     discoveryPrefix: "homeassistant", nodeId: "h1", idScheme: "node" as const};
   const entries = heatingDiscovery(config).map(({topic, payload}) => [topic, JSON.parse(payload)] as const);
-  const added = entries.slice(2);
+  const added = entries.slice(2, 5);
   assert.deepEqual(added.map(([topic]) => topic), ["homeassistant/sensor/nrha_h1_heating_mode/config",
     "homeassistant/binary_sensor/nrha_h1_heating_boost/config", "homeassistant/sensor/nrha_h1_heating_boost_minutes_left/config"]);
   const [mode, boost, minutes] = added.map(([, entity]) => entity);
@@ -65,7 +65,7 @@ test("its mode, boost and boost minutes left in Home Assistant: read-only sensor
   // Nothing that changes anything: no command topic on any entity, and no climate entity.
   assert.ok(entries.every(([topic, entity]) => !("command_topic" in entity) && !topic.includes("/climate/")));
   const states = (reading: Record<string, unknown> | null) =>
-    heatingStateOutputs(config, shownReport({reading, online: true, lastReportedAt: t(0)}, Date.parse(t(0)), 0)).slice(2).map(({payload}) => payload);
+    heatingStateOutputs(config, shownReport({reading, online: true, lastReportedAt: t(0)}, Date.parse(t(0)), 0)).slice(2, 5).map(({payload}) => payload);
   assert.deepEqual(states(null), ["None", "None", "None"]);
   assert.deepEqual(states({displayMode: "heat", boost: true, boostMinutesLeft: 25}), ["heat", "ON", "25"]);
   assert.deepEqual(states({displayMode: "auto", boost: false, boostMinutesLeft: null}), ["auto", "OFF", "None"]);
