@@ -1,11 +1,17 @@
 <!--{
  "title": "Release history",
  "lead": "Every release's notes, newest first, as written when it came out: what changed, and what to do when updating from the one before.",
- "description": "The notes of every release from 3.0.1 to 7.9.0: changes, fixes and what to do when updating.",
+ "description": "The notes of every release from 3.0.1 to 7.10.0: changes, fixes and what to do when updating.",
  "htmlTitle": "Release history · Node-RED Home Automation"
 }-->
 <div class="meta"><span class="tag">Project</span><a class="tag" href="releases.html">Releases and upgrading →</a><a class="tag" href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub release notes ↗</a></div>
 <section id="about"><h2>About these notes</h2><p>Each release’s notes, newest first, as written when it came out. For what each major version asks of you, step by step, start at <a href="releases.html">Releases and upgrading</a>; for 7.0, <a href="upgrade-7.html">Upgrade to 7.0</a>. Older notes describe nodes by the names and settings they had then.</p></section>
+<section id="7100"><h2>7.10.0</h2>
+<p>Nothing to migrate from 7.9.0. The new policies are off until their settings are filled in, and in dry run until that is turned off.</p>
+<ul><li><strong>Heating policies:</strong> the hot water node can heat the cylinder for hygiene, every so many days in a window you set (such as overnight), boosting until its probe reads Hygiene at and renewing a boost the receiver cuts short, at most 4 times a window; the heating node can keep the house above a frost floor, boosting to a degree above it from the room sensor’s or the receiver’s temperature, and says so when the receiver doesn’t heat. Both are off until set, start in dry run (saying what they would ask for), ask only through the heating request contract, and show in Home Assistant as Hygiene due, Hygiene policy and Frost protection.</li>
+<li><strong>Hygiene ends its boost:</strong> once the probe reads Hygiene at during the hygiene policy’s own boost, it ends that boost, so the hot water goes back to its schedule; a boost it didn’t start is never ended.</li>
+<li><strong>Fixed:</strong> a heating request for auto, the receiver’s own schedule, now sets the receiver to heat with its hold off, which follows the schedule, and is confirmed only by that; the receiver’s own <code>auto</code> mode was seen not to follow it. Ending a boost goes back to the schedule when the boost started from it.</li></ul>
+</section>
 <section id="790"><h2>7.9.0</h2>
 <p>Nothing to migrate from 7.8.1. The heating and hot water nodes gain a second output, for their controls’ requests; it sends nothing until a Home Assistant control is used.</p>
 <ul><li><strong>Heating controls through Node-RED:</strong> the zigbee2mqtt heating node takes requests on its input (a mode, a setpoint, a boost or ending one) and sets the receiver with one Zigbee2MQTT setting each, confirmed only from a fresh read-back, sent again a bounded number of times, and otherwise failed visibly; with no request it only reads. The heating and hot water nodes add Home Assistant controls, always announced: Mode, Setpoint (heating), Boost 30 and 60 min and End boost. Each press is a request on their new second output, for the zigbee2mqtt heating node, and its result shows on their status. Wire it, then disable or hide the receiver’s own Zigbee2MQTT climate entities in Home Assistant, so only one path commands the receiver. Nothing decides on its own yet.</li></ul>
