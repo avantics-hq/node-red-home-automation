@@ -36,7 +36,10 @@ import {
 } from "../lib/heating-reporting";
 import {publishingChoice} from "../lib/home-assistant-setting";
 import {commandFromResult, commandStatus, controlAsk, controlSetTopics, ownRequest, restoreCommand} from "../lib/heating-controls";
-import type {HeatingChannel, HeatingResult} from "../lib/heating-requests";
+import {asked, dryRunSetting, frostBelowSetting, frostStep, frostTemperature, hygienePolicySetting, hygieneStep, policyTraces, restorePolicy,
+  type HygieneSettings, type PolicyState} from "../lib/heating-policies";
+import type {TraceEntry} from "../lib/bounded-trace";
+import type {HeatingAsk, HeatingChannel, HeatingResult} from "../lib/heating-requests";
 import {publishesState} from "../lib/publishing-node";
 import {optionalChoiceSetting} from "../lib/settings";
 import {publishingArea} from "../lib/topic-names";
@@ -75,6 +78,16 @@ interface ChannelNodeConfig extends NodeDef {
   hygieneAtC?: string | number;
   // Minutes without a report before reporting is a problem; 0: never.
   staleMinutes?: string | number;
+  // The hygiene policy (hot water): days between hygiene heats and its
+  // window, HH:MM; all empty: off.
+  hygieneEveryDays?: string | number;
+  hygieneWindowStart?: string;
+  hygieneWindowEnd?: string;
+  // The frost policy (heating), °C; empty: off.
+  frostBelowC?: string | number;
+  // compat: lasting-defaults
+  // A policy sends nothing in dry run; missing (a node saved before it existed): on, and stays so.
+  dryRun?: boolean | string;
   area?: string;
   homeAssistant?: string | null;
   broker?: string;
@@ -114,6 +127,9 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       let readyAtC: number | undefined;
       let frozenAfterMs: number | null = null;
       let hygieneC: number | null = null;
+      let hygienePolicy: HygieneSettings | null = null;
+      let frostBelowC: number | null = null;
+      const dryRun = dryRunSetting(config.dryRun);
       const area = typeof config.area === "string" ? config.area.trim() : "";
       try {
         staleMs = staleMinutesSetting(config.staleMinutes) * 60_000;
@@ -124,6 +140,9 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         frozenAfterMs = hours === null ? null : hours * 3_600_000;
         // No default: empty is off (the hot water node only).
         hygieneC = spec.cylinder ? hygieneAtSetting(config.hygieneAtC) : null;
+        // The policies: off while their settings are empty.
+        hygienePolicy = spec.cylinder ? hygienePolicySetting({everyDays: config.hygieneEveryDays, start: config.hygieneWindowStart, end: config.hygieneWindowEnd}, hygieneC) : null;
+        frostBelowC = spec.watchTemperature ? frostBelowSetting(config.frostBelowC) : null;
         const publish = publishingChoice(config, {publishState: false, discovery: false});
         if (publish.needsArea) publishingArea(area, true);
         broker = brokerSetting(RED, config.broker, publish.publishState);
@@ -153,7 +172,8 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         ...(state.warmup ? {warmup: state.warmup} : {}), ...(state.room !== undefined ? {room: state.room} : {}),
         ...(state.warmupRoom ? {warmupRoom: state.warmupRoom} : {}), ...(state.scheduled !== undefined ? {scheduled: state.scheduled} : {}),
         ...(state.hygieneLastAt !== undefined ? {hygieneLastAt: state.hygieneLastAt} : {}), ...(state.cooling ? {cooling: state.cooling} : {}),
-        ...(state.cylinderDay !== undefined ? {cylinderDay: state.cylinderDay} : {}), ...(state.command !== undefined ? {command: state.command} : {})});
+        ...(state.cylinderDay !== undefined ? {cylinderDay: state.cylinderDay} : {}), ...(state.command !== undefined ? {command: state.command} : {}),
+        ...(state.hygienePolicy ? {hygienePolicy: state.hygienePolicy} : {}), ...(state.frostPolicy ? {frostPolicy: state.frostPolicy} : {})});
       // Its report as of now: what the status and Home Assistant show.
       const shownNow = (report: ChannelReport = asReport(saved())) => shownReport(report, Date.now(), staleMs, readyAtC, frozenAfterMs);
 
@@ -197,7 +217,11 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
             `${report.figures.cyclesToday} ${report.figures.cyclesToday === 1 ? "cycle" : "cycles"}`;
         // The last request and what became of it: "boost 30 min: confirmed".
         const command = commandStatus(report.command ?? null);
-        const withCylinder = (text: string) => [text, room, cylinder, readiness, frozen, scheduled, today, command].filter(Boolean).join(" · ");
+        // A policy, when it has something to say.
+        const quiet = ["off", "idle", "ok", "done"];
+        const policy = [report.hygienePolicy && !quiet.includes(report.hygienePolicy.shown.state) ? `hygiene ${report.hygienePolicy.shown.state}` : "",
+          report.frostPolicy && !quiet.includes(report.frostPolicy.shown.state) ? `frost ${report.frostPolicy.shown.state}` : ""].filter(Boolean).join(" · ");
+        const withCylinder = (text: string) => [text, room, cylinder, readiness, frozen, scheduled, today, policy, command].filter(Boolean).join(" · ");
         if (report.problem === true) {
           node.status({fill: "red", shape: "ring", text: withCylinder(report.online === false ? "offline" : "not reporting") + reported});
         } else if (report.problem === null) {
@@ -213,12 +237,63 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       // Silence shows on its own: a timer to when the last report goes stale.
       let lastShown = shownNow();
       const stale = deadlineTimer(node, () => settle(node.send.bind(node)));
-      function settle(send: Send, report: ChannelReport = asReport(saved())) {
+      // When a policy next wants looking at with no message.
+      let policyRecheckAt: number | null = null;
+
+      // The policies (lib/heating-policies.ts), on what the node knows now:
+      // a request asked for goes out on the second output, as a control's
+      // does. Nothing when both are off.
+      function applyPolicies(send: Send): ChannelReport | null {
+        if (!hygienePolicy && frostBelowC === null) return null;
+        const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined, now) => {
+          const report = asReport(state ?? {});
+          const nowMs = now.getTime();
+          const shown = shownReport(report, nowMs, staleMs, readyAtC, frozenAfterMs);
+          const channel = {boost: typeof report.reading?.boost === "boolean" ? report.reading.boost : null,
+            running: typeof report.reading?.running === "boolean" ? report.reading.running : null};
+          const next: Partial<ChannelReport> = {...(state ?? {})};
+          const requests: Array<Record<string, unknown>> = [];
+          const traces: TraceEntry[] = [];
+          const rechecks: Array<number | null> = [];
+          const ask = (step: {ask: HeatingAsk | null; state: PolicyState}) => {
+            if (!step.ask) return step.state;
+            const own = ownRequest(spec.channel, node.id, step.ask, restoreCommand(next.command), nowMs, now.toISOString());
+            next.command = own.command;
+            requests.push(own.request);
+            traces.push(...own.traces);
+            return asked(step.state, own.request.id, nowMs);
+          };
+          if (hygienePolicy) {
+            const step = hygieneStep({settings: hygienePolicy, dryRun, state: restorePolicy(report.hygienePolicy?.state), lastHygieneAt: report.hygieneLastAt ?? null,
+              channel, command: restoreCommand(next.command), nowMs});
+            traces.push(...policyTraces("hygiene", report.hygienePolicy?.shown ?? null, step));
+            next.hygienePolicy = {state: ask(step), shown: step.shown};
+            rechecks.push(step.recheckAt);
+          }
+          if (frostBelowC !== null) {
+            const temperature = frostTemperature({roomC: shown.rates.roomTemperatureC, receiverC: typeof report.reading?.temperatureC === "number" ? report.reading.temperatureC : null,
+              receiverFrozen: shown.temperatureFrozen, receiverProblem: shown.problem});
+            const step = frostStep({floorC: frostBelowC, dryRun, state: restorePolicy(report.frostPolicy?.state), temperature, channel, command: restoreCommand(next.command), nowMs});
+            traces.push(...policyTraces("frost", report.frostPolicy?.shown ?? null, step));
+            next.frostPolicy = {state: ask(step), shown: step.shown};
+            rechecks.push(step.recheckAt);
+          }
+          const later = rechecks.filter((time): time is number => time !== null && time > nowMs);
+          return {state: next, requests, traces, recheckAt: later.length ? Math.min(...later) : null};
+        });
+        policyRecheckAt = result.recheckAt;
+        for (const request of result.requests) send([null, {topic: spec.name, payload: result.state.command?.request ?? null, heating: request}]);
+        return asReport(result.state);
+      }
+
+      function settle(send: Send, given: ChannelReport = asReport(saved())) {
+        const report = applyPolicies(send) ?? given;
         const now = shownNow(report);
         if (heatingShownChanged(lastShown, now)) lifecycle.publish(send, heatingStateOutputs(publishing, now));
         lastShown = now;
         show(now);
-        stale.at(shownRecheckAt(report, staleMs, frozenAfterMs));
+        const times = [shownRecheckAt(report, staleMs, frozenAfterMs), policyRecheckAt].filter((time): time is number => time !== null);
+        stale.at(times.length ? Math.min(...times) : null);
       }
 
       // A cylinder temperature (hot water): kept, passed on with the receiver's
@@ -353,7 +428,8 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       // As it starts: what its saved state proves now (a report within the
       // setting is still fresh after a restart; none is unknown), and its timer.
       show(lastShown);
-      stale.at(shownRecheckAt(asReport(saved()), staleMs, frozenAfterMs));
+      // A policy looks at things a second after deploy, then on its own times.
+      stale.at(hygienePolicy || frostBelowC !== null ? Date.now() + 1000 : shownRecheckAt(asReport(saved()), staleMs, frozenAfterMs));
     }
     RED.nodes.registerType(spec.type, ChannelNode);
   };

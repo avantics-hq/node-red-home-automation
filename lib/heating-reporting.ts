@@ -29,6 +29,7 @@ import {convertUnit, parseReading} from "./readings";
 import {homeTopic} from "./topic-names";
 import type {HeatingChannel} from "./heating-requests";
 import {controlEntries, restoreCommand, setpointStateTopic, type CommandRecord} from "./heating-controls";
+import {restorePolicy, type FrostState, type HygieneState, type PolicyShown, type PolicyState} from "./heating-policies";
 
 // The hold, boost and displayed mode both nodes pass on (lib/z2m-heating.ts
 // displayedMode), and what their status says of them: "(auto)", the
@@ -72,6 +73,10 @@ export interface ChannelReport {
   cylinderDay?: CylinderDay | null;
   // The last request it knows of, and what became of it (lib/heating-controls.ts).
   command?: CommandRecord | null;
+  // The hygiene (hot water) and frost (heating) policies: what each keeps,
+  // and what it last said (lib/heating-policies.ts).
+  hygienePolicy?: {state: PolicyState; shown: PolicyShown<HygieneState>};
+  frostPolicy?: {state: PolicyState; shown: PolicyShown<FrostState>};
 }
 
 // The probe's last value and when. Once it can't be read (available false)
@@ -161,8 +166,16 @@ function restoreReport(saved: Partial<ChannelReport> | undefined): ChannelReport
     ...(saved?.hygieneLastAt !== undefined ? {hygieneLastAt: typeof saved.hygieneLastAt === "string" ? saved.hygieneLastAt : null} : {}),
     ...(saved?.cooling !== undefined ? {cooling: restoreCooling(saved.cooling)} : {}),
     ...(saved?.cylinderDay !== undefined ? {cylinderDay: restoreCylinderDay(saved.cylinderDay)} : {}),
-    ...(saved?.command !== undefined ? {command: restoreCommand(saved.command)} : {})
+    ...(saved?.command !== undefined ? {command: restoreCommand(saved.command)} : {}),
+    ...(saved?.hygienePolicy ? {hygienePolicy: {state: restorePolicy(saved.hygienePolicy.state), shown: restoreShown(saved.hygienePolicy.shown)}} : {}),
+    ...(saved?.frostPolicy ? {frostPolicy: {state: restorePolicy(saved.frostPolicy.state), shown: restoreShown(saved.frostPolicy.shown)}} : {})
   };
+}
+
+function restoreShown<State extends string>(saved: unknown): PolicyShown<State> {
+  const value = saved && typeof saved === "object" ? saved as Partial<PolicyShown<State>> : {};
+  return {state: (typeof value.state === "string" ? value.state : "off") as State, reason: typeof value.reason === "string" ? value.reason : "",
+    ...(value.due !== undefined ? {due: typeof value.due === "boolean" ? value.due : null} : {})};
 }
 
 export interface HeatingInput {
@@ -330,6 +343,9 @@ export const cylinderMinTopic = (config: HeatingPublishingConfig) => topic(confi
 export const cylinderMaxTopic = (config: HeatingPublishingConfig) => topic(config, "cylinder-max-today/state");
 export const roomTemperatureChangedTopic = (config: HeatingPublishingConfig) => topic(config, "room-temperature-changed/state");
 export const readyTopic = (config: HeatingPublishingConfig) => topic(config, "ready/state");
+export const hygieneDueTopic = (config: HeatingPublishingConfig) => topic(config, "hygiene-due/state");
+export const hygienePolicyTopic = (config: HeatingPublishingConfig) => topic(config, "hygiene-policy/state");
+export const frostProtectionTopic = (config: HeatingPublishingConfig) => topic(config, "frost-protection/state");
 export const heatingReportingTopic = (config: HeatingPublishingConfig) => topic(config, "reporting/state");
 export const heatingAvailabilityTopic = (config: HeatingPublishingConfig) => topic(config, "availability");
 
@@ -423,6 +439,20 @@ export function heatingDiscovery(config: HeatingPublishingConfig): RetainedText[
     discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_cylinder_max_today`, name: "Cylinder max today", fields: {
       device_class: "temperature", unit_of_measurement: "°C", state_topic: cylinderMaxTopic(config)
     }})] : []),
+    // Its policies: what each says, always announced; "off" while its settings are empty.
+    ...(config.cylinder ? [discoveryEntry(config, device, availability, {component: "binary_sensor", id: `${id}_hygiene_due`, name: "Hygiene due", fields: {
+      state_topic: hygieneDueTopic(config),
+      payload_on: "ON",
+      payload_off: "OFF"
+    }}),
+    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_hygiene_policy`, name: "Hygiene policy", fields: {
+      icon: "mdi:water-thermometer",
+      state_topic: hygienePolicyTopic(config)
+    }})] : []),
+    ...(config.frozen ? [discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_frost_protection`, name: "Frost protection", fields: {
+      icon: "mdi:snowflake-thermometer",
+      state_topic: frostProtectionTopic(config)
+    }})] : []),
     // Its controls: requests to the receiver, through the zigbee2mqtt heating node.
     ...controlEntries(config, device, availability, heatingModeTopic(config))
   ];
@@ -443,7 +473,19 @@ export function heatingStateOutputs(config: HeatingPublishingConfig, report: Sho
     ...(config.cylinder ? [retainedText(cylinderTemperatureTopic(config), cylinderFields(report).cylinderTemperatureC === null ? "None" : String(report.cylinder!.temperatureC)),
       retainedText(readyAtTopic(config), report.readiness?.state === "heating" ? report.readiness.readyAt : "None"),
       retainedText(readyTopic(config), readyShown(report.readiness))] : []),
-    ...figureOutputs(config, report)
+    ...figureOutputs(config, report),
+    ...policyOutputs(config, report)
+  ];
+}
+
+// What each policy says: its state, and (hygiene) whether it's due; off while its settings are empty.
+function policyOutputs(config: HeatingPublishingConfig, report: ShownReport): RetainedText[] {
+  const hygiene = report.hygienePolicy?.shown;
+  const due = hygiene?.due;
+  return [
+    ...(config.cylinder ? [retainedText(hygieneDueTopic(config), due === true ? "ON" : due === false ? "OFF" : "None"),
+      retainedText(hygienePolicyTopic(config), hygiene?.state ?? "off")] : []),
+    ...(config.frozen ? [retainedText(frostProtectionTopic(config), report.frostPolicy?.shown.state ?? "off")] : [])
   ];
 }
 
@@ -500,6 +542,8 @@ export function heatingShownChanged(before: ShownReport, after: ShownReport): bo
   if (before.figures.onTodayMin !== after.figures.onTodayMin || before.figures.onSevenDaysH !== after.figures.onSevenDaysH ||
     before.figures.cyclesToday !== after.figures.cyclesToday) return true;
   if (JSON.stringify([before.rates, before.hygieneLastAt ?? null]) !== JSON.stringify([after.rates, after.hygieneLastAt ?? null])) return true;
+  if (JSON.stringify([before.hygienePolicy?.shown ?? null, before.frostPolicy?.shown ?? null]) !==
+    JSON.stringify([after.hygienePolicy?.shown ?? null, after.frostPolicy?.shown ?? null])) return true;
   return [...MODE_FIELDS, "setpointC"].some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
 }
 
@@ -510,7 +554,9 @@ const heating = publishingNode<ShownReport, HeatingPublishingConfig>({
     heatingBoostMinutesTopic(config), ...(config.name === "heating" ? [setpointStateTopic(config)] : []), ...(config.cylinder ? [cylinderTemperatureTopic(config), readyAtTopic(config), readyTopic(config)] : []),
     onTodayTopic(config), onSevenDaysTopic(config), cyclesTodayTopic(config),
     ...(config.frozen ? [temperatureFrozenTopic(config), roomTemperatureChangedTopic(config), warmupRateTopic(config), scheduledSetpointTopic(config), nextScheduleChangeTopic(config)] : []),
-    ...(config.cylinder ? [lastHygieneTopic(config), hoursSinceHygieneTopic(config), cooldownRateTopic(config), cylinderMinTopic(config), cylinderMaxTopic(config)] : [])],
+    ...(config.cylinder ? [lastHygieneTopic(config), hoursSinceHygieneTopic(config), cooldownRateTopic(config), cylinderMinTopic(config), cylinderMaxTopic(config),
+      hygieneDueTopic(config), hygienePolicyTopic(config)] : []),
+    ...(config.frozen ? [frostProtectionTopic(config)] : [])],
   stateOutputs: heatingStateOutputs
 });
 
