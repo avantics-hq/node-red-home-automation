@@ -435,7 +435,8 @@ test("heating and hot water from a zigbee2mqtt heating node: readings passed on,
   broker.deliver("z2m/boiler/receiver/availability", JSON.stringify({state: "offline"}));
   await pump();
   assert.deepEqual([retained("home/house/heating/reporting/state"), retained("home/house/hot-water/reporting/state")], ["ON", "ON"]);
-  assert.deepEqual(heating.statuses.at(-1), {fill: "red", shape: "ring", text: "offline · reported 12:05"});
+  // It ran from 12:00 to 12:05: today's on-time says so (7.8).
+  assert.deepEqual(heating.statuses.at(-1), {fill: "red", shape: "ring", text: "offline · 5m on today, 0 cycles · reported 12:05"});
   // Nothing ever written to the receiver: its topics are only read, but for the device node's get.
   assert.ok(broker.published.every(({topic}) => !topic.startsWith("z2m/") || topic === "z2m/boiler/receiver/get"), JSON.stringify(broker.published.map(({topic}) => topic)));
   assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
@@ -772,4 +773,74 @@ test("hot water ready with Ready at unset (7.8): no readiness on its status, its
   await probe(45);
   assert.match(status(), /ready in ~1[01] min/);
   assert.ok(broker.published.some(({topic}) => topic.endsWith("hot_water_ready_at/config")));
+});
+
+test("heating figures (7.8): the room temperature frozen after N hours frozen while reporting, by its timer; back on a 0.1 °C change; on-time and cycles; unknown offline; kept across a restart; off when empty", async (t) => {
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: Date.parse("2026-12-22T06:00:00.000Z")});
+  const before = process.env.TZ;
+  process.env.TZ = "Europe/London";
+  t.after(() => { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; });
+  const broker = fakeBroker();
+  builtNodes.set("broker-figures", broker);
+  const {Constructor} = runtime(registerHeating, {}, STORE);
+  const config = {id: "heating-figures", area: "House", homeAssistant: "discovery", broker: "broker-figures", staleMinutes: "120", frozenAfterHours: "2"};
+  let heating = new Constructor(config);
+  assert.deepEqual(heating.errors, []);
+  broker.connect();
+  await settle();
+  const now = () => new Date().toISOString();
+  const observed = (temperatureC: number, running: boolean) => receive(heating, {heating: {kind: "observed", channel: "heat", temperatureC, setpointC: 21,
+    mode: "heat", running, observedAt: now(), lastSeenAt: null}});
+  const reported = () => receive(heating, {heating: {kind: "reported", channel: "heat", observedAt: now(), lastSeenAt: null}});
+  const last = (path: string) => broker.published.filter(({topic}) => topic === `home/house/heating/${path}/state`).at(-1)?.payload;
+  const status = () => (heating.statuses.at(-1) as {text: string}).text;
+  // Every entity announced, blank until known.
+  for (const id of ["on_today", "on_7_days", "cycles_today", "room_temperature_frozen", "room_temperature_changed"]) {
+    assert.ok(broker.published.some(({topic, payload}) => topic.endsWith(`heating_${id}/config`) && payload !== ""), id);
+  }
+  assert.deepEqual(["room-temperature-frozen", "room-temperature-changed", "on-today"].map(last), ["None", "None", "None"]);
+  // 06:00 off at 18.42 °C, reporting every 20 minutes, the temperature frozen. Off, so no on-time
+  // timer runs: only the link's own timer can say it's lost at 08:00, 2 hours after 06:00.
+  await observed(18.42, false);
+  assert.equal(last("room-temperature-frozen"), "OFF");
+  for (let i = 0; i < 5; i += 1) {
+    t.mock.timers.tick(20 * 60_000);
+    await reported();
+  }
+  assert.equal(last("room-temperature-frozen"), "OFF", "07:40");
+  t.mock.timers.tick(20 * 60_000);
+  assert.equal(last("room-temperature-frozen"), "ON", "08:00, no message");
+  assert.match(status(), /room temperature frozen/);
+  // 06:30-style on-time: on from 08:00 for 90 minutes, one cycle, counted on the minute timer.
+  await observed(18.42, true);
+  assert.equal(last("cycles-today"), "1");
+  t.mock.timers.tick(90 * 60_000);
+  assert.equal(last("on-today"), "90");
+  // A 0.1 °C change: back, and when it changed.
+  await observed(18.52, true);
+  assert.deepEqual([last("room-temperature-frozen"), last("room-temperature-changed")], ["OFF", "2026-12-22T09:30:00.000Z"]);
+  // Offline: the link unknown; then back.
+  await receive(heating, {heating: {kind: "availability", channel: "heat", online: false, observedAt: now()}});
+  assert.equal(last("room-temperature-frozen"), "None");
+  t.mock.timers.tick(10 * 60_000);
+  await observed(18.52, false);
+  assert.equal(last("room-temperature-frozen"), "OFF");
+  // 08:00 to 09:30 on, offline after, off at 09:40: still 90 minutes (the offline 10 are unknown).
+  assert.equal(last("on-today"), "90");
+  // A restart keeps what it counted and the link's last change.
+  await close(heating);
+  heating = new Constructor(config);
+  t.after(() => close(heating));
+  broker.connect();
+  await settle();
+  assert.deepEqual([last("on-today"), last("cycles-today"), last("room-temperature-changed")], ["90", "1", "2026-12-22T09:30:00.000Z"]);
+  // Empty Frozen after: the check off and blank, the figures still kept.
+  await close(heating);
+  const off = new Constructor({...config, frozenAfterHours: ""});
+  t.after(() => close(off));
+  broker.connect();
+  await settle();
+  assert.deepEqual(off.errors, []);
+  assert.deepEqual([last("room-temperature-frozen"), last("on-today")], ["None", "90"]);
+  assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
 });
