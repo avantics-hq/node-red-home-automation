@@ -22,6 +22,7 @@ import {
 } from "./publishing-node";
 import {WARMUP_RULES, coolingRate, cylinderToday, endCooling, figuresRecheckAt, hoursSince, hygieneFromReading, learnCooling, observeCylinderDay, restoreCooling, restoreCylinderDay, warmupRate, type CoolLearning, type CylinderDay} from "./heating-figures";
 import type {ScheduleNow} from "./weekly-schedule";
+import {restoreRoom, roomNow, roomRecheckAt, takeRoom, type RoomInput, type RoomReading} from "./room-temperature";
 import {temperatureFrozen, frozenRecheckAt, observeRunning, restoreTemperatureWatch, restoreRuntime, runtimeFigures, runtimeRecheckAt, runtimeUnknown, watchTemperature, type TemperatureWatch, type Runtime, type RuntimeFigures} from "./heating-figures";
 import {endLearning, learnFromReading, readyEstimate, readyRecheckAt, restoreLearning, type ReadyEstimate, type ReadyLearning} from "./hot-water-ready";
 import {convertUnit, parseReading} from "./readings";
@@ -59,6 +60,10 @@ export interface ChannelReport {
   // The heating node: its learned warm-up, and what the receiver's schedule
   // says, as its device node last sent it (a neutral schedule reading).
   warmup?: ReadyLearning;
+  // An independent room temperature from any device node (lib/room-temperature.ts),
+  // and the warm-up learned from it, kept apart from the receiver's.
+  room?: RoomReading | null;
+  warmupRoom?: ReadyLearning;
   scheduled?: ScheduleNow | null;
   // The hot water node: the last hygiene heat, its cool-down, and today's range.
   hygieneLastAt?: string | null;
@@ -147,6 +152,8 @@ function restoreReport(saved: Partial<ChannelReport> | undefined): ChannelReport
     ...(saved?.temperatureWatch !== undefined ? {temperatureWatch: restoreTemperatureWatch(saved.temperatureWatch)} : {}),
     ...(saved?.runtime !== undefined ? {runtime: restoreRuntime(saved.runtime)} : {}),
     ...(saved?.warmup !== undefined ? {warmup: restoreLearning(saved.warmup)} : {}),
+    ...(saved?.room !== undefined ? {room: restoreRoom(saved.room)} : {}),
+    ...(saved?.warmupRoom !== undefined ? {warmupRoom: restoreLearning(saved.warmupRoom)} : {}),
     ...(saved?.scheduled !== undefined ? {scheduled: restoreScheduled(saved.scheduled)} : {}),
     ...(saved?.hygieneLastAt !== undefined ? {hygieneLastAt: typeof saved.hygieneLastAt === "string" ? saved.hygieneLastAt : null} : {}),
     ...(saved?.cooling !== undefined ? {cooling: restoreCooling(saved.cooling)} : {}),
@@ -187,6 +194,11 @@ export type ShownReport = ChannelReport & {problem: boolean | null; readiness: R
 // The learned rates and the schedule as of a moment: null until known.
 export interface ShownRates {
   warmupCPerH: number | null;
+  // What the warm-up rate is learned from: the independent room sensor once
+  // one has given a reading, else the receiver's own room temperature.
+  warmupSource: "room" | "receiver";
+  // The independent room temperature now: null when none, unavailable or stale.
+  roomTemperatureC: number | null;
   scheduled: ScheduleNow | null;
   cooldownCPerH: number | null;
   hygieneHours: number | null;
@@ -210,7 +222,9 @@ export function shownReport(report: ChannelReport, nowMs: number, staleMs: numbe
     temperatureFrozen: temperatureFrozen(restoreTemperatureWatch(report.temperatureWatch), nowMs, frozenAfterMs, problem),
     figures: runtimeFigures(restoreRuntime(report.runtime), nowMs, staleMs),
     rates: {
-      warmupCPerH: warmupRate(restoreLearning(report.warmup)),
+      warmupCPerH: warmupRate(restoreLearning(report.warmupRoom ?? report.warmup)),
+      warmupSource: report.warmupRoom ? "room" : "receiver",
+      roomTemperatureC: roomNow(report.room ?? null, nowMs, staleMs),
       scheduled: report.scheduled ?? null,
       cooldownCPerH: coolingRate(restoreCooling(report.cooling)),
       hygieneHours: hoursSince(report.hygieneLastAt ?? null, nowMs),
@@ -224,7 +238,7 @@ export function shownReport(report: ChannelReport, nowMs: number, staleMs: numbe
 export function shownRecheckAt(report: ChannelReport, staleMs: number, frozenAfterMs: number | null = null): number | null {
   const times = [staleAt(report, staleMs), readyRecheckAt(report.cylinder ?? null), frozenRecheckAt(restoreTemperatureWatch(report.temperatureWatch), frozenAfterMs),
     runtimeRecheckAt(restoreRuntime(report.runtime), Date.now()),
-    figuresRecheckAt(Date.now(), report.hygieneLastAt ?? null)]
+    figuresRecheckAt(Date.now(), report.hygieneLastAt ?? null), roomRecheckAt(report.room ?? null, staleMs)]
     .filter((time): time is number => time !== null && time > Date.now());
   return times.length ? Math.min(...times) : null;
 }
@@ -510,12 +524,15 @@ export function figuresFromReading(report: ChannelReport, input: HeatingInput, c
     if (input.online !== true) {
       runtime = runtimeUnknown(runtime, at, capMs);
       if (report.warmup) next.warmup = endLearning(restoreLearning(report.warmup), WARMUP_RULES);
+      if (report.warmupRoom) next.warmupRoom = endLearning(restoreLearning(report.warmupRoom), WARMUP_RULES);
       if (report.cooling) next.cooling = endCooling(restoreCooling(report.cooling));
     }
   } else if (running !== null) {
     runtime = observeRunning(runtime, running, at, capMs);
     // The hot water running: the cylinder isn't cooling.
     if (running && report.cooling) next.cooling = endCooling(restoreCooling(report.cooling));
+    // The heating stopped: the room sensor's warm-up run ends, learned from if it can be.
+    if (!running && report.warmupRoom) next.warmupRoom = endLearning(restoreLearning(report.warmupRoom), WARMUP_RULES);
   }
   next.runtime = runtime;
   if (watchRoom && input.kind !== "availability") {
@@ -557,5 +574,41 @@ function restoreScheduled(value: unknown): ScheduleNow {
     currentSetpointC: number(fields.currentSetpointC),
     nextSetpointC: number(fields.nextSetpointC),
     nextChangeAt: typeof fields.nextChangeAt === "string" && Number.isFinite(Date.parse(fields.nextChangeAt)) ? fields.nextChangeAt : null
+  };
+}
+
+// An independent room temperature reading taken (the heating node): kept,
+// unless older than the one kept; its warm-up learned while the heating
+// runs; and the heat channel's reading to pass on, the receiver's fields as
+// it last said them, with the room's.
+export function transitionRoomReading(saved: Partial<ChannelReport> | undefined, input: Extract<RoomInput, {kind: "value" | "availability"}>, now: string,
+  channel: HeatingChannel, fields: readonly string[]) {
+  const report = restoreReport(saved);
+  const taken = takeRoom(report.room ?? null, input, now);
+  const traces: TraceEntry[] = [];
+  if (!taken.taken) {
+    traces.push({event: "room-temperature", outcome: "ignored", reason: "out-of-order", details: {observedAt: input.observedAt}});
+    return {report, out: null, traces};
+  }
+  report.room = taken.room;
+  const running = typeof report.reading?.running === "boolean" ? report.reading.running : null;
+  const learning = restoreLearning(report.warmupRoom);
+  report.warmupRoom = input.kind === "value"
+    ? learnFromReading(learning, input.temperatureC, report.room!.observedAt, running, WARMUP_RULES)
+    : input.available ? learning : endLearning(learning, WARMUP_RULES);
+  const reading = Object.fromEntries(fields.map((field) => [field, report.reading?.[field] ?? null]));
+  traces.push({event: "room-temperature", outcome: input.kind === "value" ? "observed" : input.available ? "available" : "unavailable", reason: null,
+    details: input.kind === "value" ? {temperatureC: input.temperatureC} : {}});
+  return {report, out: {kind: "observed", channel, ...reading, ...roomFields(report), observedAt: report.room!.observedAt} as Record<string, unknown>, traces};
+}
+
+// What a heating reading carries of the independent room temperature:
+// its value while it can be read, when, and whether it can; null before any.
+export function roomFields(report: ChannelReport) {
+  const room = report.room ?? null;
+  return {
+    roomTemperatureC: room?.available ? room.temperatureC : null,
+    roomObservedAt: room?.observedAt ?? null,
+    roomAvailable: room ? room.available : null
   };
 }

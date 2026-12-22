@@ -35,6 +35,7 @@
 <section id="v7"><h2>Version 7</h2>
 <h3>7.9: in progress</h3>
 <ul>
+<li><strong>Heating room temperature:</strong> the heating node takes an independent room temperature from any device node’s temperature reading (°F converted), kept apart from the receiver’s, ignoring a multi-measurement device’s other readings quietly. Its warm-up rate is learned from it once wired; Room temperature frozen stays on the receiver’s temperature. Nothing new in Home Assistant. Unwired, nothing changes.</li>
 <li><strong>Fixed:</strong> the Shelly Gen1 temperature node takes a custom MQTT id with several levels (such as <code>house/boiler/probe</code>, topics <code>shellies/house/boiler/probe/…</code>), as a Gen1 device allows; ids with a wildcard, a space or an empty level are still refused.</li>
 </ul>
 <h3>7.8: heating and hot water figures, air quality</h3>
