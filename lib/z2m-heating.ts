@@ -28,6 +28,7 @@
 
 import type {TraceEntry} from "./bounded-trace";
 import {isObject, parsedPayload, type MqttPublication} from "./mqtt-message";
+import {mergeSchedule, restoreSchedule, scheduledNow, type ScheduleByDay, type ScheduleNow} from "./weekly-schedule";
 
 export type HeatingChannel = "heat" | "water";
 export const CHANNELS: readonly HeatingChannel[] = ["heat", "water"];
@@ -52,6 +53,27 @@ export interface ChannelReading {
   running: boolean | null;
   hold: boolean | null;
   holdDurationMin: number | null;
+}
+
+export interface WeeklySchedule {
+  days: string[];
+  transitions: Array<{setpointC: number; minute: number}>;
+}
+
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+// Zigbee2MQTT's weekly_schedule: {days: [weekday names], transitions:
+// [{heating_setpoint: °C, time: minutes from midnight}]}, one or more days
+// a message. Anything else, or no valid transition: null.
+export function parseWeeklySchedule(raw: unknown): WeeklySchedule | null {
+  if (!isObject(raw) || !Array.isArray(raw.days) || !Array.isArray(raw.transitions)) return null;
+  const days = raw.days.filter((day): day is string => typeof day === "string" && WEEKDAYS.includes(day.toLowerCase())).map((day) => day.toLowerCase());
+  const transitions = raw.transitions
+    .filter((transition) => isObject(transition) && typeof transition.heating_setpoint === "number" && Number.isFinite(transition.heating_setpoint) &&
+      typeof transition.time === "number" && Number.isInteger(transition.time) && transition.time >= 0 && transition.time < 1440)
+    .map((transition) => ({setpointC: (transition as {heating_setpoint: number}).heating_setpoint, minute: (transition as {time: number}).time}))
+    .sort((a, b) => a.minute - b.minute);
+  return days.length && transitions.length ? {days, transitions} : null;
 }
 
 // What an app for the receiver shows, from its reading: its mode as auto,
@@ -95,6 +117,9 @@ export interface Z2mHeatingState {
   reports: number;
   // A channel's first reading since start is passed on even if unchanged.
   sentSinceStart: HeatingChannel[];
+  // Each channel's weekly schedule as last reported, and what was last said of it.
+  schedules: Partial<Record<HeatingChannel, ScheduleByDay>>;
+  scheduleSent: Partial<Record<HeatingChannel, ScheduleNow>>;
 }
 
 // lastSeenAt: when Zigbee2MQTT last heard the device (its last_seen), or
@@ -103,9 +128,12 @@ export type HeatingReading =
   | ({kind: "observed"; channel: HeatingChannel; observedAt: string; lastSeenAt: string | null} & ChannelReading & DisplayedMode)
   // A report that changed nothing: it still says the receiver is reporting.
   | {kind: "reported"; channel: HeatingChannel; observedAt: string; lastSeenAt: string | null}
-  | {kind: "availability"; channel: HeatingChannel; online: boolean; observedAt: string};
+  | {kind: "availability"; channel: HeatingChannel; online: boolean; observedAt: string}
+  // What its schedule says now (lib/weekly-schedule.ts): sent when it changes.
+  | ({kind: "schedule"; channel: HeatingChannel; observedAt: string} & ScheduleNow);
 
-export type Z2mHeatingEvent = {kind: "start"} | {kind: "connect"} | {kind: "message"; topic?: unknown; payload?: unknown; retain?: unknown};
+// tick: its own timer, when what a schedule says changes (lib/weekly-schedule.ts).
+export type Z2mHeatingEvent = {kind: "start"} | {kind: "connect"} | {kind: "tick"} | {kind: "message"; topic?: unknown; payload?: unknown; retain?: unknown};
 
 // The gaps kept for the typical one: enough for a week of five-minute reports.
 const INTERVALS_KEPT = 2016;
@@ -157,7 +185,9 @@ function restore(saved: Partial<Z2mHeatingState> | undefined): Z2mHeatingState {
     intervals: Array.isArray(saved?.intervals) ? saved!.intervals.filter((gap) => typeof gap === "number") : [],
     longestMs: typeof saved?.longestMs === "number" ? saved.longestMs : 0,
     reports: typeof saved?.reports === "number" ? saved.reports : 0,
-    sentSinceStart: Array.isArray(saved?.sentSinceStart) ? saved!.sentSinceStart.filter((c): c is HeatingChannel => CHANNELS.includes(c)) : []
+    sentSinceStart: Array.isArray(saved?.sentSinceStart) ? saved!.sentSinceStart.filter((c): c is HeatingChannel => CHANNELS.includes(c)) : [],
+    schedules: Object.fromEntries(CHANNELS.filter((channel) => isObject(saved?.schedules?.[channel])).map((channel) => [channel, restoreSchedule(saved!.schedules![channel])])),
+    scheduleSent: isObject(saved?.scheduleSent) ? {...saved!.scheduleSent} : {}
   };
 }
 
@@ -177,13 +207,30 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
 
   if (event.kind === "start") {
     // Intervals are measured from this start; each channel's first reading is passed on.
-    Object.assign(state, {readSent: false, lastReportAt: null, intervals: [], longestMs: 0, reports: 0, sentSinceStart: []});
+    Object.assign(state, {readSent: false, lastReportAt: null, intervals: [], longestMs: 0, reports: 0, sentSinceStart: [], scheduleSent: {}});
     trace("start", "reset");
     return {state, publications, readings, traces};
   }
   if (event.kind === "connect") {
     // Its state isn't retained: read it once per connect, as the device list says how.
     state.readSent = false;
+    return {state, publications, readings, traces};
+  }
+  // What each channel's schedule says now, sent when it changed.
+  const sayScheduled = () => {
+    for (const channel of CHANNELS) {
+      const byDay = state.schedules[channel];
+      if (!byDay) continue;
+      const now = scheduledNow(byDay, at0);
+      if (JSON.stringify(now) === JSON.stringify(state.scheduleSent[channel] ?? null)) continue;
+      state.scheduleSent = {...state.scheduleSent, [channel]: now};
+      readings.push({kind: "schedule", channel, ...now, observedAt});
+      trace("schedule", "said", null, {channel, ...now});
+    }
+  };
+  const at0 = now.getTime();
+  if (event.kind === "tick") {
+    sayScheduled();
     return {state, publications, readings, traces};
   }
 
@@ -224,7 +271,7 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
       const lastSeenAt = lastSeen(report.last_seen);
       for (const channel of CHANNELS) {
         const value = (field: string) => report[`${field}_${channel}`];
-        if (!FIELDS.some((field) => value(field) !== undefined)) continue;
+        if (!FIELDS.some((field) => value(field) !== undefined) && value("weekly_schedule") === undefined) continue;
         const before = state.channels[channel];
         const number = (field: string, kept: number | null) => typeof value(field) === "number" && Number.isFinite(value(field)) ? value(field) as number : kept;
         const running = value("running_state");
@@ -241,6 +288,9 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
           holdDurationMin: reported("temperature_setpoint_hold_duration", before?.holdDurationMin ?? null,
             (raw) => typeof raw === "number" && Number.isFinite(raw) ? raw : null)
         };
+        // Its weekly schedule: the days this message is for, kept until another comes.
+        const schedule = parseWeeklySchedule(value("weekly_schedule"));
+        if (schedule) state.schedules[channel] = mergeSchedule(restoreSchedule(state.schedules[channel]), schedule.days, schedule.transitions);
         state.channels[channel] = reading;
         const fresh = !state.sentSinceStart.includes(channel);
         if (fresh || !sameReading(before, reading)) {
@@ -252,6 +302,7 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
           readings.push({kind: "reported", channel, observedAt, lastSeenAt});
         }
       }
+      sayScheduled();
     }
   } else if (topic === topics.availability) {
     // {"state": "online"}, or the plain "online" of older setups.

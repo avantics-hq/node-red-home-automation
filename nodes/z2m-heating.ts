@@ -8,7 +8,9 @@ import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {CHANNELS, heatingStatus, normaliseZ2mHeatingConfig, transitionZ2mHeating, z2mHeatingTopics, type Z2mHeatingConfig, type Z2mHeatingEvent, type Z2mHeatingState} from "../lib/z2m-heating";
 import {formatClock} from "../lib/wall-clock";
 import {invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
+import {deadlineTimer} from "./deadline-timer";
 import {deviceBroker, deviceSide} from "./device-side";
+import {scheduleRecheckAt} from "../lib/weekly-schedule";
 import {inputNotice} from "./input-notice";
 import type {BrokerNode} from "./mqtt-broker-link";
 
@@ -43,9 +45,13 @@ const registerZ2mHeating: NodeInitializer = (RED) => {
       if (result.readings.length) {
         send(CHANNELS.map((channel) => {
           const mine = result.readings.filter((reading) => reading.channel === channel);
-          return mine.length ? mine.map((heating) => ({topic: receiver.friendlyName, payload: heating.kind === "observed" ? heating.running : heating.kind === "availability" ? heating.online : undefined, heating})) : null;
+          return mine.length ? mine.map((heating) => ({topic: receiver.friendlyName, payload: heating.kind === "observed" ? heating.running
+            : heating.kind === "availability" ? heating.online : heating.kind === "schedule" ? heating.currentSetpointC : undefined, heating})) : null;
         }));
       }
+      // Its schedules' next change (or midnight): said again then, with no message.
+      const due = Math.min(...CHANNELS.map((channel) => result.state.schedules[channel] ? scheduleRecheckAt(result.state.schedules[channel]!, Date.now()) ?? Infinity : Infinity));
+      scheduleTimer.at(Number.isFinite(due) ? due : null);
       const status = heatingStatus(result.state, (at) => formatClock(new Date(at).getHours() * 60 + new Date(at).getMinutes()));
       node.status({fill: status.fill, shape: status.fill === "grey" ? "ring" : "dot", text: status.text});
     }
@@ -56,6 +62,7 @@ const registerZ2mHeating: NodeInitializer = (RED) => {
       (msg, send) => process({kind: "message", topic: msg.topic, payload: msg.payload, retain: msg.retain}, send),
       () => process({kind: "connect"}, node.send.bind(node)));
     // How often it reports is measured from this start.
+    const scheduleTimer = deadlineTimer(node, () => process({kind: "tick"}, node.send.bind(node)));
     process({kind: "start"}, node.send.bind(node));
 
     onInput(node, (msg: InputMessage) => {

@@ -86,7 +86,8 @@
     "wires": [
       []
     ],
-    "readyAtC": ""
+    "readyAtC": "",
+    "hygieneAtC": "60"
   },
   {
     "id": "example-heating-cylinder-probe",

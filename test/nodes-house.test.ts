@@ -844,3 +844,63 @@ test("heating figures (7.8): the room temperature frozen after N hours frozen wh
   assert.deepEqual([last("room-temperature-frozen"), last("on-today")], ["None", "90"]);
   assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
 });
+
+test("heating rates and the schedule (7.8): announced blank; the schedule from the receiver into Scheduled setpoint and Next schedule change, on its timer; hygiene, today's range and the hours since on the hot water node; restart", async (t) => {
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: Date.parse("2026-12-22T12:00:00.000Z")});
+  const before = process.env.TZ;
+  process.env.TZ = "Europe/London";
+  t.after(() => { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; });
+  const broker = fakeBroker();
+  builtNodes.set("broker-rates", broker);
+  const receiver = new (runtime(registerZ2mHeating).Constructor)({id: "receiver-rates", baseTopic: "z2m", friendlyName: "boiler/receiver", broker: "broker-rates"});
+  const heating = new (runtime(registerHeating).Constructor)({id: "heating-rates", area: "House", homeAssistant: "discovery", broker: "broker-rates"});
+  const {Constructor: HotWater} = runtime(registerHotWater, {}, STORE);
+  const waterConfig = {id: "hot-water-rates", area: "House", homeAssistant: "discovery", broker: "broker-rates", hygieneAtC: "60"};
+  let water = new HotWater(waterConfig);
+  for (const node of [receiver, heating]) t.after(() => close(node));
+  assert.deepEqual([receiver.errors, heating.errors, water.errors], [[], [], []]);
+  broker.connect();
+  await settle();
+  const last = (name: string, path: string) => broker.published.filter(({topic}) => topic === `home/house/${name}/${path}/state`).at(-1)?.payload;
+  for (const [name, paths] of [["heating", ["warm-up-rate", "scheduled-setpoint", "next-schedule-change"]],
+    ["hot-water", ["last-hygiene-heat", "hours-since-hygiene-heat", "cool-down-rate", "cylinder-min-today", "cylinder-max-today"]]] as const) {
+    for (const path of paths) assert.equal(last(name, path), "None", `${name} ${path}`);
+  }
+  // Tuesday 22 Dec: the receiver reports Tuesday's schedule. 21 °C from 06:30, 16 °C from 22:00.
+  broker.deliver("z2m/boiler/receiver", JSON.stringify({running_state_heat: "idle", local_temperature_heat: 20,
+    weekly_schedule_heat: {days: ["tuesday"], transitions: [{heating_setpoint: 21, time: 390}, {heating_setpoint: 16, time: 1320}]}}));
+  for (const envelope of receiver.sent.splice(0) as Array<Array<Array<Record<string, unknown>> | null>>) {
+    for (const msg of envelope[0] ?? []) await receive(heating, msg);
+  }
+  assert.deepEqual([last("heating", "scheduled-setpoint"), last("heating", "next-schedule-change")], ["21", "2026-12-22T22:00:00.000Z"]);
+  // To 21:59 (other timers, such as reporting going stale, fire on the way), then 22:00 with no message:
+  // only the device node's schedule timer can say 16 °C, with nothing known after (no Wednesday).
+  const pump = async () => {
+    for (const envelope of receiver.sent.splice(0) as Array<Array<Array<Record<string, unknown>> | null>>) {
+      for (const msg of envelope[0] ?? []) await receive(heating, msg);
+    }
+  };
+  t.mock.timers.tick(10 * 3_600_000 - 60_000);
+  await pump();
+  assert.equal(last("heating", "scheduled-setpoint"), "21");
+  t.mock.timers.tick(60_000);
+  await pump();
+  assert.deepEqual([last("heating", "scheduled-setpoint"), last("heating", "next-schedule-change")], ["16", "None"]);
+  // The cylinder: 62 °C at 22:00 (hygiene at 60), falling to 55 by 23:00; today's range.
+  await receive(water, {source: "temperature", payload: 62, unit: "celsius"});
+  t.mock.timers.tick(3_600_000);
+  await receive(water, {source: "temperature", payload: 55, unit: "celsius"});
+  assert.deepEqual([last("hot-water", "last-hygiene-heat"), last("hot-water", "hours-since-hygiene-heat")], ["2026-12-22T22:00:00.000Z", "1"]);
+  assert.deepEqual([last("hot-water", "cylinder-min-today"), last("hot-water", "cylinder-max-today")], ["55", "62"]);
+  // Midnight: today's range unknown until a reading; the hours since go on, with no message.
+  t.mock.timers.tick(3_600_000);
+  assert.deepEqual([last("hot-water", "cylinder-min-today"), last("hot-water", "hours-since-hygiene-heat")], ["None", "2"]);
+  // A restart keeps the last hygiene heat.
+  await close(water);
+  water = new HotWater(waterConfig);
+  t.after(() => close(water));
+  broker.connect();
+  await settle();
+  assert.equal(last("hot-water", "last-hygiene-heat"), "2026-12-22T22:00:00.000Z");
+  assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
+});
