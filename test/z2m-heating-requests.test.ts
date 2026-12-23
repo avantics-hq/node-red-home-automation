@@ -121,7 +121,7 @@ test("confirmed only from a fresh read-back: Zigbee2MQTT's echo of the set, and 
   r.report({system_mode_heat: "heat", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: 65535, occupied_heating_setpoint_heat: 21}, 12);
   r.tick(16);
   assert.deepEqual(r.outcomes(), ["sent", "confirmed"]);
-  assert.deepEqual(r.results.at(-1)!.observed, {mode: "heat", hold: true, holdDurationMin: 65535, setpointC: 21, displayMode: "heat", boost: false, boostMinutesLeft: null});
+  assert.deepEqual(r.results.at(-1)!.observed, {mode: "heat", hold: true, holdDurationMin: 65535, setpointC: 21, targetOff: false, displayMode: "heat", boost: false, boostMinutesLeft: null});
   // Done: nothing more sent.
   r.tick(60);
   assert.equal(r.sets().length, 1);
@@ -137,7 +137,8 @@ test("a boost is confirmed by its mode and hold; its duration and setpoint are r
   r.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: null, occupied_heating_setpoint_heat: 1}, 7);
   r.tick(11);
   assert.deepEqual(r.outcomes(), ["sent", "confirmed"]);
-  assert.deepEqual(r.results.at(-1)!.observed, {mode: "emergency_heating", hold: true, holdDurationMin: null, setpointC: 1, displayMode: "heat", boost: true, boostMinutesLeft: null});
+  // The 1 °C it read back is the receiver's off, said as such (#393).
+  assert.deepEqual(r.results.at(-1)!.observed, {mode: "emergency_heating", hold: true, holdDurationMin: null, setpointC: null, targetOff: true, displayMode: "heat", boost: true, boostMinutesLeft: null});
 });
 
 test("not confirmed: read back again, sent again at the deadline, then failed with what was read back; or with no answer at all", () => {

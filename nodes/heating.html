@@ -78,7 +78,7 @@
   <p><code>msg.heating</code> from the zigbee2mqtt heating node's first output: its readings, and the results of requests.
     A reading from the other output is refused, and anything else: its status says so, with a warning once per deploy.</p>
   <h3>Output</h3>
-  <p><code>msg.heating = {kind: "observed", channel: "heat", temperatureC, setpointC, mode, running, hold, holdDurationMin, displayMode, boost,
+  <p><code>msg.heating = {kind: "observed", channel: "heat", temperatureC, setpointC, targetOff, mode, running, hold, holdDurationMin, displayMode, boost,
     boostMinutesLeft, observedAt}</code> on each change: <code>hold</code> and <code>holdDurationMin</code>, as the receiver
     reports them, and <code>displayMode</code> (<code>auto</code>, <code>heat</code> or <code>off</code>, as the receiver's own
     app shows it), <code>boost</code> and <code>boostMinutesLeft</code>: see the zigbee2mqtt heating node. <code>mode</code> stays
@@ -86,8 +86,8 @@
     availability, <code>{kind: "availability", channel: "heat", online, observedAt}</code>. <code>msg.payload</code> is
     <code>running</code> (or <code>online</code>).</p>
   <h3>Controls</h3>
-  <p>With a Broker, always announced with discovery: a <b>Mode</b> select (auto, heat or off), a <b>Setpoint</b> number (5 to 32 °C, in half degrees, showing the receiver's setpoint from <code>setpoint/state</code> while it's one it could set, else blank: a blank Setpoint
-    with a <b>Reported setpoint</b> of 1 °C is the receiver's schedule in an off period, which uses 1 °C for off), <b>Boost 30 min</b> and <b>Boost 60 min</b> buttons and an
+  <p>With a Broker, always announced with discovery: a <b>Mode</b> select (auto, heat or off), a <b>Setpoint</b> number (5 to 32 °C, in half degrees, showing the receiver's setpoint from <code>setpoint/state</code> while it's one it could set, else blank: blank on auto is the schedule's
+    off period, when the reading's target is off and the status says <code>off by schedule</code>), <b>Boost 30 min</b> and <b>Boost 60 min</b> buttons and an
     <b>End boost</b> button, on <code>home/&lt;area&gt;/heating/…/set</code>. Each becomes a request on the second output
     (<code>msg.heating = {kind: "request", channel: "heat", id, generation, …}</code>): wire it into the zigbee2mqtt heating
     node's input, which sets the receiver and confirms it by reading it back. The result comes back with its readings, is passed on, and

@@ -52,7 +52,7 @@ export interface HeatingResult {
   reason: string | null;
   attempt: number | null;
   // The channel as read back when confirmed or failed; null otherwise.
-  observed: {mode: string | null; hold: boolean | null; holdDurationMin: number | null; setpointC: number | null; displayMode: string | null;
+  observed: {mode: string | null; hold: boolean | null; holdDurationMin: number | null; setpointC: number | null; targetOff: boolean | null; displayMode: string | null;
     boost: boolean | null; boostMinutesLeft: number | null} | null;
   observedAt: string;
 }
@@ -124,3 +124,13 @@ export const askKey = (request: HeatingRequest) => {
 // The channel as read back, in a result: the receiver's own mode, its hold,
 // and what its app would show (see the readings of lib/z2m-heating.ts).
 export type HeatingObserved = NonNullable<HeatingResult["observed"]>;
+
+// A channel's target in a reading: a setpoint, or off. A receiver whose
+// target is off (it holds no temperature, as in a schedule's off period)
+// reads setpointC null and targetOff true; targetOff null while unknown.
+// Its schedule reading says the same of its current and next steps:
+// currentOff and nextOff, with their setpoints null.
+export interface HeatingTarget {
+  setpointC: number | null;
+  targetOff: boolean | null;
+}

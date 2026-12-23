@@ -12,9 +12,11 @@ export = channelNode({
   channel: "heat",
   name: "heating",
   label: "Heating",
-  fields: ["temperatureC", "setpointC", "mode", "running", ...MODE_FIELDS],
+  fields: ["temperatureC", "setpointC", "targetOff", "mode", "running", ...MODE_FIELDS],
+  // Its target: a setpoint, or off; off on auto is the schedule's off period.
   status: (reading) => [reading.running ? "on" : reading.running === false ? "off" : "",
     typeof reading.temperatureC === "number" ? `${reading.temperatureC}°C` : "",
     typeof reading.setpointC === "number" ? `→ ${reading.setpointC}°C` : "",
-    modeStatus(reading)].filter(Boolean).join(" ")
+    modeStatus(reading),
+    reading.targetOff === true && reading.displayMode === "auto" ? "· off by schedule" : ""].filter(Boolean).join(" ")
 });

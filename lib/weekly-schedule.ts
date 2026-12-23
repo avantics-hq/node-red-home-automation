@@ -36,6 +36,10 @@ export interface ScheduleNow {
   currentSetpointC: number | null;
   nextSetpointC: number | null;
   nextChangeAt: string | null;
+  // Whether a step's target is off rather than a setpoint: said by a device
+  // node whose receiver marks off with a setpoint (lib/z2m-heating.ts).
+  currentOff?: boolean | null;
+  nextOff?: boolean | null;
 }
 
 // At nowMs (local time): today's last change so far, or before today's

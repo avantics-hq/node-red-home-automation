@@ -207,9 +207,13 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         const room = report.rates.roomTemperatureC !== null && report.room ? `room ${report.rates.roomTemperatureC}°C at ${clock(report.room.observedAt)}` : "";
         const frozen = report.temperatureFrozen === true ? "room temperature frozen" : "";
         // What the receiver's schedule says, as its device node sent it.
-        const scheduled = spec.watchTemperature && report.rates.scheduled && report.rates.scheduled.currentSetpointC !== null
-          ? `scheduled ${report.rates.scheduled.currentSetpointC}°C` + (report.rates.scheduled.nextChangeAt && report.rates.scheduled.nextSetpointC !== null
-            ? `, ${report.rates.scheduled.nextSetpointC}°C at ${clock(report.rates.scheduled.nextChangeAt)}` : "")
+        // A step's target: its setpoint, or off.
+        const step = (setpointC: number | null, off: boolean | null | undefined) => off === true ? "off" : setpointC !== null ? `${setpointC}°C` : null;
+        const plan = report.rates.scheduled;
+        const now = plan ? step(plan.currentSetpointC, plan.currentOff) : null;
+        const next = plan ? step(plan.nextSetpointC, plan.nextOff) : null;
+        const scheduled = spec.watchTemperature && plan && now !== null
+          ? `scheduled ${now}` + (plan.nextChangeAt && next !== null ? `, ${next} at ${clock(plan.nextChangeAt)}` : "")
           : "";
         // Today's on-time and cycles, once there's any to say.
         const today = report.figures.onTodayMin === null || (report.figures.onTodayMin === 0 && !report.figures.cyclesToday) ? ""

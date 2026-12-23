@@ -35,7 +35,7 @@
   outcome: "confirmed",
   reason: null,
   attempt: 1,
-  observed: {mode: "emergency_heating", hold: true, holdDurationMin: null, setpointC: 21,
+  observed: {mode: "emergency_heating", hold: true, holdDurationMin: null, setpointC: 21, targetOff: false,
              displayMode: "heat", boost: true, boostMinutesLeft: null},
   observedAt: "2026-12-22T12:00:10.000Z"
 }</code></pre></div>
@@ -48,4 +48,5 @@
 <tr><td><code>refused</code></td><td>Not carried out; <code>reason</code> says why. Nothing was sent.</td></tr>
 </tbody></table></div>
 <p><code>request</code> says what was asked in words, for a status. <code>observed</code> is the channel as last read back, with a <code>confirmed</code> or <code>failed</code> result (else <code>null</code>): fields a receiver doesn’t report are <code>null</code>, never assumed. The heating and hot water nodes show the last result on their status, whoever sent the request.</p></section>
+<section id="target"><h2>A channel’s target: a setpoint, or off</h2><p>A device node’s readings say a channel’s target in neutral words: <code>setpointC</code>, the temperature it heats to, or, when it holds none, <code>setpointC: null</code> with <code>targetOff: true</code> (as in a schedule’s off period); <code>targetOff</code> is <code>false</code> beside a setpoint, and <code>null</code> while unknown. Its schedule reading says the same of the step now and the next: <code>currentSetpointC</code> and <code>currentOff</code>, <code>nextSetpointC</code> and <code>nextOff</code>, with <code>nextChangeAt</code> when it changes. A result’s <code>observed</code> carries <code>setpointC</code> and <code>targetOff</code> too.</p><p>Why a flag, not a number: a receiver may mark off with a setpoint it can’t be set to (one reports 1 °C), and that is its own way of saying it, not a temperature. Carried as a number, every consumer would have to know each receiver’s value; as <code>targetOff</code>, none does, and a Home Assistant control is never shown a value it couldn’t set. The device node translates.</p></section>
 <section id="device-node"><h2>For a device node</h2><ul class="rule-list"><li><strong>Translate, don’t extend</strong>: take these requests as they are, and keep the device’s own words (its properties, its mode names) inside the device node.</li><li><strong>Confirm from a fresh reading</strong>: only a reading taken after the request counts, through the shared request loop (<code>lib/request-core.ts</code>): read back, retry a bounded number of times, then fail visibly.</li><li><strong>Read-only without a request</strong>: a device node sends nothing to the receiver but in answer to a request.</li></ul></section>

@@ -421,7 +421,7 @@ test("heating and hot water from a zigbee2mqtt heating node: readings passed on,
   assert.deepEqual(water.statuses.at(-1), {fill: "green", shape: "dot", text: "off (auto) · reported 12:00"});
   // Passed on: the heating's readings, and the hot water's mode and on or off only.
   const out = (node: RuntimeNode) => (passedOn.get(node)! as Array<{heating: Record<string, unknown>}>).map(({heating: reading}) => reading);
-  assert.deepEqual(out(heating).at(-1), {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, mode: "heat", running: true, hold: null, holdDurationMin: null, displayMode: null, boost: false, boostMinutesLeft: null, observedAt: new Date(2026, 11, 20, 12, 0).toISOString()});
+  assert.deepEqual(out(heating).at(-1), {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, targetOff: false, mode: "heat", running: true, hold: null, holdDurationMin: null, displayMode: null, boost: false, boostMinutesLeft: null, observedAt: new Date(2026, 11, 20, 12, 0).toISOString()});
   assert.deepEqual(out(water).at(-1), {kind: "observed", channel: "water", mode: "auto", running: false, hold: null, holdDurationMin: null, displayMode: null, boost: false, boostMinutesLeft: null, observedAt: new Date(2026, 11, 20, 12, 0).toISOString(),
     cylinderTemperatureC: null, cylinderObservedAt: null, cylinderAvailable: null});
   // Five minutes on, the same report: nothing passed on, but Last reported moves.
@@ -1114,4 +1114,36 @@ test("frost protection on the heating node: from the room sensor below the floor
   assert.deepEqual(requests.map((request) => ({...request, id: "?", generation: "?"})), [{kind: "request", channel: "heat", id: "?", generation: "?", boost: {minutes: 60, setpointC: 8}}]);
   assert.equal(state("house"), "boosting");
   assert.ok(traces(heating).some((entry) => entry.event === "frost-policy" && entry.outcome === "asked"));
+});
+
+test("a receiver's 1 °C off never reaches the heating node's Home Assistant entities: the Setpoint blank, the status off by schedule (#393)", async (t) => {
+  process.env.TZ = "Europe/London";
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: new Date(2026, 11, 20, 12, 0).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-off", broker);
+  const heating = new (runtime(registerHeating).Constructor)({id: "heating-off", area: "House", homeAssistant: "discovery", broker: "broker-off"});
+  const device = new (runtime(registerZ2mHeating).Constructor)({id: "receiver-off", baseTopic: "z2m", friendlyName: "boiler/receiver", broker: "broker-off"});
+  t.after(() => close(heating));
+  t.after(() => close(device));
+  broker.connect();
+  await settle();
+  const forward = async (from: number) => {
+    for (const envelope of device.sent.slice(from) as Array<Array<Array<Record<string, unknown>> | null>>) {
+      for (const msg of envelope[0] ?? []) await receive(heating, msg);
+    }
+  };
+  const seen = device.sent.length;
+  // The schedule's off period, on auto: 1 °C, and a schedule with off periods.
+  broker.deliver("z2m/boiler/receiver", JSON.stringify({system_mode_heat: "heat", temperature_setpoint_hold_heat: false, temperature_setpoint_hold_duration_heat: 0,
+    occupied_heating_setpoint_heat: 1, running_state_heat: "idle", local_temperature_heat: 18.4,
+    weekly_schedule_heat: {days: ["Sunday"], transitions: [{heating_setpoint: 1, time: 0}, {heating_setpoint: 20, time: 1020}, {heating_setpoint: 1, time: 1320}]}}));
+  await forward(seen);
+  const state = (path: string) => broker.published.filter(({topic}) => topic === `home/house/heating/${path}/state`).at(-1)?.payload;
+  assert.deepEqual([state("setpoint"), state("scheduled-setpoint"), state("mode")], ["None", "None", "auto"]);
+  assert.equal(state("next-schedule-change"), "2026-12-20T17:00:00.000Z", "when still said");
+  // No device value anywhere in what it publishes for Home Assistant: no 1 °C setpoint, no Zigbee2MQTT words.
+  const published = broker.published.filter(({topic}) => topic.startsWith("home/house/heating/"));
+  assert.ok(!published.some(({topic, payload}) => /setpoint/.test(topic) && payload === "1"), "no 1 °C");
+  assert.ok(!published.some(({payload}) => /emergency_heating|occupied_heating|system_mode/.test(payload)));
+  assert.match((heating.statuses.at(-1) as {text: string}).text, /^off 18\.4°C \(auto\) · off by schedule · scheduled off, 20°C at 17:00/);
 });

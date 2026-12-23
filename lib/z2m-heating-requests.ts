@@ -39,7 +39,7 @@
 import {isObject, type MqttPublication} from "./mqtt-message";
 import {judgeReading, readingFreshness, requestArrival, sendOperation, tickRequest, type RequestSlot, type RequestTiming} from "./request-core";
 import type {TraceEntry} from "./bounded-trace";
-import {CHANNELS, displayedMode, type ChannelReading} from "./z2m-heating";
+import {CHANNELS, displayedMode, neutralTarget, type ChannelReading} from "./z2m-heating";
 import {askKey, describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingMode, type HeatingRequest, type HeatingResult, type RequestOutcomeName} from "./heating-requests";
 
 // Read back every 5 s; a send not confirmed in 30 s is sent again, 3 times in all, then failed.
@@ -153,7 +153,8 @@ export function satisfies(expected: Expected, reading: ChannelReading | null, se
 export function observedOf(reading: ChannelReading | null): HeatingResult["observed"] {
   if (!reading) return null;
   const shown = displayedMode(reading);
-  return {mode: reading.mode, hold: reading.hold, holdDurationMin: reading.holdDurationMin, setpointC: reading.setpointC, ...shown};
+  // Its target as the contract has it: off, not 1 °C.
+  return {mode: reading.mode, hold: reading.hold, holdDurationMin: reading.holdDurationMin, ...neutralTarget(reading.setpointC), ...shown};
 }
 
 const getProperties = (channel: HeatingChannel) =>

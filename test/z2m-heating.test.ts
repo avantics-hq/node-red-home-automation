@@ -74,9 +74,9 @@ test("reports become each channel's reading: heat and water apart, on change and
   let result = run(0, report({local_temperature_heat: 19.5, occupied_heating_setpoint_heat: 20, system_mode_heat: "heat", running_state_heat: "heat",
     system_mode_water: "auto", running_state_water: "idle", linkquality: 80}));
   assert.deepEqual(result.readings, [
-    {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, mode: "heat", running: true, observedAt: at(0).toISOString(),
+    {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, targetOff: false, mode: "heat", running: true, observedAt: at(0).toISOString(),
       ...noHold, ...notSeen, boost: false},
-    {kind: "observed", channel: "water", temperatureC: null, setpointC: null, mode: "auto", running: false, observedAt: at(0).toISOString(),
+    {kind: "observed", channel: "water", temperatureC: null, setpointC: null, targetOff: null, mode: "auto", running: false, observedAt: at(0).toISOString(),
       ...noHold, ...notSeen, boost: false}
   ]);
   // The same again: nothing new, but it reported. Only the heat changes: only heat.
@@ -185,7 +185,7 @@ test("the weekly schedule, as Zigbee2MQTT reports it: kept per day, and a neutra
   const schedule = {days: ["Sunday"], transitions: [{heating_setpoint: 21, time: 390}, {heating_setpoint: 16, time: 1320}, {heating_setpoint: 19, time: 1020}]};
   let result = run(1, report({weekly_schedule_heat: schedule}));
   const said = (readings: typeof result.readings) => readings.filter((reading) => reading.kind === "schedule");
-  assert.deepEqual(said(result.readings), [{kind: "schedule", channel: "heat", currentSetpointC: 21, nextSetpointC: 19, nextChangeAt: "2026-12-20T17:00:00.000Z", observedAt: at(1).toISOString()}]);
+  assert.deepEqual(said(result.readings), [{kind: "schedule", channel: "heat", currentSetpointC: 21, nextSetpointC: 19, nextChangeAt: "2026-12-20T17:00:00.000Z", currentOff: false, nextOff: false, observedAt: at(1).toISOString()}]);
   // The same again: nothing new to say.
   assert.deepEqual(said(run(2, report({weekly_schedule_heat: schedule})).readings), []);
   // Its own timer at 17:00: 19 °C now.
@@ -195,4 +195,23 @@ test("the weekly schedule, as Zigbee2MQTT reports it: kept per day, and a neutra
   assert.equal(parseWeeklySchedule({days: ["someday"], transitions: [{heating_setpoint: 21, time: 390}]}), null);
   assert.equal(parseWeeklySchedule({days: ["monday"], transitions: [{heating_setpoint: 21, time: 1440}]}), null);
   assert.equal(parseWeeklySchedule("monday"), null);
+});
+
+test("a receiver's 1 °C is its off: readings and its schedule say target off with no setpoint; a real setpoint is passed as is (#393)", (t) => {
+  const before = process.env.TZ;
+  process.env.TZ = "Europe/London";
+  t.after(() => { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; });
+  const run = runner();
+  run(0, devices([climate("heat")]));
+  const observed = (result: ReturnType<ReturnType<typeof runner>>) => result.readings.filter((reading) => reading.kind === "observed")
+    .map((reading) => [(reading as {setpointC: unknown}).setpointC, (reading as {targetOff: unknown}).targetOff]);
+  assert.deepEqual(observed(run(1, report({system_mode_heat: "heat", temperature_setpoint_hold_heat: false, occupied_heating_setpoint_heat: 1}))), [[null, true]]);
+  assert.deepEqual(observed(run(2, report({occupied_heating_setpoint_heat: 20.5}))), [[20.5, false]]);
+  // The lowest it can be set to is a setpoint, not off.
+  assert.deepEqual(observed(run(3, report({occupied_heating_setpoint_heat: 5}))), [[5, false]]);
+  // A schedule with an off period (1 °C): off, its setpoint null; when it changes still said. At 12:04 on Sunday, before 17:00.
+  const schedule = {days: ["Sunday"], transitions: [{heating_setpoint: 1, time: 0}, {heating_setpoint: 20, time: 1020}, {heating_setpoint: 1, time: 1320}]};
+  const said = run(4, report({weekly_schedule_heat: schedule})).readings.filter((reading) => reading.kind === "schedule");
+  assert.deepEqual(said.map(({currentSetpointC, currentOff, nextSetpointC, nextOff, nextChangeAt}) => ({currentSetpointC, currentOff, nextSetpointC, nextOff, nextChangeAt})),
+    [{currentSetpointC: null, currentOff: true, nextSetpointC: 20, nextOff: false, nextChangeAt: "2026-12-20T17:00:00.000Z"}]);
 });
