@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {transitionZ2mHeating, type Z2mHeatingEvent, type Z2mHeatingState} from "../lib/z2m-heating";
 import {parseRequest, type HeatingResult} from "../lib/heating-requests";
+import {currentTarget} from "../lib/heating-target";
 import {writeFor} from "../lib/z2m-heating-requests";
 
 const config = {baseTopic: "z2m", friendlyName: "boiler/receiver"};
@@ -274,4 +275,59 @@ test("a boost or a hold into a channel that's off is refused, visibly, and nothi
   r.report(heatOff, 0);
   r.request({channel: "heat", id: "m", generation: 1, mode: "auto"}, 1);
   assert.equal(r.sets().length, 1);
+});
+
+test("a request restored after its deadline passed while Node-RED was down is dropped, not sent late (#396)", () => {
+  const r = receiver();
+  r.report({...heatOff, system_mode_heat: "heat"}, 0);
+  r.request({channel: "heat", id: "late", generation: 1, hold: {setpointC: 21, until: new Date(START + 4 * 3_600_000).toISOString()}}, 1);
+  const saved = JSON.parse(JSON.stringify(r.state())) as Z2mHeatingState;
+  // Back 8 hours later.
+  const started = transitionZ2mHeating(saved, {kind: "start"}, config, new Date(START + 8 * 3_600_000));
+  assert.deepEqual(started.results.map(({id, outcome, reason}) => [id, outcome, reason]), [["late", "failed", "Node-RED was down"]]);
+  assert.equal(started.state.requests.heat, undefined);
+  const ticked = transitionZ2mHeating(started.state, {kind: "tick"}, config, new Date(START + 8 * 3_600_000 + 5000));
+  assert.deepEqual(ticked.publications, [], "nothing sent late");
+});
+
+test("a hold or boost sent again has its minutes worked out from its end, never running past it (#396)", () => {
+  const r = receiver();
+  r.report({...heatOff, system_mode_heat: "heat"}, 0);
+  r.request({channel: "heat", id: "h", generation: 1, hold: {setpointC: 21, until: new Date(START + 60 * 60_000).toISOString()}}, 0);
+  for (let seconds = 5; seconds <= 60; seconds += 5) r.tick(seconds);
+  const durations = r.sets().map((set) => set.temperature_setpoint_hold_duration_heat);
+  // Sent at 0 s (60 min), again at 30 s (60: 59.5 rounded up) and 60 s (59).
+  assert.deepEqual(durations, [60, 60, 59]);
+});
+
+test("a hold is confirmed only once its setpoint reads back too; the Target shows a receiver's off, not what was asked (#396)", () => {
+  const r = receiver();
+  r.report({...heatOff, system_mode_heat: "heat", occupied_heating_setpoint_heat: 20}, 0);
+  r.request({channel: "heat", id: "h", generation: 1, hold: {setpointC: 22, until: new Date(START + 60 * 60_000).toISOString()}}, 0);
+  // Boosting, but still at the old setpoint: not confirmed; failed after its attempts.
+  for (let seconds = 5; seconds <= 90; seconds += 5) {
+    r.tick(seconds);
+    r.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, occupied_heating_setpoint_heat: 20}, seconds + 1);
+  }
+  assert.ok(!r.outcomes().includes("confirmed"));
+  assert.equal(r.outcomes().at(-1), "failed (read-back-differs)");
+  // At its setpoint: confirmed.
+  const ok = receiver();
+  ok.report({...heatOff, system_mode_heat: "heat"}, 0);
+  ok.request({channel: "heat", id: "h", generation: 1, hold: {setpointC: 22, until: new Date(START + 60 * 60_000).toISOString()}}, 0);
+  ok.tick(5);
+  ok.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, occupied_heating_setpoint_heat: 22}, 6);
+  ok.tick(10);
+  assert.equal(ok.outcomes().at(-1), "confirmed");
+  // A Boost button's boost is still confirmed by its mode and hold alone.
+  const boost = receiver();
+  boost.report({...heatOff, system_mode_heat: "heat"}, 0);
+  boost.request({channel: "heat", id: "b", generation: 1, boost: {minutes: 30, setpointC: 22}}, 0);
+  boost.tick(5);
+  boost.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, occupied_heating_setpoint_heat: 1}, 6);
+  boost.tick(10);
+  assert.equal(boost.outcomes().at(-1), "confirmed");
+  // The Target: the receiver's off (its 1 °C), blank, though the node asked for 20.5.
+  const shown = currentTarget({displayMode: "heat", boost: true, setpointC: null, targetOff: true}, null, {setpointC: 20.5, until: new Date(START + 3_600_000).toISOString(), kind: "boost"}, START);
+  assert.equal(shown.setpointC, null);
 });

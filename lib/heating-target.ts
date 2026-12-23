@@ -31,6 +31,7 @@ import {formatClock} from "./wall-clock";
 // The heat channel's reading, as the heating node keeps it.
 export interface TargetReading {
   setpointC?: unknown;
+  targetOff?: unknown;
   displayMode?: unknown;
   boost?: unknown;
   boostMinutesLeft?: unknown;
@@ -72,7 +73,9 @@ export function currentTarget(reading: TargetReading | null, scheduled: Schedule
   if (reading.boost === true) {
     const minutes = number(reading.boostMinutesLeft);
     const until = own?.until ?? (minutes !== null ? new Date(nowMs + minutes * 60_000).toISOString() : null);
-    return {setpointC: number(reading.setpointC) ?? own?.setpointC ?? null, source: own?.kind === "hold" ? "hold" : "boost", offBySchedule: false, until};
+    // The receiver's real target: off (its 1 °C) is blank, whatever was asked.
+    const setpointC = reading.targetOff === true ? null : number(reading.setpointC) ?? own?.setpointC ?? null;
+    return {setpointC, source: own?.kind === "hold" ? "hold" : "boost", offBySchedule: false, until};
   }
   if (reading.displayMode === "off") return none("off");
   if (reading.displayMode === "heat") return {setpointC: number(reading.setpointC), source: "heat", offBySchedule: false, until: null};

@@ -64,6 +64,9 @@ export interface ChannelRequest extends RequestSlot<"set"> {
   readAt: number | null;
   // Whether the receiver has answered a read-back of this request.
   answered: boolean;
+  // A hold's or boost's end (ms): its minutes are worked out again from it on
+  // every send, so a send after a gap never runs past it.
+  endsAt?: number | null;
 }
 
 // What the device node keeps for requests, per channel: the one in hand,
@@ -137,7 +140,9 @@ export function writeFor(request: HeatingRequest, reading: ChannelReading | null
     return {
       write: {[p("system_mode")]: "emergency_heating", [p("temperature_setpoint_hold")]: 1, [p("temperature_setpoint_hold_duration")]: minutes,
         [p("occupied_heating_setpoint")]: request.hold.setpointC},
-      expected: {mode: "emergency_heating", hold: true, setpointC: null}
+      // A hold is a target: confirmed only once its setpoint reads back too.
+      // (A Boost button's is heat now; the receiver may not keep its setpoint.)
+      expected: {mode: "emergency_heating", hold: true, setpointC: request.hold.setpointC}
     };
   }
   if ("boost" in request) {
@@ -217,7 +222,8 @@ export function takeRequest(state: RequestState, request: HeatingRequest, readin
     return {publications, results, traces};
   }
   const carried: ChannelRequest = {pending: null, lastAttempt: 0, id: request.id, generation: request.generation, request: words, write: write.write,
-    properties: getProperties(channel), expected: write.expected, readAt: null, answered: false};
+    properties: getProperties(channel), expected: write.expected, readAt: null, answered: false,
+    endsAt: "hold" in request ? Date.parse(request.hold.until) : "boost" in request ? nowMs + request.boost.minutes * 60_000 : null};
   sendOperation(carried, "set", 1, nowMs, REQUEST_TIMING, () => publications.push({topic: topics.set, payload: JSON.stringify(write.write)}));
   state.requests = {...state.requests, [channel]: carried};
   results.push(result("sent", null, {attempt: 1}));
@@ -252,8 +258,19 @@ export function tickRequests(state: RequestState, readings: Record<HeatingChanne
       traces.push({event: "request", outcome: "confirmed", reason: null, details: {channel, id: carried.id}});
       continue;
     }
+    // A hold or boost whose end has come: not sent again.
+    const duration = Object.keys(carried.write).find((key) => key.startsWith("temperature_setpoint_hold_duration"));
+    const minutesLeft = typeof carried.endsAt === "number" ? Math.ceil((carried.endsAt - nowMs) / 60_000) : null;
+    if (minutesLeft !== null && minutesLeft < 1 && carried.pending && nowMs >= carried.pending.deadlineAt) {
+      state.requests = withoutChannel(state.requests, channel);
+      results.push(result("failed", "its end has passed", {observed: observedOf(readings[channel])}));
+      traces.push({event: "request", outcome: "failed", reason: "ended", details: {channel, id: carried.id}});
+      continue;
+    }
     const outcome = tickRequest(carried, nowMs, REQUEST_TIMING, () => true,
-      () => publications.push({topic: topics.set, payload: JSON.stringify(carried.write)}),
+      // Sent again: a hold's or boost's minutes as there are now left.
+      () => publications.push({topic: topics.set, payload: JSON.stringify(duration && minutesLeft !== null
+        ? {...carried.write, [duration]: Math.min(360, minutesLeft)} : carried.write)}),
       () => publications.push({topic: topics.get, payload: JSON.stringify(Object.fromEntries(carried.properties.map((property) => [property, ""])))}));
     if (outcome.kind === "polled") {
       carried.readAt = nowMs;
@@ -292,4 +309,18 @@ export function requestsWakeAt(state: RequestState): number | null {
   const times = CHANNELS.map((channel) => state.requests[channel]).filter((carried): carried is ChannelRequest => !!carried?.pending)
     .map((carried) => Math.min(carried.pending!.nextAt, carried.pending!.deadlineAt));
   return times.length ? Math.min(...times) : null;
+}
+
+// Requests restored on start whose deadline passed while Node-RED was down:
+// dropped, never sent again late, with a failed result.
+export function dropOverdue(state: RequestState, nowMs: number, observedAt: string): HeatingResult[] {
+  const results: HeatingResult[] = [];
+  for (const channel of CHANNELS) {
+    const carried = state.requests[channel];
+    if (!carried?.pending || nowMs < carried.pending.deadlineAt) continue;
+    state.requests = withoutChannel(state.requests, channel);
+    results.push({kind: "result", channel, id: carried.id, generation: carried.generation, request: carried.request, outcome: "failed",
+      reason: "Node-RED was down", attempt: carried.lastAttempt, observed: null, observedAt});
+  }
+  return results;
 }
