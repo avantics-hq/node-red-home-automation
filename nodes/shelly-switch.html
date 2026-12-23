@@ -12,13 +12,6 @@
       broker: {value: "", type: "mqtt-broker", required: false, validate: function (v) {
         return (Boolean(v) && v !== "_ADD_") ? true : "choose a broker: 7.0 requires one";
       }},
-      // compat: device-broker-6-2
-      // Whether it reaches its device through MQTT in and out nodes, as before
-      // 6.2, and so needs no broker until one is chosen. A node saved before
-      // this setting loads without it (the editor applies no defaults to the
-      // deployed flows), which counts as true; a new node sets false (onadd).
-      // No row.
-      publishesThroughOutput: {value: false},
       // No default: it names the user's own device.
       topicPrefix: {value: "", required: true, validate: function (v) {
         var prefix = String(v || "").trim().replace(/^\/+|\/+$/g, "");
@@ -36,24 +29,6 @@
     onadd: function () {
       if (this.name !== "_DEFAULT_") return;
       this.name = "";
-      this.publishesThroughOutput = false;
-    },
-    oneditprepare: function () {
-      var node = this;
-      // While it reaches its device through MQTT in and out nodes, that it does
-      // until given a broker.
-      function rows() {
-        var broker = $("#node-input-broker").val();
-        $(".device-through-output").toggle(node.publishesThroughOutput !== false && (!broker || broker === "_ADD_"));
-      }
-      $("#node-input-broker").on("change", rows);
-      rows();
-    },
-    oneditsave: function () {
-      // A broker chosen: it publishes itself from now on.
-      var broker = $("#node-input-broker").val();
-      if (broker && broker !== "_ADD_") this.publishesThroughOutput = false;
-      else if (this.publishesThroughOutput !== false) this.publishesThroughOutput = true;
     },
     inputs: 1,
     outputs: 2,
@@ -67,8 +42,7 @@
 <script type="text/html" data-template-name="home-device-shelly-switch">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
-  <div class="form-tips">It subscribes to its device's topics and publishes on them only through its broker (7.0).</div>
-  <div class="form-tips device-through-output">This node reached its device through MQTT in and out nodes before 7.0, which it no longer does: choose its Broker, then delete the MQTT in and out nodes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node).</div>
+  <div class="form-tips">It subscribes to its device's topics and publishes on them only through its broker.</div>
   <div class="form-row"><label for="node-input-topicPrefix">MQTT topic prefix</label><input type="text" id="node-input-topicPrefix" placeholder="the device's ID, e.g. shellyplus1-a8032ab12345"></div>
   <div class="form-row"><label for="node-input-channel">Switch ID</label><input type="number" min="0" step="1" id="node-input-channel"></div>
   <div class="form-row">
@@ -87,9 +61,8 @@
     device is set up: no function nodes, no Home Assistant and no HTTP.</p>
   <p>The devices: <a href="https://shelly-api-docs.shelly.cloud/gen2/" target="_blank">Shelly's Gen2+ device documentation</a>.</p>
   <h3>Wiring</h3>
-  <p>It subscribes to <code>&lt;prefix&gt;/#</code> and publishes on its device's topics itself, through its <b>Broker</b>, which it needs since 7.0: without one it is an
-    invalid configuration. No MQTT in, MQTT out or Status node goes around it. A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node). A node saved before 6.2
-    on MQTT in and out nodes needs its Broker chosen; then delete those nodes.</p>
+  <p>It subscribes to <code>&lt;prefix&gt;/#</code> and publishes on its device's topics itself, through its <b>Broker</b>, which it needs: without one it is an
+    invalid configuration. No MQTT in, MQTT out or Status node goes around it.</p>
   <ol>
     <li>Detached: this node's switch messages output → a <b>home switch lighting policy</b>, whose intents go to the room
       controller.</li>
@@ -150,11 +123,6 @@
   <h3>When its Broker connects</h3>
   <p>It reads the device's configuration each time its Broker connects, reconnects included.</p>
   <h3>By wire</h3>
-  <p>A flow sends it this package's own messages (above). It reads its device's topics itself, through its Broker: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node's message is refused the same way, with <code>Status node not used</code> on its status: since 7.0 the node runs its startup as its Broker connects. Remove the Status node.</p>
+  <p>A flow sends it this package's own messages (above). It reads its device's topics itself, through its Broker: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node's message is refused the same way, with <code>Status node not used</code> on its status: the node runs its startup as its Broker connects. Remove the Status node.</p>
 </script>
 
-<script type="text/javascript">
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x (resources/renamed.js).
-  HomeRenamed.register("home-shelly-switch", "home-device-shelly-switch", {dropped: {outputs: 3, outputLabels: ["unused since 7.0: MQTT goes through the Broker", "to the switch policy (detached), or the relay's state", "to the room lighting controller (with a Target)"]}});
-</script>

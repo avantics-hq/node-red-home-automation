@@ -51,7 +51,7 @@ const registerAlertHub: NodeInitializer = (RED) => {
     try {
       if (missing) throw new Error("its house schedule isn't running: choose one, or none for no quiet hours");
       hub = normaliseAlertHubConfig(config as unknown as Record<string, unknown>);
-      const publish = publishingChoice(config, {publishState: false, discovery: false});
+      const publish = publishingChoice(config);
       if (publish.needsArea) publishingArea(area, true);
       broker = brokerSetting(RED, config.broker, publish.publishState);
       publishing = {

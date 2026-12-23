@@ -79,7 +79,7 @@ const registerCoverController: NodeInitializer = (RED) => {
       presets = coverPresets(config.presets);
       // Off unless switched on, as the cover published nothing before; not
       // set names its entity after the node.
-      const publish = publishingChoice(config, {publishState: false, discovery: false});
+      const publish = publishingChoice(config);
       if (publish.needsArea) publishingArea(area, true);
       broker = brokerSetting(RED, config.broker, publish.publishState);
       publishing = {

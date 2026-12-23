@@ -241,7 +241,7 @@ test("house schedule: circadian lighting policies using it follow it, at the flo
   const policies = runtime(registerCircadian, {}, STORE);
   const {config: brokerConfig, broker} = withBroker({});
   const policy = (id: string) => {
-    const node = new policies.Constructor({...brokerConfig, id, area: id, publishState: true, discovery: true, wakeTime: "08:00", bedTime: "22:00", houseSchedule: "house1"});
+    const node = new policies.Constructor({...brokerConfig, id, area: id, homeAssistant: "discovery", wakeTime: "08:00", bedTime: "22:00", houseSchedule: "house1"});
     t.after(() => close(node));
     return node;
   };
@@ -272,7 +272,7 @@ test("house schedule: circadian lighting policies using it follow it, at the flo
   // Redeployed with no schedule (or its schedule deleted): its own times, not the house's last ones, even where
   // its own time matches the house's.
   from = broker.published.length;
-  const own = new policies.Constructor({...brokerConfig, id: "study", area: "study", publishState: true, discovery: true, wakeTime: "08:00", bedTime: "23:00", houseSchedule: ""});
+  const own = new policies.Constructor({...brokerConfig, id: "study", area: "study", homeAssistant: "discovery", wakeTime: "08:00", bedTime: "23:00", houseSchedule: ""});
   t.after(() => close(own));
   // Its deploy starts the flows again; its start runs then, not on the connect (#287).
   policies.events.emit("flows:started");
@@ -283,7 +283,7 @@ test("house schedule: circadian lighting policies using it follow it, at the flo
 
 test("house schedule: a circadian lighting policy whose schedule is missing keeps its own times and says so", async (t) => {
   const policies = runtime(registerCircadian);
-  const {config, broker} = withBroker({id: "orphan", area: "orphan", publishState: true, discovery: true, wakeTime: "08:00", bedTime: "22:00", houseSchedule: "deleted-schedule"});
+  const {config, broker} = withBroker({id: "orphan", area: "orphan", homeAssistant: "discovery", wakeTime: "08:00", bedTime: "22:00", houseSchedule: "deleted-schedule"});
   const node = new policies.Constructor(config);
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);

@@ -4,7 +4,6 @@ import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {normaliseZ2mLightConfig, transitionZ2mLight, z2mLightTopics, type Z2mLightConfig, type Z2mLightState} from "../lib/z2m-light-adapter";
 import {guarded, invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
-import {registerRenamed} from "./renamed";
 import type {BrokerNode} from "./mqtt-broker-link";
 
 interface Z2mLightNodeConfig extends NodeDef {
@@ -96,9 +95,6 @@ const registerZ2mLight: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-device-z2m-light", HomeZ2mLight);
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x.
-  registerRenamed(RED, {oldType: "home-z2m-light", newType: "home-device-z2m-light", droppedFirstOutput: true}, HomeZ2mLight as never);
 };
 
 export = registerZ2mLight;

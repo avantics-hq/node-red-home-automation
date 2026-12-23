@@ -2,7 +2,6 @@
 
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {braviaAnswer, normaliseBraviaConfig, type BraviaCommand, type BraviaConfig} from "../lib/sony-bravia";
-import {registerRenamed} from "./renamed";
 import {invalidConfig, objectField, type InputMessage} from "./adapter";
 
 interface SonyBraviaNodeConfig extends NodeDef {
@@ -56,9 +55,6 @@ const registerSonyBravia: NodeInitializer = (RED) => {
   RED.nodes.registerType("home-device-sony-bravia", HomeSonyBravia, {
     credentials: {psk: {type: "password"}}
   });
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x.
-  registerRenamed(RED, {oldType: "home-sony-bravia", newType: "home-device-sony-bravia", credentials: {psk: {type: "password"}}}, HomeSonyBravia as never);
 };
 
 export = registerSonyBravia;

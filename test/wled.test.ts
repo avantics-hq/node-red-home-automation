@@ -52,12 +52,10 @@ test("observe is answered from WLED's last report while it is online; before any
   assert.equal(result.state.online, true);
 });
 
-test("other topics are ignored; a bad brightness is an error; a backlighting command (removed in 7.0) is ignored, traced", () => {
+test("other topics are ignored; a bad brightness is an error", () => {
   const result = apply(undefined, {topic: "home/test/light/strip/c", payload: "#ff0000"});
   assert.equal(result.traces[0]?.reason, "other-topic");
   assert.throws(() => apply(undefined, {topic: "home/test/light/strip/g", payload: "bright"}), /brightness/);
-  const removed = apply(undefined, {backlightingCommand: {operation: "set_power", generation: 3, power: "on"}});
-  assert.deepEqual([removed.publications, removed.lights, removed.traces.map(({reason}) => reason)], [[], [], ["backlighting-command-removed"]]);
 });
 
 const withHost = normaliseWledConfig({deviceTopic: "home/test/light/strip", host: "192.0.2.10", target: "backlight"});

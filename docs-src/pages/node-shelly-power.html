@@ -5,7 +5,7 @@
  "htmlTitle": "Shelly power · Node-RED Home Automation",
  "node": "home-shelly-power"
 }-->
-<div class="meta"><span class="tag"><code>home-device-shelly-power</code></span><span class="tag">before 7.0: <code>home-shelly-power</code></span><span class="tag">1 input · 1 output</span></div>
+<div class="meta"><span class="tag"><code>home-device-shelly-power</code></span><span class="tag">1 input · 1 output</span></div>
 <section id="summary"><h2>A Shelly’s metered watts, for whatever judges them</h2>
 <p>The <strong>shelly power</strong> node (type <code>home-device-shelly-power</code>; canvas label: its name, or “shelly power”) turns the power a Shelly Gen2 or later switch channel meters (its <code>apower</code>) into one neutral reading, <code>msg.power</code>, the same as a <a href="node-z2m-power.html">zigbee2mqtt power</a> node’s. A <a href="node-display-mode-controller.html">display mode controller</a> takes it as its projector’s power, judged with its own on and off watts, and a <a href="node-scene.html">scene</a> takes it for its <strong>End below</strong>. It subscribes through Node-RED’s MQTT broker node itself, over the device’s own MQTT API: no HTTP, no MQTT in, change or function nodes, and never Home Assistant.</p>
 <p>On the device, turn on MQTT, with its RPC status notifications. The devices: <a href="https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Switch">Shelly’s Gen2 Switch documentation</a>.</p>
@@ -24,6 +24,6 @@
 <ul class="rule-list"><li><strong>waiting for the device</strong> (grey ring) until its first report.</li><li><strong>&lt;watts&gt; W</strong> (dot): green above 0, grey at 0.</li><li><strong>offline</strong> (grey ring): the device reported itself unavailable.</li><li><strong>invalid configuration</strong> (red ring): a setting is missing or unusable, including no Broker; the reason is in the log.</li></ul>
 </section>
 <section id="by-wire"><h2>By wire</h2>
-<p>A flow sends it this package’s own messages (above). It reads its device’s topics itself, through its Broker: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node’s message is refused the same way, with <code>Status node not used</code> on its status: since 7.0 the node runs its startup as its Broker connects. Remove the Status node.</p>
+<p>A flow sends it this package’s own messages (above). It reads its device’s topics itself, through its Broker: a device topic sent by wire (an MQTT in node left wired in) isn’t acted on, as a device’s messages aren’t all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node’s message is refused the same way, with <code>Status node not used</code> on its status: the node runs its startup as its Broker connects. Remove the Status node.</p>
 </section>
 <p class="caption">Sources: nodes/shelly-power.html, nodes/shelly-power.ts, lib/shelly-power.ts.</p>

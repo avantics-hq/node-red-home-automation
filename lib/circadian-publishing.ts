@@ -1,12 +1,9 @@
 "use strict";
 
-// compat: room-pre-6
 // The circadian lighting policy's MQTT and Home Assistant side: its
 // circadian and sleep switches and, with its own times, its wake and bed
 // times, each a retained state Home Assistant shows and a set topic it
 // commands, plus availability. All of it is opt-in (see publishing-node.ts).
-// The topics keep the names the room controller used before 6.0, so
-// anything already writing them keeps working with the same area.
 
 import type {TraceEntry} from "./bounded-trace";
 import type {CircadianEvent, CircadianState} from "./circadian-policy";
@@ -67,22 +64,6 @@ export function circadianDiscovery(config: CircadianPublishingConfig): RetainedT
   ];
 }
 
-// compat: room-pre-6
-// The discovery topics of the circadian, sleep, wake and bed entities a room
-// controller published under the area scheme before 6.0, which the policy
-// clears before announcing its own, so Home Assistant can give the new
-// entities the old entity IDs. (A room named after its node ID clears its
-// own, at its start.)
-export function roomCircadianDiscoveryTopics(config: {area: string; discoveryPrefix: string}, idScheme: "area" | "node" = "area", nodeId?: string): string[] {
-  const owner = {area: config.area, discoveryPrefix: config.discoveryPrefix, idScheme, nodeId};
-  return [
-    discoveryEntity(owner, "switch", "circadian_lighting").topic,
-    discoveryEntity(owner, "switch", "sleep").topic,
-    discoveryEntity(owner, "time", "wake_time").topic,
-    discoveryEntity(owner, "time", "bed_time").topic
-  ];
-}
-
 // The state topics the policy publishes, which a room controller with the
 // same area must never clear.
 export function circadianStateTopics(place: TopicPlace): string[] {
@@ -122,25 +103,16 @@ const circadian = publishingNode<CircadianState, CircadianPublishingConfig>({
   stateOutputs: circadianStateOutputs
 });
 
-// compat: room-pre-6
-// What it publishes as the flows start and at its startup message. First,
-// with discovery on, the circadian, sleep, wake and bed entries older room
-// controllers published before 6.0 under its area, cleared: those named
-// after the area, and those named after each room node with its area
-// (`roomNodeIds`, found in the flows, migrated or not). Then its own entries,
-// availability and state, in the same batch, so Home Assistant always
-// removes the old entities before it sees the new ones and can give them the
-// old entity IDs. Following a house, its own time entities are cleared too.
-export function circadianStartingOutputs(config: CircadianPublishingConfig, state: CircadianState, roomNodeIds: readonly string[] = []): RetainedText[] {
-  return [...circadianClears(config, roomNodeIds), ...circadian.starting(config, state)];
+// What it publishes as the flows start and at its startup message, in one
+// batch: following a house, its own time entities cleared first; then its
+// entries, availability and state.
+export function circadianStartingOutputs(config: CircadianPublishingConfig, state: CircadianState): RetainedText[] {
+  return [...circadianClears(config), ...circadian.starting(config, state)];
 }
 
-function circadianClears(config: CircadianPublishingConfig, roomNodeIds: readonly string[]): RetainedText[] {
+function circadianClears(config: CircadianPublishingConfig): RetainedText[] {
   if (!publishesDiscovery(config)) return [];
-  const topics = [
-    ...roomCircadianDiscoveryTopics(config),
-    ...roomNodeIds.flatMap((nodeId) => roomCircadianDiscoveryTopics(config, "node", nodeId))
-  ];
+  const topics: string[] = [];
   if (config.timesFrom === "house") {
     topics.push(...circadianDiscovery({...config, timesFrom: "own"}).map(({topic}) => topic).filter((topic) => /\/time\//.test(topic)));
   }

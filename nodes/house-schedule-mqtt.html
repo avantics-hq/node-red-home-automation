@@ -1,24 +1,15 @@
 <script type="text/javascript">
   (function () {
     function on(value) { return value === true || value === "true"; }
-    // compat: publish-old-settings
+    // compat: lasting-defaults
     // Its Publish choice: it always publishes state, so state or discovery,
-    // from the open dialog or its saved settings; a node saved before the
-    // choice reads its old discovery setting.
+    // from the open dialog or its saved settings; not set, its discovery
+    // setting says which, as the runtime reads it, and stays so.
     function publishChoice(node) {
       var select = $("#node-input-homeAssistant");
       if (select.length) return select.val();
       if (node.homeAssistant === "state" || node.homeAssistant === "discovery") return node.homeAssistant;
       return on(node.discovery) ? "discovery" : "state";
-    }
-    // compat: publish-through-output
-    // Whether it published through its output before 7.0: a node saved
-    // before the Publish choice that published, or one opened and saved since
-    // without a broker (publishesThroughOutput). Only its tip, saying what to
-    // delete, reads it; from saved values only.
-    function throughOutput(node) {
-      if (node.publishesThroughOutput === true) return true;
-      return node.homeAssistant === null || node.homeAssistant === undefined;
     }
     RED.nodes.registerType("home-house-schedule-mqtt", {
       category: "home house",
@@ -39,11 +30,6 @@
         // node is dropped.
         broker: {value: "", type: "mqtt-broker", required: false},
         discovery: {value: true},
-        // compat: publish-through-output
-        // true for a node that published through its output before 7.0
-        // and was saved without a broker: kept so the editor keeps the key and
-        // its tip says what to delete. No form row.
-        publishesThroughOutput: {value: false},
         /* include: discovery-prefix-setting */,
         // How Home Assistant IDs are named; this node has no older entities,
         // so not set also means "node".
@@ -56,12 +42,6 @@
         // A new node always publishes, through its broker: discovery, as the
         // default above.
         this.homeAssistant = "discovery";
-      },
-      oneditsave: function () {
-        // Published through its output until a broker is chosen (read before the
-        // dialog's values are applied).
-        var broker = $("#node-input-broker").val();
-        this.publishesThroughOutput = throughOutput(this) && (!broker || broker === "_ADD_");
       },
       oneditprepare: function () {
         $("#node-input-homeAssistant").val(publishChoice(this));
@@ -84,8 +64,8 @@
   <div class="form-row"><label for="node-input-schedule">Schedule</label><input type="text" id="node-input-schedule"></div>
   <!-- include: publish-select-always -->
   <div class="form-row"><label for="node-input-broker">Broker</label><input type="text" id="node-input-broker"></div>
-  <div class="form-tips">It publishes, and reads its set topics, only through its broker (7.0).</div>
-  <div class="form-tips publish-through-output">Without a Broker this node publishes nothing and reads no set topics (7.0), but keeps running the rest of its job: its status says so. Choose its Broker, or set Publish to Don't publish. Saved before 7.0, it may still have an MQTT in on its set topics or a Status node wired to it: delete them.</div>
+  <div class="form-tips">It publishes, and reads its set topics, only through its broker.</div>
+  <div class="form-tips publish-through-output">Without a Broker this node publishes nothing and reads no set topics, but keeps running the rest of its job: its status says so. Choose its Broker, or set Publish to Don't publish.</div>
   <!-- include: discovery-prefix-row -->
 </script>
 
@@ -107,16 +87,14 @@
     <dt>source = "startup"</dt><dd>announce again, as after the broker reconnects.</dd>
   </dl>
   <h3>Outputs</h3>
-  <p>None. Its output, which sent its MQTT publications to an MQTT out before 7.0, is gone: delete the MQTT out it
-    fed.</p>
+  <p>None.</p>
   <h3>Broker</h3>
   <p>Choose Node-RED's <b>MQTT broker</b> node, and it publishes and reads its set topics itself: it announces everything each time the
     broker connects, reconnects included, and each time Home Assistant comes back (<code>online</code> on
     <code>&lt;prefix&gt;/status</code>), so its entities come back by themselves.
     Each connect also runs its startup message.
     It always publishes: without a Broker it keeps running but publishes nothing and reads no set topics, and warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status.
-    Opening and saving the node offers the first broker in your flows. A node saved before 7.0 that published through
-    its output needs its Broker chosen; then delete the MQTT out it fed, the MQTT in on its set topics and any Status node wired to it.</p>
+    Opening and saving the node offers the first broker in your flows.</p>
   <h3>By wire</h3>
-  <p>Send it <code>msg.lighting = {kind: "schedule", wakeTime, bedTime}</code>: a flow's input is the package's own messages, and its MQTT topics are its Broker's. Since 7.0, a set topic sent by wire (as from an MQTT in node) isn't acted on: the node warns once per deploy, naming the message to send, and shows <code>topic by wire not used</code> on its status. Its Broker reads the topic itself; remove the MQTT in node. A Status node's message isn't acted on either, as the node runs its startup as its Broker connects: it warns once per deploy and shows <code>Status node not used</code>. Remove the Status node.</p>
+  <p>Send it <code>msg.lighting = {kind: "schedule", wakeTime, bedTime}</code>: a flow's input is the package's own messages, and its MQTT topics are its Broker's. A set topic sent by wire (as from an MQTT in node) isn't acted on: the node warns once per deploy, naming the message to send, and shows <code>topic by wire not used</code> on its status. Its Broker reads the topic itself; remove the MQTT in node. A Status node's message isn't acted on either, as the node runs its startup as its Broker connects: it warns once per deploy and shows <code>Status node not used</code>. Remove the Status node.</p>
 </script>

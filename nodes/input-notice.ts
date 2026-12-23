@@ -22,10 +22,10 @@ export const NO_BROKER_REQUIRED = "choose its MQTT broker: 7.0 requires one for 
 export const NOT_PUBLISHING = "not-publishing";
 export const NOT_PUBLISHING_NOTE = "not publishing: choose a Broker";
 export const NOT_PUBLISHING_WARNING = "Publish is on but this node has no Broker, so it publishes nothing and reads no set " +
-  "topics: since 7.0 a node talks MQTT only through its Broker. It keeps running the rest of its job. Choose its Broker, " +
+  "topics: a node talks MQTT only through its Broker. It keeps running the rest of its job. Choose its Broker, " +
   "or set Publish to Don't publish";
 // 7.0: a Status node's message is never a node's startup.
-export const STATUS_NODE_REFUSED = "a Status node's message isn't used: since 7.0 a node runs its startup as its Broker " +
+export const STATUS_NODE_REFUSED = "a Status node's message isn't used: a node runs its startup as its Broker " +
   "connects. Remove the Status node";
 
 export type Tell = (reason: string, warning: string, note: string, details?: Record<string, unknown>, traced?: boolean, untilStatus?: boolean) => void;

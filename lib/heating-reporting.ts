@@ -156,8 +156,7 @@ function restoreReport(saved: Partial<ChannelReport> | undefined): ChannelReport
     reading: saved?.reading && typeof saved.reading === "object" ? {...saved.reading} : null,
     online: typeof saved?.online === "boolean" ? saved.online : null,
     lastReportedAt: typeof saved?.lastReportedAt === "string" ? saved.lastReportedAt : null,
-    // compat: saved-state
-    // Saved before 7.7, without available: it was a value, so available.
+    // Available unless it says it isn't.
     cylinder: cylinder && (typeof cylinder.temperatureC === "number" || cylinder.temperatureC === null) && typeof cylinder.observedAt === "string"
       ? {temperatureC: cylinder.temperatureC, observedAt: cylinder.observedAt, available: cylinder.available !== false} : null,
     ...(saved?.ready !== undefined ? {ready: restoreLearning(saved.ready)} : {}),

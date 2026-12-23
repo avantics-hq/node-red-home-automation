@@ -47,11 +47,8 @@ export interface MotionState {
   offTargetsOn: Record<string, boolean>;
 }
 
-// compat: motion-removed-inputs
-// Inputs removed in 7.0, ignored here (the node says so): the house-wide
-// global-enabled (send area-enabled to each policy), and a light's state as
-// a device's own report on source "light" (wire its msg.light reading).
-export const REMOVED_INPUT = "removed-in-7.0";
+// Traced for a msg.source this node doesn't take: not acted on, and the node says so.
+export const UNSUPPORTED_SOURCE = "unsupported-source";
 
 export interface MotionInput {
   source: string;
@@ -221,9 +218,7 @@ export function transitionMotion(
   const source = input.source;
   const payload = input.payload;
 
-  if (source === "global-enabled" || source === "light") {
-    trace(source === "light" ? "light" : "enabled", "ignored", REMOVED_INPUT, {source});
-  } else if ((source === "area-enabled" || source === "pause") && enableValue(payload) === null) {
+  if ((source === "area-enabled" || source === "pause") && enableValue(payload) === null) {
     // Refused, never read as off: the node warns and says so on its status.
     trace(source === "pause" ? "pause" : "enabled", "ignored", NOT_TRUE_OR_FALSE, {source, payload: describeValue(payload)});
   } else if (source === "pause") {
@@ -345,6 +340,9 @@ export function transitionMotion(
     trace("start", enabled() ? "schedule-off" : "suppressed", enabled() ? "no-saved-state" : "disabled", {targets: config.offTargets});
   } else if (source.startsWith("switch")) {
     trace("message", "ignored", "wall switches belong to the switch policy", {source});
+  // "ignored": an MQTT set message the inbound step already refused and traced.
+  } else if (!["occupancy", "illuminance", "illuminance-cut-off", "light-reading", "delay", "area-enabled", "pause", "ignored"].includes(source)) {
+    trace("message", "ignored", UNSUPPORTED_SOURCE, {source});
   }
 
   // Motion resumed (a pause released or run out, or enabled again) in a room

@@ -6,7 +6,7 @@
 // added without its entry, and a major version's removals are mechanical.
 
 import assert from "node:assert/strict";
-import {readFileSync, readdirSync} from "node:fs";
+import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join, resolve} from "node:path";
 import test from "node:test";
 import {COMPAT} from "../lib/compat";
@@ -24,7 +24,8 @@ function codeLines(): Line[] {
   const files = [
     ...readdirSync(join(root, "lib")).filter((name) => name.endsWith(".ts") && name !== "compat.ts").map((name) => `lib/${name}`),
     ...readdirSync(join(root, "nodes")).filter((name) => name.endsWith(".ts") || name.endsWith(".html")).map((name) => `nodes/${name}`),
-    ...readdirSync(join(root, "resources")).filter((name) => name.endsWith(".js")).map((name) => `resources/${name}`)
+    // The editor's resources, if the package has any.
+    ...(existsSync(join(root, "resources")) ? readdirSync(join(root, "resources")).filter((name) => name.endsWith(".js")).map((name) => `resources/${name}`) : [])
   ];
   const lines: Line[] = [];
   for (const file of files) {
@@ -80,7 +81,7 @@ test("each rule says what it keeps working, since when, and which version remove
   for (const rule of COMPAT) {
     assert.match(rule.id, /^[a-z0-9-]+$/);
     assert.ok(rule.what.length > 20, rule.id);
-    assert.ok(rule.removedIn === "8.0" || rule.removedIn === null, rule.id);
+    assert.ok(rule.removedIn === "9.0" || rule.removedIn === null, rule.id);
   }
   // Lasting rules are what don't come out: say so.
   for (const rule of COMPAT.filter(({removedIn}) => removedIn === null)) assert.match(rule.what, /stays|No code to remove/, rule.id);

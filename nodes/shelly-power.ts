@@ -4,7 +4,6 @@ import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {normaliseShellyPowerConfig, shellyPowerTopics, transitionShellyPower, type ShellyPowerConfig, type ShellyPowerState} from "../lib/shelly-power";
 import {invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
-import {registerRenamed} from "./renamed";
 import type {BrokerNode} from "./mqtt-broker-link";
 
 interface ShellyPowerNodeConfig extends NodeDef {
@@ -57,9 +56,6 @@ const registerShellyPower: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-device-shelly-power", HomeShellyPower);
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x.
-  registerRenamed(RED, {oldType: "home-shelly-power", newType: "home-device-shelly-power"}, HomeShellyPower as never);
 };
 
 export = registerShellyPower;

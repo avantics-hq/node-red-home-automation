@@ -6,7 +6,6 @@
 // decides about lights. Its circadian, sleep, wake and bed entities and set
 // topics moved to the circadian lighting policy in 6.0.
 
-import {roomCircadianDiscoveryTopics} from "./circadian-publishing";
 import {DEFAULT_DISCOVERY_PREFIX, type IdScheme} from "./ha-discovery";
 import {
   createRoomState,
@@ -66,17 +65,6 @@ export function roomRetainedTopics(config: PublishingRoomConfig): string[] {
   return topics;
 }
 
-// compat: room-pre-6
-// The state topics of the circadian lighting policy, which a room published
-// before 6.0 and may still have in its record of what it published. They are
-// never the room's to clear now: a circadian node with the same area
-// publishes them.
-const CIRCADIAN_STATE = /^home\/[^/]+\/(?:circadian|sleep|wake-time|bed-time)\/state$/;
-
-export function withoutCircadianState(recorded: readonly string[]): string[] {
-  return recorded.filter((topic) => !CIRCADIAN_STATE.test(topic));
-}
-
 // Whether the room publishes its control states and availability under its
 // area, and their discovery.
 export function roomPublishesState(config: PublishSettings): boolean {
@@ -90,16 +78,6 @@ export function roomPublishesDiscovery(config: PublishSettings): boolean {
 // The circadian, sleep, wake and bed entities the room published before
 // 6.0, cleared at every start: the circadian lighting policy publishes its
 // own, and no 6.0 node publishes these, so clearing them is always safe.
-function oldCircadianClears(config: PublishingRoomConfig): RoomOutput[] {
-  // compat: room-pre-6
-  // A room that publishes nothing cleared them itself before 6.0, when its
-  // publishing was switched off.
-  if (areaId(config.area) === "" || !roomPublishesState(config)) return [];
-  const prefix = discoveryConfig(config).discoveryPrefix;
-  return roomCircadianDiscoveryTopics({area: config.area, discoveryPrefix: prefix}, config.idScheme === "node" ? "node" : "area", config.nodeId)
-    .map((topic) => ({topic, payload: "", retain: true}));
-}
-
 // Each light's control sensor, or with discovery switched off, empty
 // retained entries that remove them.
 function roomDiscoveryOutputs(config: PublishingRoomConfig): RoomOutput[] {
@@ -116,13 +94,13 @@ function roomDiscoveryOutputs(config: PublishingRoomConfig): RoomOutput[] {
 // publish them.
 export function roomStartingOutputs(config: PublishingRoomConfig): RoomOutput[] {
   const entries = roomPublishesDiscovery(config) ? roomDiscoveryOutputs(config) : [];
-  return [...oldCircadianClears(config), ...entries, ...(roomPublishesState(config) ? [roomAvailabilityMessage(config, true)] : [])];
+  return [...entries, ...(roomPublishesState(config) ? [roomAvailabilityMessage(config, true)] : [])];
 }
 
 // At the startup message: as at the flows start, and with discovery off,
 // its entries removed.
 function roomStartupOutputs(config: PublishingRoomConfig): RoomOutput[] {
-  return [...oldCircadianClears(config), ...roomDiscoveryOutputs(config), ...(roomPublishesState(config) ? [roomAvailabilityMessage(config, true)] : [])];
+  return [...roomDiscoveryOutputs(config), ...(roomPublishesState(config) ? [roomAvailabilityMessage(config, true)] : [])];
 }
 
 // Everything the room announces when its broker connects, or Home

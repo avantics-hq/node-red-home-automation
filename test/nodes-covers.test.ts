@@ -393,7 +393,7 @@ test("cover group node: a request still open after a redeploy settles at its dea
 
 test("cover node: its name in topics has no default, and is needed only while it publishes", (t) => {
   const coverRuntime = runtime(registerCover);
-  const unnamed = new coverRuntime.Constructor(withBroker({id: "cover-unnamed", area: "bedroom", publishState: true}).config);
+  const unnamed = new coverRuntime.Constructor(withBroker({id: "cover-unnamed", area: "bedroom", homeAssistant: "state"}).config);
   assert.deepEqual(unnamed.errors.map(String), ["invalid configuration: name in topics is required"],
     "two covers in a room can't share topics by leaving it alone");
   const quiet = new coverRuntime.Constructor({id: "cover-not-publishing", area: "bedroom"});
@@ -405,7 +405,7 @@ test("cover node publishing: a Home Assistant cover entity, its state as it chan
   const coverRuntime = runtime(registerCover);
   const quiet = new coverRuntime.Constructor({id: "cover-quiet"});
   t.after(() => close(quiet));
-  const {config, broker} = withBroker({id: "cover-ha", area: "bedroom", topicName: "left", publishState: true, discovery: true, idScheme: "node"});
+  const {config, broker} = withBroker({id: "cover-ha", area: "bedroom", topicName: "left", homeAssistant: "discovery", idScheme: "node"});
   const node = new coverRuntime.Constructor(config);
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);

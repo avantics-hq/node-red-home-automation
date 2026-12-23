@@ -65,14 +65,6 @@ function parseVolume(raw: string): number | null {
   return denon - DENON_ZERO_DB;
 }
 
-// compat: avr-receiver-units
-// A volume in the receiver's own 0-98 as dB: absolute values convert,
-// relative ones are already a change in dB. Used only for a receiver state
-// saved before 5.0, restored once (see createAvrState).
-export function legacyVolumeDb(value: number, mode: "absolute" | "relative"): number {
-  return mode === "absolute" ? value - DENON_ZERO_DB : value;
-}
-
 // A volume in dB as the receiver's "MV" command.
 export function formatVolumeCommand(db: number): string {
   const rounded = roundVolume(db);

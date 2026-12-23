@@ -1,11 +1,9 @@
 "use strict";
 
-// compat: backlighting-device-messages
 // A WLED light strip as a light on the light contract, for its Target: a
 // command's ON or OFF becomes WLED's, and what WLED publishes becomes the
 // light's readings, for any light consumer (the backlighting controller
-// driving a light, a room). Its own backlighting device contract
-// (msg.backlightingCommand in, msg.backlighting out) was removed in 7.0.
+// driving a light, a room).
 // No broker connection here: device messages arrive from the node's broker
 // subscription, and publications leave for the broker.
 //
@@ -69,16 +67,12 @@ export interface WledMessage {
   topic?: unknown;
   payload?: unknown;
   // The removed backlighting device contract: refused (the node says so).
-  backlightingCommand?: unknown;
   // The node's HTTP read of WLED's state, which it asked for.
   wledState?: {on?: unknown; bri?: unknown};
   // The light contract (light-contract.ts), for its target.
   light?: {kind?: unknown; target?: unknown; state?: unknown; id?: unknown};
 }
 
-// compat: backlighting-device-messages
-// A backlighting command, the device contract removed in 7.0: refused.
-export const BACKLIGHTING_COMMAND_REMOVED = "backlighting-command-removed";
 
 // WLED numbers its presets 1-250.
 export const WLED_PRESETS = {min: 1, max: 250};
@@ -188,8 +182,6 @@ export function transitionWled(
         trace("light", "sent", null, {id, power: on ? "on" : "off", ...(preset === null ? {} : {preset})});
       }
     }
-  } else if (msg.backlightingCommand !== undefined) {
-    trace("command", "ignored", BACKLIGHTING_COMMAND_REMOVED);
   } else if (isObject(msg.wledState)) {
     const {on, bri} = msg.wledState;
     if (typeof on !== "boolean" || typeof bri !== "number") throw new Error("WLED's state needs on and bri");

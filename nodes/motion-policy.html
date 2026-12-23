@@ -1,34 +1,15 @@
 <script type="text/javascript">
   (function () {
   function on(value) { return value === true || value === "true"; }
-  // compat: publish-old-settings
   // Its Publish choice (off, state or discovery), from the open dialog or
-  // its saved settings: a node saved before the choice reads its two old
-  // settings (lib/home-assistant-setting.ts).
+  // its saved setting; not set: off.
   function publishChoice(node) {
-    function on(value) { return value === true || value === "true"; }
     var select = $("#node-input-homeAssistant");
     if (select.length) return select.val();
-    if (node.homeAssistant === "off" || node.homeAssistant === "state" || node.homeAssistant === "discovery") return node.homeAssistant;
-    return !on(node.publishState) ? "off" : on(node.discovery) ? "discovery" : "state";
+    return node.homeAssistant === "state" || node.homeAssistant === "discovery" ? node.homeAssistant : "off";
   }
-  // compat: publish-through-output
-  // Whether it published through its output before 7.0: a node saved
-  // before the Publish choice that published, or one opened and saved since
-  // without a broker (publishesThroughOutput). Only its tip, saying what to
-  // delete, reads it; from saved values only.
-  function throughOutput(node) {
-    if (node.publishesThroughOutput === true) return true;
-    return (node.homeAssistant === null || node.homeAssistant === undefined) && (node.publishState === true || node.publishState === "true");
-  }
-  // compat: publish-old-settings
-  // Its area is needed while it publishes, and for a node saved before the
-  // choice whenever either old setting was on, as the runtime checks.
-  function needsArea(node) {
-    function on(value) { return value === true || value === "true"; }
-    var saved = !$("#node-input-homeAssistant").length && (node.homeAssistant === null || node.homeAssistant === undefined);
-    return publishChoice(node) !== "off" || (saved && (on(node.publishState) || on(node.discovery)));
-  }
+  // Its area is needed while it publishes.
+  function needsArea(node) { return publishChoice(node) !== "off"; }
   RED.nodes.registerType("home-lighting-motion-policy", {
     category: "home lighting",
     paletteLabel: "motion policy",
@@ -47,23 +28,15 @@
       // How long a pause lasts unless renewed, so a lost release can't stop
       // motion lighting for good.
       maxPauseSeconds: {value: 600, required: true, validate: function (v) { return RED.validators.number()(v) && Number(v) >= 1; }},
-      // Motion published nothing before these settings, so both start off.
-      // Publish: off, state or discovery. null means "not set": a node saved
-      // before this setting, read from the two below, kept with no rows.
-      homeAssistant: {value: null},
+      // Motion published nothing before this setting, so it starts off.
+      // Publish: off, state or discovery; off until chosen.
+      homeAssistant: {value: "off"},
       // Node-RED's MQTT broker node, through which it publishes and reads its set
       // topics itself. Without one, with Publish on, it runs without
       // publishing (7.0, E1), with no red triangle: its tip and status say so.
       // The editor offers the first broker when the dialog is opened and
       // saved, not when the node is dropped.
       broker: {value: "", type: "mqtt-broker", required: false},
-      publishState: {value: false},
-      discovery: {value: false},
-      // compat: publish-through-output
-      // true for a node that published through its output before 7.0
-      // and was saved without a broker: kept so the editor keeps the key and
-      // its tip says what to delete. No form row.
-      publishesThroughOutput: {value: false},
       /* include: discovery-prefix-setting */,
       // How Home Assistant IDs are named; motion has no older entities, so not
       // set also means "node".
@@ -73,12 +46,6 @@
       if (this.name !== "_DEFAULT_") return;
       this.name = "";
       this.idScheme = "node";
-    },
-    oneditsave: function () {
-      // Published through its output until a broker is chosen (read before the
-      // dialog's values are applied).
-      var broker = $("#node-input-broker").val();
-      this.publishesThroughOutput = throughOutput(this) && (!broker || broker === "_ADD_");
     },
     oneditprepare: function () {
       $("#node-input-homeAssistant").val(publishChoice(this));
@@ -116,8 +83,8 @@
   <div class="form-row"><label for="node-input-maxPauseSeconds">Maximum pause (s)</label><input type="number" id="node-input-maxPauseSeconds"></div>
   <!-- include: publish-select -->
   <!-- include: broker-row -->
-  <div class="form-tips publish-broker">It publishes, and reads its set topics, only through its broker (7.0).</div>
-  <div class="form-tips publish-through-output">Without a Broker this node publishes nothing and reads no set topics (7.0), but keeps running the rest of its job: its status says so. Choose its Broker, or set Publish to Don't publish. Saved before 7.0, it may still have an MQTT in on its set topics or a Status node wired to it: delete them.</div>
+  <div class="form-tips publish-broker">It publishes, and reads its set topics, only through its broker.</div>
+  <div class="form-tips publish-through-output">Without a Broker this node publishes nothing and reads no set topics, but keeps running the rest of its job: its status says so. Choose its Broker, or set Publish to Don't publish.</div>
   <!-- include: discovery-prefix-row -->
 </script>
 
@@ -136,18 +103,10 @@
     <dt>light</dt><dd>A light's reading, <code>msg.light = {kind: "observed", on}</code>, from its light node or the
       room controller's light readings output, read for each of its off targets (the reading's <code>target</code>): once every
       one reads off, a pending vacancy timer is cancelled; while any is on or unread, it stays. Another light's reading
-      is ignored. A device's own report on
-      <code>msg.source = "light"</code> (a state of OFF) was removed in 7.0 and isn't acted on: the node warns once per
-      deploy and notes <code>light payload not used: wire msg.light</code> on its status.</dd>
+      is ignored.</dd>
     <dt>area-enabled</dt><dd><code>true</code> or <code>false</code> for this node. Any other value, such as
-      <code>"ON"</code> (accepted before 6.0), is refused: nothing changes, the node logs a warning once per deploy and
+      <code>"ON"</code>, is refused: nothing changes, the node logs a warning once per deploy and
       shows it on its status.</dd>
-    <dt>global-enabled</dt><dd>removed in 7.0, and not acted on: the node warns once per deploy and notes
-      <code>global-enabled not used: send area-enabled</code> on its status. Send <code>area-enabled</code> to each
-      policy instead. A <code>false</code> left in global context (<code>MOTION_ENABLED_STATE</code>) by 6.x is
-      ignored: as the node starts with one there, it warns once and notes <code>global-enabled false ignored: send
-      area-enabled</code>. Send <code>area-enabled</code> <code>false</code> to each policy that should stay off, then
-      delete <code>MOTION_ENABLED_STATE</code> in the Context sidebar.</dd>
     <dt>delay</dt><dd>a new vacancy time, in <b>seconds</b>, the same unit as <b>Vacancy seconds</b>.</dd>
     <dt>illuminance-cut-off</dt><dd>a new lux cutoff.</dd>
     <dt>pause</dt><dd><code>true</code> pauses motion lighting, <code>false</code> releases it, for the owner in
@@ -159,6 +118,8 @@
       which is the user's own: wire a cover's <i>moving</i> output here to pause motion while it moves. Any value but
       <code>true</code> or <code>false</code> is refused, as for <code>area-enabled</code>.</dd>
   </dl>
+  <p>Any other <code>msg.source</code>, such as <code>global-enabled</code>, isn't acted on: the node warns once per
+    deploy and notes <code>unsupported input not used</code> on its status.</p>
   <p>A <code>delay</code> or <code>illuminance-cut-off</code> message overrides the setting, and lasts across
     restarts until the node is deployed with a different <b>Vacancy seconds</b> or <b>Lux cutoff</b>, which then
     applies. Lasting across a redeploy or restart needs a context store (see the README's recommended setup).</p>
@@ -186,23 +147,15 @@
   <ol class="node-ports">
     <li>Lighting intents, for the room lighting controller.</li>
   </ol>
-  <p>Its second output, which sent its MQTT publications to an MQTT out before 7.0, is gone: delete the MQTT out it
-    fed.</p>
   <h3>Broker</h3>
   <p>Choose Node-RED's <b>MQTT broker</b> node, and it publishes and reads its set topics itself: it announces everything each time the
     broker connects, reconnects included, and each time Home Assistant comes back (<code>online</code> on
     <code>&lt;prefix&gt;/status</code>), so its entities come back by themselves.
     Each connect also runs its startup message.
-    Since 7.0 a node set to publish without a Broker keeps running its job but publishes nothing and reads no set topics: it warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status. With Publish set to
+    A node set to publish without a Broker keeps running its job but publishes nothing and reads no set topics: it warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status. With Publish set to
     <i>Don't publish</i> it talks no MQTT and needs none.
-    Opening and saving the node offers the first broker in your flows. A node saved before 7.0 that published through
-    its output needs its Broker chosen; then delete the MQTT out it fed, the MQTT in on its set topics and any Status node wired to it.</p>
+    Opening and saving the node offers the first broker in your flows.</p>
   <h3>By wire</h3>
-  <p>Send it <code>msg.source = "area-enabled"</code> with <code>true</code> or <code>false</code>, or <code>"delay"</code> with seconds: a flow's input is the package's own messages, and its MQTT topics are its Broker's. Since 7.0, a set topic sent by wire (as from an MQTT in node) isn't acted on: the node warns once per deploy, naming the message to send, and shows <code>topic by wire not used</code> on its status. Its Broker reads the topic itself; remove the MQTT in node. A Status node's message isn't acted on either, as the node runs its startup as its Broker connects: it warns once per deploy and shows <code>Status node not used</code>. Remove the Status node.</p>
+  <p>Send it <code>msg.source = "area-enabled"</code> with <code>true</code> or <code>false</code>, or <code>"delay"</code> with seconds: a flow's input is the package's own messages, and its MQTT topics are its Broker's. A set topic sent by wire (as from an MQTT in node) isn't acted on: the node warns once per deploy, naming the message to send, and shows <code>topic by wire not used</code> on its status. Its Broker reads the topic itself; remove the MQTT in node. A Status node's message isn't acted on either, as the node runs its startup as its Broker connects: it warns once per deploy and shows <code>Status node not used</code>. Remove the Status node.</p>
 </script>
 
-<script type="text/javascript">
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x (resources/renamed.js).
-  HomeRenamed.register("home-motion-lighting-policy", "home-lighting-motion-policy");
-</script>

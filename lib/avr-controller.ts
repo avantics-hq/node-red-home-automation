@@ -7,8 +7,6 @@ import {numberSetting} from "./settings";
 import type {ParsedAvrLine as AvrLineReading} from "./denon-protocol";
 import {asTargetStatus, targetStateEvent, type TargetStateEvent} from "./target-state";
 import {
-  // compat: avr-receiver-units
-  legacyVolumeDb,
   roundVolume,
   type AvrPower,
   type MainZone,
@@ -25,11 +23,10 @@ export type AvrField = "power" | "mainZone" | "source" | "volume";
 
 export interface AvrConfig {
   area: string;
-  // compat: avr-denon-text
   // Its sources, by name: each name to itself. Its commands and readings
   // are the receiver contract's msg.avr_command and msg.avr, for a
   // receiver's device node (denon avr), which owns its protocol and source
-  // codes. Writing and reading Denon's text itself was removed in 7.0.
+  // codes.
   sources: Record<string, string>;
   retryMs: number;
   maxAttempts: number;
@@ -38,10 +35,6 @@ export interface AvrConfig {
   maxVolumeDb: number;
 }
 
-// compat: avr-receiver-units
-// The reason a volume request that gives only `value`, in the receiver's own
-// 0-98 (removed in 6.0), is rejected; the node warns.
-export const REMOVED_VOLUME_VALUE = "removed-volume-value";
 
 export interface AvrObserved {
   power: AvrPower | null;
@@ -109,10 +102,7 @@ export interface AvrState {
   lastAttempt: number;
   // The generation adopted from a refresh (see adopted-request.ts).
   adoptedGeneration: number | null;
-  // compat: avr-receiver-units
-  // Volumes here are in dB. A state saved before 5.0 has none of this and
-  // its volumes in the receiver's own 0-98, converted as it is restored.
-  volumeUnits: "dB";
+  // Volumes here are in dB.
   // When the theatre's recovery probe asked, with no request of its own: it
   // answers once the receiver has reported since (see target-observation.ts).
   probeAt?: string | null;
@@ -122,12 +112,10 @@ export type AvrInputEvent =
   | {kind: "startup"}
   // From the theatre activity controller, with the activity's wanted values.
   | {kind: "refresh"; requestId?: string | null; generation?: number; power?: string; source?: string | null}
-  // compat: avr-denon-text
   // The neutral reading of a receiver's device node: any of power,
   // mainZone, source (a name, or null when the device doesn't know it) and
-  // volumeDb. A Denon line (line, or text in payload) was removed in 7.0:
-  // ignored, with a trace.
-  | {kind: "observed"; line?: unknown; power?: unknown; mainZone?: unknown; source?: unknown; volumeDb?: unknown}
+  // volumeDb. One with none of them is ignored, with a trace.
+  | {kind: "observed"; power?: unknown; mainZone?: unknown; source?: unknown; volumeDb?: unknown}
   | {
     kind: "intent";
     requestId: string;
@@ -141,9 +129,6 @@ export type AvrInputEvent =
     mode: AvrVolumeMode;
     // In dB: absolute, or a change for "relative". A numeric string counts.
     valueDb?: number | string;
-    // compat: avr-receiver-units
-    // Removed in 6.0 (it was the receiver's own 0-98): refused.
-    value?: unknown;
   }
   | {kind: "tick"};
 
@@ -152,10 +137,9 @@ export interface AvrMessage {
   payload?: unknown;
 }
 
-// compat: avr-denon-text
 // A receiver's names for its sources, for the neutral contract: an array
-// of names, or a map whose keys are the names (its values, Denon codes in a
-// node saved before, are the device node's business).
+// of names, or a map whose keys are the names (its values are the device
+// node's business).
 function sourceNames(value: unknown): Record<string, string> {
   const names = Array.isArray(value) ? value : value && typeof value === "object" ? Object.keys(value) : [];
   if (names.some((name) => typeof name !== "string" || !name.trim())) throw new Error("sources must be names");
@@ -227,14 +211,8 @@ export function createAvrState(
     ? saved.volumeRequest
     : null;
   const volumeMetrics = saved.volumeMetrics || {} as Partial<AvrVolumeMetrics>;
-  // compat: avr-receiver-units
-  // A state saved before 5.0, from a context store, holds volumes in the
-  // receiver's units; a relative request's `requested` is a change, the same
-  // in both.
-  const savedInReceiverUnits = Object.keys(saved).length > 0 && saved.volumeUnits !== "dB";
-  const db = (value: number) => (savedInReceiverUnits ? legacyVolumeDb(value, "absolute") : value);
+  const db = (value: number) => value;
   return {
-    volumeUnits: "dB",
     observed: {
       power: observed.power === "on" || observed.power === "standby" ? observed.power : null,
       mainZone: observed.mainZone === "on" || observed.mainZone === "off" ? observed.mainZone : null,
@@ -299,21 +277,20 @@ function sameVolume(left: number | null, right: number | null): boolean {
 }
 
 
-// compat: avr-receiver-units
 // Validates AVR configuration and fills its defaults. The Node-RED adapter
 // calls this at deploy, so a bad configuration shows on the node instead of
 // failing every message.
 // Settings may be editor strings. Missing or unusable numbers take their
 // defaults: retry 2000 ms (at least 250), 3 attempts (at least 1) and volume
-// bounds -80 to -20 dB. The 0-98 minVolume and maxVolume of flows saved
-// before 5.0 were removed in 6.0: a flow with only those is an invalid
-// configuration rather than one quietly given the default bounds, which
-// could let the receiver go louder than its old cap.
+// bounds -80 to -20 dB. A flow with minVolume and maxVolume (the receiver's
+// own 0-98) and no dB bounds is an invalid configuration rather than one
+// quietly given the default bounds, which could let the receiver go louder
+// than the cap it set.
 export function normaliseAvrConfig(rawConfig: {[K in keyof AvrConfig]?: unknown} & {minVolume?: unknown; maxVolume?: unknown}): AvrConfig {
   const given = (value: unknown) => value !== undefined && value !== null && String(value).trim() !== "";
   for (const [db, removed, label] of [[rawConfig.minVolumeDb, rawConfig.minVolume, "Minimum volume (dB)"], [rawConfig.maxVolumeDb, rawConfig.maxVolume, "Maximum volume (dB)"]] as const) {
     if (!given(db) && given(removed)) {
-      throw new Error(`volume bounds in the receiver's own 0-98 were removed in 6.0: set ${label}`);
+      throw new Error(`volume bounds in the receiver's own 0-98 (minVolume, maxVolume) aren't read: set ${label}`);
     }
   }
   const rawMinVolume = numberSetting(rawConfig.minVolumeDb, "minimum volume", -80);
@@ -676,7 +653,7 @@ export function transitionAvr(
     if (intent.source && !Object.hasOwn(config.sources, intent.source)) return "unknown-source";
     return null;
   }
-  function validateVolumeIntent(intent: Extract<AvrInputEvent, {kind: "volume"}>): string | null {
+  function validateVolumeIntent(intent: Extract<AvrInputEvent, {kind: "volume"}> & {value: number}): string | null {
     if (!intent.requestId || typeof intent.requestId !== "string") return "missing-request-id";
     if (intent.mode !== "absolute" && intent.mode !== "relative") return "invalid-volume-mode";
     if (!Number.isFinite(intent.value)) return "invalid-volume-value";
@@ -767,10 +744,9 @@ export function transitionAvr(
     });
     forceStateEvent = true;
   } else if (event.kind === "observed") {
-    // compat: avr-denon-text
-    // A device node's neutral reading. Denon lines were removed in 7.0.
+    // A device node's neutral reading; one with none of its fields, traced (the node says so).
     const reading = neutralReading(event);
-    if (!reading && (event.line !== undefined || typeof msg.payload === "string")) trace("observed", "ignored", "denon-text-removed");
+    if (!reading) trace("observed", "ignored", "reading-not-recognised");
     let recognised = 0;
     const readings: Array<AvrLineReading | null> = reading ?? [];
     for (const parsed of readings) {
@@ -928,14 +904,10 @@ export function transitionAvr(
     }
     forceStateEvent = true;
   } else if (event.kind === "volume") {
-    // compat: avr-receiver-units
-    // In dB; a finite numeric string counts. `value`, in the receiver's own
-    // 0-98, was removed in 6.0: a request with only that is refused, and
-    // the node warns.
+    // In dB; a finite numeric string counts. Without one it's refused (the node says so).
     const valueDb = numberValue(event.valueDb);
-    const removedValue = valueDb === null && event.value !== undefined;
     const volume = {...event, value: valueDb ?? NaN};
-    const reason = removedValue ? REMOVED_VOLUME_VALUE : validateVolumeIntent(volume);
+    const reason = validateVolumeIntent(volume);
     if (reason) {
       events.push({
         avr: {
@@ -1065,11 +1037,10 @@ export function transitionAvr(
     trace("command", "withheld", ADOPTED_MISMATCH);
   }
 
-  // compat: saved-state
   // A new request the receiver already satisfies is ready at once, stamped
-  // with the readings it needs; a field it needs that has never been read (as
-  // in a state saved before readings were timed) can't stamp it, so the
-  // receiver is read instead, and its answer reports ready.
+  // with the readings it needs; a field it needs that has never been read
+  // can't stamp it, so the receiver is read instead, and its answer reports
+  // ready.
   const newRequest = state.desired !== null && state.desired.generation !== previousGeneration;
   if (newRequest && state.phase === "ready" && !state.pending &&
       requiredFields().some((field) => state.fieldObservedAt[field] === null)) {

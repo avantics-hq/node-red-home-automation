@@ -4,7 +4,6 @@ import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {esphomeSensorTopics, normaliseEsphomeSensorConfig, transitionEsphomeSensor, type EsphomeSensorConfig, type EsphomeSensorState} from "../lib/esphome-sensor";
 import {invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
-import {registerRenamed} from "./renamed";
 import type {BrokerNode} from "./mqtt-broker-link";
 
 interface EsphomeSensorNodeConfig extends NodeDef {
@@ -14,12 +13,10 @@ interface EsphomeSensorNodeConfig extends NodeDef {
   broker?: string;
 }
 
-// compat: renamed-types
 // One node type per ESPHome device: its entity names belong to its
 // product's firmware, so the model is the node's, not a setting. Each
 // device's node registers this with its model (see ESPHOME_MODELS).
-// `type`, and `oldType`, its name before 7.0, still working through 7.x.
-export function esphomeSensorNode(type: string, model: string, oldType: string): NodeInitializer {
+export function esphomeSensorNode(type: string, model: string): NodeInitializer {
   return (RED) => {
     function HomeEsphomeSensor(this: Node, config: EsphomeSensorNodeConfig) {
       RED.nodes.createNode(this, config);
@@ -81,6 +78,5 @@ export function esphomeSensorNode(type: string, model: string, oldType: string):
     }
 
     RED.nodes.registerType(type, HomeEsphomeSensor);
-    registerRenamed(RED, {oldType, newType: type}, HomeEsphomeSensor as never);
   };
 }

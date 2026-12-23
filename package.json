@@ -38,7 +38,6 @@
   "files": [
     "dist/lib",
     "dist/nodes",
-    "resources",
     "examples",
     "contract-examples",
     "!dist/**/*.js.map"

@@ -24,17 +24,16 @@ function setting(value: unknown, fallback: number, name: string, minimum: number
   return number;
 }
 
-// compat: display-own-devices
 // The projector's power, as the display controller sends it: set_power on
-// or standby (on its device output), or a power_toggle press from a flow (the display
-// controller's own toggles were removed in 7.0), as display_command or the device contract's msg.display command (which
+// or standby (on its device output), or a power_toggle press from a flow,
+// as display_command or the device contract's msg.display command (which
 // wins when both are there). This node owns the projector's buttons: on, or
 // a toggle, is one press; standby is a press, and a confirm press after
 // Confirm press after when the projector needs one.
 function projectorPower(msg: InputMessage): {generation: number; standby: boolean} | null {
   const display = objectField<Record<string, unknown>>(msg, "display");
-  const legacy = objectField<Record<string, unknown>>(msg, "display_command");
-  const command = display?.kind === "command" ? display : legacy;
+  const fromDisplay = objectField<Record<string, unknown>>(msg, "display_command");
+  const command = display?.kind === "command" ? display : fromDisplay;
   if (!command || command.device !== "projector") return null;
   const generation = Number(command.generation) || 0;
   if (command.operation === "power_toggle") return {generation, standby: false};

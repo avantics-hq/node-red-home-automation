@@ -62,41 +62,6 @@ function numberValue(value: unknown): number | null {
 // The package's own value fields and the Zigbee2MQTT field each becomes.
 const NEUTRAL_FIELDS = {brightnessPct: "brightness", colorTempKelvin: "color_temp"} as const;
 
-// compat: light-units-6
-// The fields in Zigbee2MQTT's own units that 5.x still took, removed in 6.0.
-export const REMOVED_LIGHT_FIELDS = ["brightness", "color_temp"] as const;
-
-// An intent's or profile's values as Zigbee2MQTT fields: brightnessPct and
-// colorTempKelvin converted; anything else (an effect, say) passed on as it
-// is. brightness and color_temp, Zigbee2MQTT's own units, are no longer
-// taken: they are `removed`, and never reach the device. An unusable
-// brightnessPct or colorTempKelvin is `invalid`, and never reaches it either.
-export function lightValues(values: Record<string, unknown>): {
-  values: Record<string, unknown>;
-  removed: string[];
-  invalid: string[];
-} {
-  const converted: Record<string, unknown> = {};
-  const removed: string[] = [];
-  const invalid: string[] = [];
-  const neutral: Record<string, number> = {};
-  for (const [field, device] of Object.entries(NEUTRAL_FIELDS) as Array<[keyof typeof NEUTRAL_FIELDS, string]>) {
-    if (!Object.hasOwn(values, field)) continue;
-    const number = numberValue(values[field]);
-    if (number === null || (field === "colorTempKelvin" && number <= 0)) invalid.push(field);
-    else neutral[device] = field === "brightnessPct" ? zigbeeBrightness(number) : zigbeeColorTemp(number);
-  }
-  for (const [key, value] of Object.entries(values)) {
-    if (Object.hasOwn(NEUTRAL_FIELDS, key)) continue;
-    if ((REMOVED_LIGHT_FIELDS as readonly string[]).includes(key)) {
-      removed.push(key);
-      continue;
-    }
-    converted[key] = value;
-  }
-  return {values: {...converted, ...neutral}, removed, invalid};
-}
-
 // Command fields that set a light's values rather than just its power.
 const VALUE_FIELDS = [
   "brightness", "brightness_percent", "color", "color_temp", "color_temp_kelvin",

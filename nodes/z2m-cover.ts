@@ -4,7 +4,6 @@ import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {normaliseZ2mCoverConfig, transitionZ2mCover, z2mCoverTopics, type Z2mCoverConfig, type Z2mCoverState} from "../lib/z2m-cover";
 import {invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
-import {registerRenamed} from "./renamed";
 import type {BrokerNode} from "./mqtt-broker-link";
 
 interface Z2mCoverNodeConfig extends NodeDef {
@@ -67,9 +66,6 @@ const registerZ2mCover: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-device-z2m-cover", HomeZ2mCover);
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x.
-  registerRenamed(RED, {oldType: "home-z2m-cover", newType: "home-device-z2m-cover", droppedFirstOutput: true}, HomeZ2mCover as never);
 };
 
 export = registerZ2mCover;

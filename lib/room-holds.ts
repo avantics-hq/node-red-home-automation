@@ -7,10 +7,9 @@
 
 import type {LightCommandMessage} from "./light-contract";
 
-// compat: saved-state
 // What an owner asked a held light for, to give back to it when a newer
-// owner lets go. Null when not known (state saved before 6.1).
-export type HeldSpec = Pick<LightCommandMessage, "state" | "brightnessPct" | "colorTempKelvin" | "transitionSeconds" | "extra">;
+// owner lets go. Null when not known.
+export type HeldSpec = Pick<LightCommandMessage, "state" | "brightnessPct" | "colorTempKelvin" | "transitionSeconds">;
 
 // What a light was when its first owner took it.
 export interface HeldFrom {
@@ -20,10 +19,8 @@ export interface HeldFrom {
   colorTempKelvin?: number;
 }
 
-// compat: saved-state
 // The owners holding an overridden light, oldest first: the newest is its
-// control entry's owner and sets the light. `before` is null when not known
-// (state saved before 6.1).
+// control entry's owner and sets the light. `before` is null when not known.
 export interface LightHold {
   owners: Array<{owner: string; spec: HeldSpec | null}>;
   before: HeldFrom | null;
@@ -44,10 +41,9 @@ export function newHold(owner: string, before: HeldFrom): LightHold {
   return {owners: [{owner, spec: null}], before};
 }
 
-// compat: saved-state
-// The hold of a light overridden under state saved before 6.1: its one
-// owner, with nothing known of what it was before.
-export function legacyHold(owner: string): LightHold {
+// The hold of an overridden light with none kept: its one owner, with
+// nothing known of what it was before.
+export function ownerOnlyHold(owner: string): LightHold {
   return {owners: [{owner, spec: null}], before: null};
 }
 
@@ -75,7 +71,7 @@ export function addOwner(hold: LightHold, owner: string): "top" | "beneath" | "p
 
 export function setOwnerSpec(hold: LightHold, owner: string, spec: HeldSpec): void {
   const entry = hold.owners.find((held) => held.owner === owner);
-  if (entry) entry.spec = {...spec, ...(spec.extra ? {extra: {...spec.extra}} : {})};
+  if (entry) entry.spec = {...spec};
 }
 
 // Whether the owner on top holds the light off.

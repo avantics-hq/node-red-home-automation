@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  REMOVED_VOLUME_VALUE,
   transitionAvr as reduce,
   type AvrConfig,
   type AvrMessage,
@@ -16,8 +15,11 @@ import {denonCommand, denonReading, type NeutralAvrCommand} from "../lib/denon-a
 // These tests speak the receiver's text at the edges, through the device
 // node's own translation, and the controller in between is neutral.
 const receiver = {host: "receiver.invalid", port: 23, sources: {shield: "SAT/CBL", playstation: "GAME"}};
-function transitionAvr(state: Partial<AvrState> | undefined, msg: AvrMessage, avrConfig: AvrConfig, now: Date) {
-  const avr = msg.avr as {kind?: string; line?: unknown} | undefined;
+// A message as the tests write it: the controller's, or an observed Denon line, translated here.
+type TestMessage = AvrMessage | {avr: {kind: "observed"; line: unknown}; payload?: unknown};
+function transitionAvr(state: Partial<AvrState> | undefined, given: TestMessage, avrConfig: AvrConfig, now: Date) {
+  let msg = given as AvrMessage;
+  const avr = given.avr as {kind?: string; line?: unknown} | undefined;
   if (avr?.kind === "observed" && typeof avr.line === "string") {
     const readings = avr.line.split(/[\r\n]+/).filter(Boolean).map((line) => denonReading(line, receiver, now))
       .filter((reading) => reading !== null)
@@ -608,35 +610,16 @@ test("an adopted request the receiver doesn't match is a manual override: no pow
   assert.equal(result.state.classification, "manual_override");
 });
 
-test("a volume request in the receiver's own 0-98 (removed in 6.0) is rejected, never sent", () => {
+test("a volume request without valueDb (such as one in the receiver's own 0-98, value) is rejected, never sent", () => {
   for (const mode of ["absolute", "relative"] as const) {
-    const result = transitionAvr(readyState(), {avr: {kind: "volume", requestId: `old-${mode}`, mode, value: 40}}, config, at(1));
+    const result = transitionAvr(readyState(), {avr: {kind: "volume", requestId: `old-${mode}`, mode, value: 40} as never}, config, at(1));
     assert.deepEqual(result.commands, [], mode);
-    assert.ok(result.events.some(({avr}) => avr.kind === "volume_rejected" && avr.reason === REMOVED_VOLUME_VALUE), mode);
+    assert.ok(result.events.some(({avr}) => avr.kind === "volume_rejected" && avr.reason === "invalid-volume-value"), mode);
     assert.equal(result.state.volumeRequest, null);
   }
   // With valueDb as well, valueDb is the request.
-  const both = transitionAvr(readyState(), {avr: {kind: "volume", requestId: "both", mode: "absolute", valueDb: -45, value: 40}}, config, at(1));
+  const both = transitionAvr(readyState(), {avr: {kind: "volume", requestId: "both", mode: "absolute", valueDb: -45, value: 40} as never}, config, at(1));
   assert.equal(both.commands[0]?.payload, "MV35\r");
-});
-
-test("a receiver state saved before 5.0 has its volumes read as the receiver's units, once", () => {
-  // From a context store across the upgrade: a reading of MV31 and an
-  // absolute request for MV40 in flight.
-  const saved = {...readyState(), volumeUnits: undefined, volumeRequest: {requestId: "old", mode: "absolute", requested: 40, target: 40, bounded: false}} as unknown as AvrState;
-  saved.observed.volume = 31;
-  const result = transitionAvr(saved, {avr: {kind: "tick"}}, config, at(1));
-  assert.equal(result.state.observed.volume, -49);
-  assert.deepEqual([result.state.volumeRequest?.requested, result.state.volumeRequest?.target], [-40, -40]);
-  assert.equal(result.state.volumeUnits, "dB");
-  assert.ok(result.commands.every(({payload}) => payload !== "MV90\r"));
-  // Saved again, it is already dB.
-  const again = transitionAvr(result.state, {avr: {kind: "tick"}}, config, at(1.1));
-  assert.equal(again.state.observed.volume, -49);
-  // A relative request's change is the same in both units.
-  const relative = transitionAvr({...saved, volumeRequest: {requestId: "rel", mode: "relative", requested: 2, target: 33, bounded: false}} as unknown as AvrState,
-    {avr: {kind: "tick"}}, config, at(1));
-  assert.deepEqual([relative.state.volumeRequest?.requested, relative.state.volumeRequest?.target], [2, -47]);
 });
 
 test("a volume request's valueDb may be a numeric string", () => {

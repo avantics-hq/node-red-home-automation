@@ -22,11 +22,6 @@ test("commands become Zigbee2MQTT's /set payloads, field for field and in the or
   // Styled: brightness, colour temperature, then the transition.
   assert.equal(JSON.stringify(z2mLightPayload(command({brightnessPct: 25, colorTempKelvin: 2500, transitionSeconds: 1}).light)),
     '{"state":"ON","brightness":64,"color_temp":400,"transition":1}');
-  // An intent's other fields come first, as they did; an intent's own transition stays where it was.
-  assert.equal(JSON.stringify(z2mLightPayload(command({extra: {effect: "blink"}, brightnessPct: 100, transitionSeconds: 1}).light)),
-    '{"state":"ON","effect":"blink","brightness":254,"transition":1}');
-  assert.equal(JSON.stringify(z2mLightPayload(command({extra: {transition: 3, effect: "okay"}, colorTempKelvin: 6500, transitionSeconds: 1}).light)),
-    '{"state":"ON","transition":3,"effect":"okay","color_temp":154}');
   assert.equal(JSON.stringify(z2mLightPayload(command({state: "OFF", brightnessPct: 50}).light)), '{"state":"OFF"}');
   // The contract's colour, as Zigbee2MQTT's hue and saturation (L3).
   assert.equal(JSON.stringify(z2mLightPayload(command({colour: {hue: 210, saturation: 80}, brightnessPct: 40, transitionSeconds: 3}).light)),

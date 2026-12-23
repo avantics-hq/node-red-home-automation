@@ -85,7 +85,7 @@ export function publishingSide(
       return true;
     }
     if (setTopic(msg)) {
-      tell("topic-by-wire", `${msg.topic} sent by wire isn't acted on since 7.0: send ${parts.wiredForm} instead, or let ` +
+      tell("topic-by-wire", `${msg.topic} sent by wire isn't acted on: send ${parts.wiredForm} instead, or let ` +
         "its Broker read the topic. Remove the MQTT in node wired into it", "topic by wire not used", {topic: msg.topic});
       return true;
     }

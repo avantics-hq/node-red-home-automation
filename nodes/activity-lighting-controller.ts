@@ -17,7 +17,6 @@ import {
 } from "../lib/activity-lighting-controller";
 import {isLightReading, type LightReading} from "../lib/light-contract";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
-import {registerRenamed} from "./renamed";
 import {jsonSetting, numberSetting, textSetting} from "../lib/settings";
 
 interface ActivityLightingNodeConfig extends NodeDef {
@@ -138,9 +137,6 @@ const registerActivityLightingController: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-theatre-lighting-controller", HomeActivityLightingController);
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x.
-  registerRenamed(RED, {oldType: "home-activity-lighting-controller", newType: "home-theatre-lighting-controller"}, HomeActivityLightingController as never);
 };
 
 export = registerActivityLightingController;

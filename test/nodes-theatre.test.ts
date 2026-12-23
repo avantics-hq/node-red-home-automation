@@ -189,22 +189,21 @@ test("backlighting adapter waits for the light's observed power before ready", a
   assert.equal(node.errors.length, 0);
 });
 
-test("7.0: a backlighting controller saved on its device messages sends the backlight nothing until switched, says so, and refuses their readings (D16)", async (t) => {
-  for (const drives of [{}, {drives: "backlighting"}]) {
-    const node = new (runtime(registerBacklighting).Constructor)({area: "lounge", pollMs: 2000, confirmationTimeoutMs: 15000, maxAttempts: 2, ...drives});
-    t.after(() => close(node));
-    assert.deepEqual(node.errors, [], "still valid");
-    assert.equal(node.warnings.filter((warning) => /^driving the backlight through backlighting device messages was removed in 7\.0, so this node sends the backlight nothing/.test(String(warning))).length, 1);
-    const intent = await receive<SendEnvelope>(node, {backlighting: {kind: "intent", requestId: "saved-1", generation: 1, power: "on"}});
-    assert.deepEqual(intent.flatMap((envelope) => envelope[0] ?? []), [], "nothing for the backlight");
-    assert.equal(intent.flatMap((envelope) => envelope[1] ?? [])[0]?.theatre?.status, "transitioning", "its theatre side runs");
-    // Its device's readings on the removed contract: not read, said once.
-    for (let i = 0; i < 2; i += 1) {
-      assert.deepEqual(await receive(node, {backlighting: {kind: "observed", generation: 1, power: "on", observedAt: new Date().toISOString()}}), []);
-    }
-    assert.equal(node.warnings.filter((warning) => /^backlighting device readings .* were removed in 7\.0 and aren't read/.test(String(warning))).length, 1);
-    assert.match((node.statuses.at(-1) as {text: string}).text, / · backlight: wire a light to output 1, then set Drives to a light · backlighting readings not used: wire the light back$/);
+test("a backlighting controller needs its light's Target, and refuses a device's own msg.backlighting readings visibly (D16)", async (t) => {
+  // No Target: an invalid configuration naming it.
+  for (const saved of [{}, {drives: "backlighting"}]) {
+    const node = new (runtime(registerBacklighting).Constructor)({area: "lounge", pollMs: 2000, confirmationTimeoutMs: 15000, maxAttempts: 2, ...saved});
+    assert.match(String(node.errors[0]), /the light's Target is required/, JSON.stringify(saved));
   }
+  const node = new (runtime(registerBacklighting).Constructor)({area: "lounge", target: "backlight", pollMs: 2000, confirmationTimeoutMs: 15000, maxAttempts: 2});
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, []);
+  // A device's reading as msg.backlighting: not read, said once.
+  for (let i = 0; i < 2; i += 1) {
+    assert.deepEqual(await receive(node, {backlighting: {kind: "observed", generation: 1, power: "on", observedAt: new Date().toISOString()}}), []);
+  }
+  assert.equal(node.warnings.filter((warning) => /^msg\.backlighting observed or command_result isn't a reading this node takes/.test(String(warning))).length, 1);
+  assert.match((node.statuses.at(-1) as {text: string}).text, /backlighting readings not used: wire the light back$/i);
 });
 
 test("theatre activity adapter emits semantic target plans and complete state", async (t) => {
@@ -520,36 +519,6 @@ test("a shelly power node through a broker answers a display controller's every 
   assert.match(String(lonely.errors[0]), /choose its MQTT broker/);
 });
 
-test("7.0: a display's own TV, screen and meter hosts are ignored, each said once, its status naming the node to add (D3-D5)", async (t) => {
-  const asked: string[] = [];
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = (async (url: string | URL | Request) => {
-    asked.push(String(url));
-    return new Response("{}", {status: 200});
-  }) as typeof fetch;
-  t.after(() => { globalThis.fetch = realFetch; });
-  // As saved by 6.x, the meter host under either name (the one before 5.0 included).
-  for (const meter of [{projectorPowerMeterHost: "meter.invalid"}, {projectorMeterHost: "old-meter.invalid"}]) {
-    const node = new (runtime(registerDisplay).Constructor)({...displayConfig, tvHost: "tv.invalid", screenHost: "screen.invalid", ...meter});
-    t.after(() => close(node));
-    assert.deepEqual(node.errors, [], "still valid");
-    for (const [pattern, host] of [[/^TV host was removed in 7\.0 and is ignored: wire a sony bravia node/, "TV"],
-      [/^Screen controller host was removed in 7\.0 and is ignored: wire a cover node/, "screen"],
-      [/^Projector power meter host was removed in 7\.0 and is ignored: wire a power meter node/, "meter"]] as const) {
-      assert.equal(node.warnings.filter((warning) => pattern.test(String(warning))).length, 1, host);
-    }
-    await receive(node, {display: {kind: "startup"}});
-    await wait(50);
-    assert.match((node.statuses.at(-1) as {text: string}).text,
-      / · TV host: add a sony bravia node on its device output · screen host: add a shelly cover node on its device output · meter host: add a shelly power node on its device output$/);
-    // Every device is still asked, through output 3; nothing directly.
-    const devices = (node.sent as SendEnvelope[]).flatMap((envelope) => envelope[1] ?? [])
-      .map((msg) => (msg as {display_command?: DisplayCommand}).display_command?.device ?? "screen").sort();
-    assert.deepEqual(devices, ["projector", "screen", "tv"]);
-    assert.deepEqual(asked, []);
-  }
-});
-
 // A Broadlink node on a blaster in memory, in place of UDP.
 function broadlinkNode(t: {after(fn: () => void): void}, config: Record<string, unknown>, prepare: (device: ReturnType<typeof fakeBroadlink>["device"]) => void = () => undefined) {
   const fake = fakeBroadlink();
@@ -598,29 +567,6 @@ test("broadlink ir node: a projector's set_power on is one press; standby is a p
   await wait(10);
   await receive(single.node, {display: {kind: "command", device: "projector", operation: "set_power", power: "standby", generation: 3}});
   assert.equal(single.device.sent.length, 1);
-});
-
-test("7.0: a display saved with projector toggles sends the projector nothing until switched, says so, and runs the rest of its job (D2)", async (t) => {
-  const removed = (warning: unknown) => /^Projector power by toggle \(on its first output, before 7\.0\) was removed in 7\.0, so this node sends the projector nothing/.test(String(warning));
-  const fresh = new (runtime(registerDisplay).Constructor)(displayConfig);
-  t.after(() => close(fresh));
-  assert.deepEqual(fresh.warnings.filter(removed), []);
-  // Saved before the setting existed (which meant toggles), and saved with "toggle".
-  const {projectorPower: _power, ...unset} = displayConfig;
-  for (const saved of [unset, {...unset, projectorPower: "toggle"}]) {
-    const node = new (runtime(registerDisplay).Constructor)(saved);
-    t.after(() => close(node));
-    assert.deepEqual(node.errors, [], "still valid");
-    assert.equal(node.warnings.filter(removed).length, 1);
-    await receive(node, {display: {kind: "intent", requestId: "projector-1", generation: 1, mode: "projector"}});
-    const devices = {tv: "on" as const, screen: 0, watts: 2};
-    let served = 0;
-    for (let round = 0; round < 4; round += 1) served = await serveDisplay(node, devices, served);
-    assert.equal(projectorPowerCommands(node), 0, "no set_power for the projector");
-    assert.ok((node.sent as SendEnvelope[]).every((envelope) => !envelope[0]), "and nothing on output 1, where its IR node is");
-    assert.ok((node.sent as SendEnvelope[]).flatMap((envelope) => envelope[1] ?? []).length > 0, "the other devices still asked");
-    assert.match((node.statuses.at(-1) as {text: string}).text, / · projector: wire broadlink ir to its device output, then set Projector power to set power$/);
-  }
 });
 
 test("broadlink ir node: no code, or a locked blaster, fails the toggle with the reason", async (t) => {
@@ -1292,7 +1238,7 @@ test("a backlighting controller drives a WLED light through the light contract: 
   const broker = fakeBroker();
   builtNodes.set("broker-backlight", broker);
   const wled = new (runtime(registerWled).Constructor)({id: "wled-light", deviceTopic: "home/test/light/strip", broker: "broker-backlight", target: "backlight"});
-  const backlight = new (runtime(registerBacklighting).Constructor)({id: "backlight-light", area: "", drives: "light", target: "backlight"});
+  const backlight = new (runtime(registerBacklighting).Constructor)({id: "backlight-light", area: "", target: "backlight"});
   for (const node of [wled, backlight]) t.after(() => close(node));
   assert.deepEqual([wled.errors, backlight.errors], [[], []]);
   assert.deepEqual(backlight.warnings, [], "a light: nothing to say");
@@ -1334,11 +1280,11 @@ test("a backlighting controller drives a WLED light through the light contract: 
   await fromWled();
   await run(backlight, {backlighting: {kind: "intent", requestId: "on-3", generation: 3, power: "on"}});
   assert.equal(state().failure?.reason, "unavailable");
-  // A backlighting command sent to WLED (the device contract removed in 7.0): not acted on, said once.
+  // Anything but msg.light by wire (such as a backlighting command): not acted on, said once.
   const published = broker.published.length;
   for (let i = 0; i < 2; i += 1) await receive(wled, {backlightingCommand: {operation: "set_power", generation: 4, power: "on"}});
   assert.equal(broker.published.length, published);
-  assert.equal(wled.warnings.filter((warning) => /^a backlighting command \(msg\.backlightingCommand\) was removed in 7\.0/.test(String(warning))).length, 1);
+  assert.equal(wled.warnings.filter((warning) => /^a wled node takes msg\.light on its input/.test(String(warning))).length, 1);
   // A WLED node with no Target (saved for those messages), or no broker: an invalid configuration.
   const untargeted = new (runtime(registerWled).Constructor)({id: "wled-untargeted", deviceTopic: "home/test/light/other", broker: "broker-backlight"});
   assert.match(String(untargeted.errors[0]), /its Target is required since 7\.0/);
@@ -1422,7 +1368,7 @@ test("receiver publishing: off unless switched on; then power, source and volume
   const quietReading = await receive<SendEnvelope>(quiet, receiverReads("PWON\rZMON\rSISAT/CBL\rMV31\r"));
   assert.ok(quietReading.every((envelope) => !envelope[2]), "nothing on output 3");
 
-  const {config, broker} = withBroker({id: "a1", area: "den", receiverCommands: "neutral", sources, publishState: true, discovery: true});
+  const {config, broker} = withBroker({id: "a1", area: "den", receiverCommands: "neutral", sources, homeAssistant: "discovery"});
   const node = new avrRuntime.Constructor(config);
   t.after(() => close(node));
   broker.connect();
@@ -1455,7 +1401,7 @@ test("receiver publishing: off unless switched on; then power, source and volume
 test("receiver volume number: a set from Home Assistant takes the receiver's own bounded, confirmed volume path", async (t) => {
   const avrRuntime = runtime(registerAvr);
   const sources = JSON.stringify({shield: "SAT/CBL"});
-  const {config, broker} = withBroker({id: "a2", area: "den", receiverCommands: "neutral", sources, minVolumeDb: -70, maxVolumeDb: -30, publishState: true, discovery: true});
+  const {config, broker} = withBroker({id: "a2", area: "den", receiverCommands: "neutral", sources, minVolumeDb: -70, maxVolumeDb: -30, homeAssistant: "discovery"});
   const node = new avrRuntime.Constructor(config);
   t.after(() => close(node));
   broker.connect();
@@ -1540,70 +1486,51 @@ test("a neutral AVR controller and a denon avr node, over a receiver's telnet po
   await assert.rejects(receive(denon, {avr_command: {operation: "source", source: "radio"}}), /no Denon source code for "radio"/);
 });
 
-test("7.0: an AVR controller saved with Denon text sends the receiver nothing until switched, says so, and runs the rest of its job (D1)", async (t) => {
-  const removed = (warning: unknown) => /^Receiver commands as Denon text were removed in 7\.0, so this node sends the receiver nothing: add a denon avr node/.test(String(warning));
-  // Saved before the setting existed (which meant Denon text), and saved with it.
+test("an AVR controller commands its receiver's device node, and refuses a reading with none of the contract's fields visibly (D1)", async (t) => {
+  // Whatever a saved node had as Receiver commands: the neutral contract.
   for (const setting of [{}, {receiverCommands: "denon"}]) {
     const {config, broker} = withBroker({id: "avr-saved", area: "den", sources: "{\"shield\":\"SAT/CBL\"}", minVolumeDb: -70, maxVolumeDb: -30,
       homeAssistant: "state", ...setting});
     const saved = new (runtime(registerAvr).Constructor)(config);
     t.after(() => close(saved));
-    assert.deepEqual(saved.errors, [], "still valid");
-    assert.equal(saved.warnings.filter(removed).length, 1);
+    assert.deepEqual(saved.errors, []);
     broker.connect();
-    // A request: no command goes to the TCP node still on output 1.
     const sent = await receive<SendEnvelope>(saved, {avr: {kind: "intent", requestId: "r-1", generation: 1, power: "on", source: "shield"}});
-    assert.deepEqual(sent.flatMap((envelope) => envelope[0] ?? []), [], "nothing for the receiver");
-    assert.match((saved.statuses.at(-1) as {text: string}).text, / · receiver: add a denon avr node, then set Receiver commands to neutral$/);
-    // A neutral reading still drives its state and Home Assistant.
+    assert.ok(sent.flatMap((envelope) => envelope[0] ?? []).length > 0, "a command for the receiver's device node");
+    // A neutral reading drives its state and Home Assistant.
     const from = broker.published.length;
     await receive(saved, receiverReads("PWON\rZMON\rSISAT/CBL\rMV31\r"));
     assert.ok(mqttOut(broker, from).some(({topic, payload}) => topic === "home/den/receiver/power/state" && payload === "ON"));
-    // A Denon line from its TCP node: not read, and said once.
+    // A Denon line (or anything with none of the contract's fields): not read, and said once.
     for (let i = 0; i < 2; i += 1) await receive(saved, {avr: {kind: "observed", line: "PWSTANDBY"}, payload: "PWSTANDBY"});
     assert.equal((saved.context().get("state") as {observed: {power: string}}).observed.power, "on", "the line wasn't read");
-    assert.equal(saved.warnings.filter((warning) => /^Denon text readings were removed in 7\.0 and aren't read/.test(String(warning))).length, 1);
+    assert.equal(saved.warnings.filter((warning) => /^an observed receiver reading needs power, mainZone, source or volumeDb/.test(String(warning))).length, 1);
     await close(saved);
   }
 });
 
-test("receiver node: 0-98 bounds and requests (removed in 6.0) are refused visibly, never read", async (t) => {
+test("receiver node: 0-98 bounds and requests are refused visibly, never read", async (t) => {
   const avrRuntime = runtime(registerAvr);
-  // Bounds only in the receiver's own 0-98, as a flow saved before 5.0 has them: invalid, not the default bounds.
+  // Bounds only in the receiver's own 0-98: invalid, not the default bounds.
   const old = new avrRuntime.Constructor({id: "a4", area: "den", sources: JSON.stringify({shield: "SAT/CBL"}), minVolume: 10, maxVolume: 50});
   assert.equal((old.statuses.at(-1) as {text?: string}).text, "invalid configuration");
-  assert.match(String(old.errors[0]), /0-98 were removed in 6\.0: set Minimum volume \(dB\)/);
-  // A request with value: rejected, with one warning however often.
+  assert.match(String(old.errors[0]), /0-98 \(minVolume, maxVolume\) aren't read: set Minimum volume \(dB\)/);
+  // A request with value and no valueDb: rejected, with one warning however often.
   const node = new avrRuntime.Constructor({id: "a6", area: "den", sources: JSON.stringify({shield: "SAT/CBL"})});
   t.after(() => close(node));
   await receive(node, receiverReads("PWON\rZMON\rSISAT/CBL\rMV31\r"));
   const send = async (requestId: string) => (await receive<SendEnvelope>(node, {avr: {kind: "volume", requestId, mode: "absolute", value: 40}}));
   const first = await send("old-1");
   assert.deepEqual(first.flatMap((envelope) => envelope[0] ?? []), [], "nothing sent to the receiver");
-  assert.ok(first.flatMap((envelope) => envelope[1] ?? []).some((message) => (message as {avr?: {kind?: string; reason?: string}}).avr?.reason === "removed-volume-value"));
+  assert.ok(first.flatMap((envelope) => envelope[1] ?? []).some((message) => (message as {avr?: {kind?: string; reason?: string}}).avr?.reason === "invalid-volume-value"));
   await send("old-2");
-  // (Saved before Receiver commands, it also warns that Denon text is deprecated.)
-  const removed = node.warnings.filter((warning) => /removed in 6\.0/.test(String(warning)));
-  assert.equal(removed.length, 1, "once per deploy");
-  assert.match(String(removed[0]), /removed in 6\.0.*valueDb/);
-});
-
-test("receiver node: a volume saved before 5.0 by a context store is published in dB as it starts", async (t) => {
-  const avrRuntime = runtime(registerAvr, {}, STORE);
-  const {config, broker} = withBroker({id: "a5", area: "den", receiverCommands: "neutral", sources: JSON.stringify({shield: "SAT/CBL"}), publishState: true});
-  const before = new avrRuntime.Constructor(config);
-  // As 4.x saved it: the receiver's own 31, no units marker.
-  before.context().set("state", {observed: {power: "on", mainZone: "on", source: "shield", sourceCode: "SAT/CBL", volume: 31, at: null}});
-  await close(before);
-  const node = new avrRuntime.Constructor(config);
-  t.after(() => close(node));
-  broker.connect();
-  assert.deepEqual(mqttOut(broker).filter(({topic}) => topic.endsWith("volume/state")).map(({payload}) => payload), ["-49"]);
+  const refused = node.warnings.filter((warning) => /^a volume request was refused \(invalid-volume-value\): send valueDb/.test(String(warning)));
+  assert.equal(refused.length, 1, "once per deploy");
 });
 
 test("receiver volume number: a burst of sets becomes one request for the last value", async (t) => {
   const avrRuntime = runtime(registerAvr);
-  const {config, broker} = withBroker({id: "a3", area: "den", receiverCommands: "neutral", sources: JSON.stringify({shield: "SAT/CBL"}), publishState: true, discovery: true});
+  const {config, broker} = withBroker({id: "a3", area: "den", receiverCommands: "neutral", sources: JSON.stringify({shield: "SAT/CBL"}), homeAssistant: "discovery"});
   const node = new avrRuntime.Constructor(config);
   t.after(() => close(node));
   broker.connect();
