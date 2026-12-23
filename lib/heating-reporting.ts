@@ -28,7 +28,9 @@ import {endLearning, learnFromReading, readyEstimate, readyRecheckAt, restoreLea
 import {convertUnit, parseReading} from "./readings";
 import {homeTopic} from "./topic-names";
 import type {HeatingChannel} from "./heating-requests";
-import {controlEntries, restoreCommand, setpointStateTopic, type CommandRecord} from "./heating-controls";
+import {controlEntries, restoreCommand, targetStateTopic, type CommandRecord} from "./heating-controls";
+import {currentTarget, type Override, type TargetNow} from "./heating-target";
+import {halfDegrees} from "./heating-requests";
 import {restorePolicy, type FrostState, type HygieneState, type PolicyShown, type PolicyState} from "./heating-policies";
 
 // The hold, boost and displayed mode both nodes pass on (lib/z2m-heating.ts
@@ -73,6 +75,8 @@ export interface ChannelReport {
   cylinderDay?: CylinderDay | null;
   // The last request it knows of, and what became of it (lib/heating-controls.ts).
   command?: CommandRecord | null;
+  // The heating node's own last hold or boost, with its end (lib/heating-target.ts).
+  override?: Override | null;
   // The hygiene (hot water) and frost (heating) policies: what each keeps,
   // and what it last said (lib/heating-policies.ts).
   hygienePolicy?: {state: PolicyState; shown: PolicyShown<HygieneState>};
@@ -167,6 +171,7 @@ function restoreReport(saved: Partial<ChannelReport> | undefined): ChannelReport
     ...(saved?.cooling !== undefined ? {cooling: restoreCooling(saved.cooling)} : {}),
     ...(saved?.cylinderDay !== undefined ? {cylinderDay: restoreCylinderDay(saved.cylinderDay)} : {}),
     ...(saved?.command !== undefined ? {command: restoreCommand(saved.command)} : {}),
+    ...(saved?.override && typeof saved.override.setpointC === "number" && typeof saved.override.until === "string" ? {override: {setpointC: saved.override.setpointC, until: saved.override.until, ...(saved.override.kind === "hold" || saved.override.kind === "boost" ? {kind: saved.override.kind} : {})}} : {}),
     ...(saved?.hygienePolicy ? {hygienePolicy: {state: restorePolicy(saved.hygienePolicy.state), shown: restoreShown(saved.hygienePolicy.shown)}} : {}),
     ...(saved?.frostPolicy ? {frostPolicy: {state: restorePolicy(saved.frostPolicy.state), shown: restoreShown(saved.frostPolicy.shown)}} : {})
   };
@@ -206,7 +211,7 @@ export function staleAt(report: ChannelReport, staleMs: number): number | null {
 
 // What the node shows and publishes at a moment: its report with the
 // problem as of then.
-export type ShownReport = ChannelReport & {problem: boolean | null; readiness: ReadyEstimate | null; temperatureFrozen: boolean | null; figures: RuntimeFigures; rates: ShownRates};
+export type ShownReport = ChannelReport & {target: TargetNow; problem: boolean | null; readiness: ReadyEstimate | null; temperatureFrozen: boolean | null; figures: RuntimeFigures; rates: ShownRates};
 
 // The learned rates and the schedule as of a moment: null until known.
 export interface ShownRates {
@@ -236,6 +241,8 @@ export function shownReport(report: ChannelReport, nowMs: number, staleMs: numbe
   const problem = reportingProblem(report, nowMs, staleMs);
   return {
     ...report, problem, readiness,
+    // The heat channel's target now (the heating node shows it).
+    target: currentTarget(report.reading, report.scheduled ?? null, report.override ?? null, nowMs),
     temperatureFrozen: temperatureFrozen(restoreTemperatureWatch(report.temperatureWatch), nowMs, frozenAfterMs, problem),
     figures: runtimeFigures(restoreRuntime(report.runtime), nowMs, staleMs),
     rates: {
@@ -334,7 +341,6 @@ export const onSevenDaysTopic = (config: HeatingPublishingConfig) => topic(confi
 export const cyclesTodayTopic = (config: HeatingPublishingConfig) => topic(config, "cycles-today/state");
 export const temperatureFrozenTopic = (config: HeatingPublishingConfig) => topic(config, "room-temperature-frozen/state");
 export const warmupRateTopic = (config: HeatingPublishingConfig) => topic(config, "warm-up-rate/state");
-export const scheduledSetpointTopic = (config: HeatingPublishingConfig) => topic(config, "scheduled-setpoint/state");
 export const nextScheduleChangeTopic = (config: HeatingPublishingConfig) => topic(config, "next-schedule-change/state");
 export const lastHygieneTopic = (config: HeatingPublishingConfig) => topic(config, "last-hygiene-heat/state");
 export const hoursSinceHygieneTopic = (config: HeatingPublishingConfig) => topic(config, "hours-since-hygiene-heat/state");
@@ -417,9 +423,6 @@ export function heatingDiscovery(config: HeatingPublishingConfig): RetainedText[
     discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_warm_up_rate`, name: "Heating warm-up rate", fields: {
       unit_of_measurement: "°C/h", state_class: "measurement", state_topic: warmupRateTopic(config)
     }}),
-    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_scheduled_setpoint`, name: "Scheduled setpoint", fields: {
-      device_class: "temperature", unit_of_measurement: "°C", state_topic: scheduledSetpointTopic(config)
-    }}),
     discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_next_schedule_change`, name: "Next schedule change", fields: {
       device_class: "timestamp", state_topic: nextScheduleChangeTopic(config)
     }})] : []),
@@ -468,8 +471,9 @@ export function heatingStateOutputs(config: HeatingPublishingConfig, report: Sho
     retainedText(heatingReportingTopic(config), report.problem === true ? "ON" : report.problem === false ? "OFF" : "None"),
     // "None" for what it hasn't said: Home Assistant's unknown, for sensors and binary sensors alike.
     ...modeOutputs(config, report.reading),
-    // The receiver's setpoint, for the Setpoint control (the heating node).
-    ...(config.name === "heating" ? [retainedText(setpointStateTopic(config), typeof report.reading?.setpointC === "number" ? String(report.reading.setpointC) : "None")] : []),
+    // The Target control: the target now, by mode (lib/heating-target.ts);
+    // only a value the control could set, so never a receiver's 1 °C off.
+    ...(config.name === "heating" ? [retainedText(targetStateTopic(config), halfDegrees(report.target.setpointC) ? String(report.target.setpointC) : "None")] : []),
     ...(config.cylinder ? [retainedText(cylinderTemperatureTopic(config), cylinderFields(report).cylinderTemperatureC === null ? "None" : String(report.cylinder!.temperatureC)),
       retainedText(readyAtTopic(config), report.readiness?.state === "heating" ? report.readiness.readyAt : "None"),
       retainedText(readyTopic(config), readyShown(report.readiness))] : []),
@@ -500,7 +504,6 @@ function figureOutputs(config: HeatingPublishingConfig, report: ShownReport): Re
       retainedText(temperatureFrozenTopic(config), report.temperatureFrozen === true ? "ON" : report.temperatureFrozen === false ? "OFF" : "None"),
       retainedText(roomTemperatureChangedTopic(config), report.temperatureWatch?.changedAt ?? "None"),
       retainedText(warmupRateTopic(config), shownNumber(report.rates.warmupCPerH)),
-      retainedText(scheduledSetpointTopic(config), shownNumber(report.rates.scheduled?.currentSetpointC ?? null)),
       retainedText(nextScheduleChangeTopic(config), report.rates.scheduled?.nextChangeAt ?? "None")
     ] : []),
     ...(config.cylinder ? [
@@ -544,6 +547,7 @@ export function heatingShownChanged(before: ShownReport, after: ShownReport): bo
   if (JSON.stringify([before.rates, before.hygieneLastAt ?? null]) !== JSON.stringify([after.rates, after.hygieneLastAt ?? null])) return true;
   if (JSON.stringify([before.hygienePolicy?.shown ?? null, before.frostPolicy?.shown ?? null]) !==
     JSON.stringify([after.hygienePolicy?.shown ?? null, after.frostPolicy?.shown ?? null])) return true;
+  if (JSON.stringify(before.target) !== JSON.stringify(after.target)) return true;
   return [...MODE_FIELDS, "setpointC"].some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
 }
 
@@ -551,9 +555,9 @@ const heating = publishingNode<ShownReport, HeatingPublishingConfig>({
   entries: heatingDiscovery,
   availabilityTopic: heatingAvailabilityTopic,
   stateTopics: (config) => [heatingLastReportedTopic(config), heatingReportingTopic(config), heatingModeTopic(config), heatingBoostTopic(config),
-    heatingBoostMinutesTopic(config), ...(config.name === "heating" ? [setpointStateTopic(config)] : []), ...(config.cylinder ? [cylinderTemperatureTopic(config), readyAtTopic(config), readyTopic(config)] : []),
+    heatingBoostMinutesTopic(config), ...(config.name === "heating" ? [targetStateTopic(config)] : []), ...(config.cylinder ? [cylinderTemperatureTopic(config), readyAtTopic(config), readyTopic(config)] : []),
     onTodayTopic(config), onSevenDaysTopic(config), cyclesTodayTopic(config),
-    ...(config.frozen ? [temperatureFrozenTopic(config), roomTemperatureChangedTopic(config), warmupRateTopic(config), scheduledSetpointTopic(config), nextScheduleChangeTopic(config)] : []),
+    ...(config.frozen ? [temperatureFrozenTopic(config), roomTemperatureChangedTopic(config), warmupRateTopic(config), nextScheduleChangeTopic(config)] : []),
     ...(config.cylinder ? [lastHygieneTopic(config), hoursSinceHygieneTopic(config), cooldownRateTopic(config), cylinderMinTopic(config), cylinderMaxTopic(config),
       hygieneDueTopic(config), hygienePolicyTopic(config)] : []),
     ...(config.frozen ? [frostProtectionTopic(config)] : [])],
@@ -624,9 +628,12 @@ export function cylinderFiguresFromReading(report: ChannelReport, input: Exclude
 function restoreScheduled(value: unknown): ScheduleNow {
   const fields = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const number = (field: unknown) => typeof field === "number" && Number.isFinite(field) ? field : null;
+  const flag = (field: unknown) => typeof field === "boolean" ? field : null;
   return {
     currentSetpointC: number(fields.currentSetpointC),
     nextSetpointC: number(fields.nextSetpointC),
+    currentOff: flag(fields.currentOff),
+    nextOff: flag(fields.nextOff),
     nextChangeAt: typeof fields.nextChangeAt === "string" && Number.isFinite(Date.parse(fields.nextChangeAt)) ? fields.nextChangeAt : null
   };
 }

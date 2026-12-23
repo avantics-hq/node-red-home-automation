@@ -42,12 +42,14 @@
     receiver reports, so you can see when it stops.</p>
   <h3>Readings</h3>
   <p>For each channel, on each change, and the first after each start:
-    <code>msg.heating = {kind: "observed", channel, temperatureC, setpointC, mode, running, hold, holdDurationMin,
+    <code>msg.heating = {kind: "observed", channel, temperatureC, setpointC, targetOff, mode, running, hold, holdDurationMin,
     displayMode, boost, boostMinutesLeft, observedAt, lastSeenAt}</code>. <code>lastSeenAt</code> is Zigbee2MQTT's
     <code>last_seen</code> (when it last heard the receiver), with that setting on; otherwise <code>null</code>.
     <code>channel</code> is <code>heat</code> or <code>water</code>; <code>temperatureC</code> and
     <code>setpointC</code> come from Zigbee2MQTT's <code>local_temperature_&lt;channel&gt;</code> and
-    <code>occupied_heating_setpoint_&lt;channel&gt;</code>; <code>mode</code> is its
+    <code>occupied_heating_setpoint_&lt;channel&gt;</code>; a setpoint below the 5 °C it can be set to (the receiver reports
+    1 °C for off, as in a schedule's off period) is its off, said as <code>setpointC: null</code> and <code>targetOff: true</code>
+    (else <code>false</code>, or <code>null</code> while unknown); <code>mode</code> is its
     <code>system_mode_&lt;channel&gt;</code>, as Zigbee2MQTT says it (such as <code>heat</code>, <code>auto</code> or
     <code>off</code>); <code>running</code> is true unless its <code>running_state_&lt;channel&gt;</code> is
     <code>idle</code>. <code>hold</code> and <code>holdDurationMin</code> are its
@@ -62,7 +64,8 @@
     <code>running</code>, and <code>msg.topic</code> the friendly name.</p>
   <p>Its weekly schedule (<code>weekly_schedule_&lt;channel&gt;</code>, which may come one day a message) is kept day by day, and
     what it says at local time is sent on the channel's output as <code>msg.heating = {kind: "schedule", channel,
-    currentSetpointC, nextSetpointC, nextChangeAt, observedAt}</code> whenever that changes: when a schedule arrives, and at
+    currentSetpointC, currentOff, nextSetpointC, nextOff, nextChangeAt, observedAt}</code>, a 1 °C step said as off (its setpoint
+    <code>null</code>, <code>currentOff</code> or <code>nextOff</code> true), whenever that changes: when a schedule arrives, and at
     each change and midnight on its own timer. With no schedule for today, all three are <code>null</code>.
     <code>msg.payload</code> is <code>currentSetpointC</code>.</p>
   <p>A report that changed nothing still says so: <code>msg.heating = {kind: "reported", channel, observedAt}</code>, so a
@@ -87,6 +90,8 @@
       channel, heat takes <code>setpointC</code> too, else the receiver's own setpoint while it holds a real one;</li>
     <li><code>setpointC</code>: 5 to 32 °C in half degrees (the heat channel only);</li>
     <li><code>boost: {minutes, setpointC}</code>: 1 to 360 minutes, the setpoint optional and on the heat channel only;</li>
+    <li><code>hold: {setpointC, until}</code> (heat only): set as a boost to <code>until</code>, its minutes rounded up, at most
+      360; refused when <code>until</code> has passed or is further off;</li>
     <li><code>endBoost: true</code>: back to the mode it had before the boost, which clears the hold.</li>
   </ul>
   <p>Each is one <code>&lt;base&gt;/&lt;name&gt;/set</code> of the channel's properties as Zigbee2MQTT documents them for the

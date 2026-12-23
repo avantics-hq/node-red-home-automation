@@ -34,6 +34,10 @@ export type HeatingAsk =
   | {mode: HeatingMode; setpointC?: number}
   | {setpointC: number}
   | {boost: {minutes: number; setpointC?: number}}
+  // Aim for setpointC until a time (ISO), then return to normal: an
+  // override, the heat channel only. A device node fulfils it as its
+  // receiver can (lib/z2m-heating-requests.ts: a boost to then).
+  | {hold: {setpointC: number; until: string}}
   | {endBoost: true};
 
 export type HeatingRequest = {channel: HeatingChannel; id: string; generation: number} & HeatingAsk;
@@ -52,7 +56,7 @@ export interface HeatingResult {
   reason: string | null;
   attempt: number | null;
   // The channel as read back when confirmed or failed; null otherwise.
-  observed: {mode: string | null; hold: boolean | null; holdDurationMin: number | null; setpointC: number | null; displayMode: string | null;
+  observed: {mode: string | null; hold: boolean | null; holdDurationMin: number | null; setpointC: number | null; targetOff: boolean | null; displayMode: string | null;
     boost: boolean | null; boostMinutesLeft: number | null} | null;
   observedAt: string;
 }
@@ -71,10 +75,10 @@ export function parseRequest(raw: Record<string, unknown>): {request: HeatingReq
   if (!channel) return refuse(`a request needs channel "heat" or "water"`);
   if (typeof raw.id !== "string" || !raw.id.trim()) return refuse("a request needs an id (text)");
   if (!Number.isInteger(raw.generation) || (raw.generation as number) < 1) return refuse("a request needs a generation (a whole number, 1 or more)");
-  const asks = ["mode", "setpointC", "boost", "endBoost"].filter((field) => raw[field] !== undefined);
+  const asks = ["mode", "setpointC", "boost", "hold", "endBoost"].filter((field) => raw[field] !== undefined);
   // A mode of heat may carry its setpoint.
   const isModeWithSetpoint = asks.length === 2 && asks.includes("mode") && asks.includes("setpointC");
-  if (asks.length !== 1 && !isModeWithSetpoint) return refuse("a request asks one thing: mode, setpointC, boost or endBoost");
+  if (asks.length !== 1 && !isModeWithSetpoint) return refuse("a request asks one thing: mode, setpointC, boost, hold or endBoost");
   const base = {channel, id: raw.id.trim(), generation: raw.generation as number};
   if (raw.mode !== undefined) {
     if (!MODES.includes(raw.mode as HeatingMode)) return refuse(`mode must be auto, heat or off, not ${JSON.stringify(raw.mode)}`);
@@ -89,6 +93,13 @@ export function parseRequest(raw: Record<string, unknown>): {request: HeatingReq
     if (channel !== "heat") return refuse("the water channel has no setpoint: ask for a mode or a boost");
     if (!halfDegrees(raw.setpointC)) return refuse(SETPOINT_RULE);
     return {request: {...base, setpointC: raw.setpointC as number}};
+  }
+  if (raw.hold !== undefined) {
+    const hold = isObject(raw.hold) ? raw.hold : null;
+    if (channel !== "heat") return refuse("a hold is for the heat channel");
+    if (!hold || !halfDegrees(hold.setpointC)) return refuse(`a hold is {setpointC, until}: ${SETPOINT_RULE}`);
+    if (typeof hold.until !== "string" || !Number.isFinite(Date.parse(hold.until))) return refuse("a hold's until must be an ISO time");
+    return {request: {...base, hold: {setpointC: hold.setpointC as number, until: new Date(Date.parse(hold.until)).toISOString()}}};
   }
   if (raw.boost !== undefined) {
     const boost = isObject(raw.boost) ? raw.boost : null;
@@ -111,6 +122,10 @@ export function parseRequest(raw: Record<string, unknown>): {request: HeatingReq
 export function describeRequest(request: HeatingAsk): string {
   if ("boost" in request) return `boost ${request.boost.minutes} min` + (request.boost.setpointC !== undefined ? ` at ${request.boost.setpointC}°C` : "");
   if ("endBoost" in request) return "end boost";
+  if ("hold" in request) {
+    const until = new Date(request.hold.until);
+    return `hold ${request.hold.setpointC}°C until ${String(until.getHours()).padStart(2, "0")}:${String(until.getMinutes()).padStart(2, "0")}`;
+  }
   if ("mode" in request) return `mode ${request.mode}` + (request.setpointC !== undefined ? ` at ${request.setpointC}°C` : "");
   return `setpoint ${request.setpointC}°C`;
 }
@@ -124,3 +139,13 @@ export const askKey = (request: HeatingRequest) => {
 // The channel as read back, in a result: the receiver's own mode, its hold,
 // and what its app would show (see the readings of lib/z2m-heating.ts).
 export type HeatingObserved = NonNullable<HeatingResult["observed"]>;
+
+// A channel's target in a reading: a setpoint, or off. A receiver whose
+// target is off (it holds no temperature, as in a schedule's off period)
+// reads setpointC null and targetOff true; targetOff null while unknown.
+// Its schedule reading says the same of its current and next steps:
+// currentOff and nextOff, with their setpoints null.
+export interface HeatingTarget {
+  setpointC: number | null;
+  targetOff: boolean | null;
+}

@@ -22,6 +22,7 @@
 <code>mode</code>: <code>auto</code> (the receiver’s own schedule), <code>heat</code> (on, held) or <code>off</code>; on the heat channel, heat may carry <code>setpointC</code>.<br>
 <code>setpointC</code>: 5 to 32 °C, in half degrees (the heat channel only).<br>
 <code>boost: {minutes, setpointC}</code>: 1 to 360 minutes, the setpoint optional and on the heat channel only.<br>
+<code>hold: {setpointC, until}</code>: aim for this target until this time (ISO), then return to normal; the heat channel only. An override, kept neutral: the heating node asks for one when its Target is changed on auto.<br>
 <code>endBoost: true</code>: back to what it did before the boost.</td></tr>
 </tbody></table></div>
 <p>A request that doesn’t fit this shape is refused: nothing is sent to the receiver, the device node says so on its status with a warning once per deploy, and a <code>refused</code> result goes back when its channel can be read.</p></section>
@@ -35,7 +36,7 @@
   outcome: "confirmed",
   reason: null,
   attempt: 1,
-  observed: {mode: "emergency_heating", hold: true, holdDurationMin: null, setpointC: 21,
+  observed: {mode: "emergency_heating", hold: true, holdDurationMin: null, setpointC: 21, targetOff: false,
              displayMode: "heat", boost: true, boostMinutesLeft: null},
   observedAt: "2026-12-22T12:00:10.000Z"
 }</code></pre></div>
@@ -48,4 +49,5 @@
 <tr><td><code>refused</code></td><td>Not carried out; <code>reason</code> says why. Nothing was sent.</td></tr>
 </tbody></table></div>
 <p><code>request</code> says what was asked in words, for a status. <code>observed</code> is the channel as last read back, with a <code>confirmed</code> or <code>failed</code> result (else <code>null</code>): fields a receiver doesn’t report are <code>null</code>, never assumed. The heating and hot water nodes show the last result on their status, whoever sent the request.</p></section>
-<section id="device-node"><h2>For a device node</h2><ul class="rule-list"><li><strong>Translate, don’t extend</strong>: take these requests as they are, and keep the device’s own words (its properties, its mode names) inside the device node.</li><li><strong>Confirm from a fresh reading</strong>: only a reading taken after the request counts, through the shared request loop (<code>lib/request-core.ts</code>): read back, retry a bounded number of times, then fail visibly.</li><li><strong>Read-only without a request</strong>: a device node sends nothing to the receiver but in answer to a request.</li></ul></section>
+<section id="target"><h2>A channel’s target: a setpoint, or off</h2><p>A device node’s readings say a channel’s target in neutral words: <code>setpointC</code>, the temperature it heats to, or, when it holds none, <code>setpointC: null</code> with <code>targetOff: true</code> (as in a schedule’s off period); <code>targetOff</code> is <code>false</code> beside a setpoint, and <code>null</code> while unknown. Its schedule reading says the same of the step now and the next: <code>currentSetpointC</code> and <code>currentOff</code>, <code>nextSetpointC</code> and <code>nextOff</code>, with <code>nextChangeAt</code> when it changes. A result’s <code>observed</code> carries <code>setpointC</code> and <code>targetOff</code> too.</p><p>Why a flag, not a number: a receiver may mark off with a setpoint it can’t be set to (one reports 1 °C), and that is its own way of saying it, not a temperature. Carried as a number, every consumer would have to know each receiver’s value; as <code>targetOff</code>, none does, and a Home Assistant control is never shown a value it couldn’t set. The device node translates.</p></section>
+<section id="device-node"><h2>For a device node</h2><ul class="rule-list"><li><strong>A hold, as the receiver can</strong>: carry it out in whatever way the receiver has; refuse one it can’t, saying why. The zigbee2mqtt heating node does it as a boost to <code>until</code>, to the minute, at most 360 minutes, and refuses one already past or further off; its receiver may still end it at its own next schedule change.</li><li><strong>Translate, don’t extend</strong>: take these requests as they are, and keep the device’s own words (its properties, its mode names) inside the device node.</li><li><strong>Confirm from a fresh reading</strong>: only a reading taken after the request counts, through the shared request loop (<code>lib/request-core.ts</code>): read back, retry a bounded number of times, then fail visibly.</li><li><strong>Read-only without a request</strong>: a device node sends nothing to the receiver but in answer to a request.</li></ul></section>

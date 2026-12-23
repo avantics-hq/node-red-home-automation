@@ -10,7 +10,7 @@
 import type {TraceEntry} from "./bounded-trace";
 import {discoveryEntry, type PublishingDevice, type RetainedText} from "./publishing-node";
 import {homeTopic} from "./topic-names";
-import {describeRequest, type HeatingAsk, type HeatingChannel, type HeatingResult} from "./heating-requests";
+import {describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingResult} from "./heating-requests";
 
 // The Boost buttons, in minutes.
 export const BOOST_BUTTONS = [30, 60] as const;
@@ -24,14 +24,14 @@ interface ControlsConfig {
 
 const topic = (config: ControlsConfig, path: string) => homeTopic(config, config.name, path);
 export const modeSetTopic = (config: ControlsConfig) => topic(config, "mode/set");
-export const setpointSetTopic = (config: ControlsConfig) => topic(config, "setpoint/set");
-export const setpointStateTopic = (config: ControlsConfig) => topic(config, "setpoint/state");
+export const targetSetTopic = (config: ControlsConfig) => topic(config, "target/set");
+export const targetStateTopic = (config: ControlsConfig) => topic(config, "target/state");
 export const boostSetTopic = (config: ControlsConfig) => topic(config, "boost/set");
 export const endBoostSetTopic = (config: ControlsConfig) => topic(config, "end-boost/set");
 
 // The set topics: a setpoint on the heating only (hot water is on or off).
 export function controlSetTopics(config: ControlsConfig): string[] {
-  return [modeSetTopic(config), ...(config.name === "heating" ? [setpointSetTopic(config)] : []), boostSetTopic(config), endBoostSetTopic(config)];
+  return [modeSetTopic(config), ...(config.name === "heating" ? [targetSetTopic(config)] : []), boostSetTopic(config), endBoostSetTopic(config)];
 }
 
 // Always announced with the node's other entities.
@@ -45,15 +45,15 @@ export function controlEntries(config: Parameters<typeof discoveryEntry>[0] & Co
       state_topic: modeStateTopic,
       command_topic: modeSetTopic(config)
     }}),
-    ...(config.name === "heating" ? [discoveryEntry(config, device, availability, {component: "number", id: `${id}_setpoint`, name: "Setpoint", fields: {
+    ...(config.name === "heating" ? [discoveryEntry(config, device, availability, {component: "number", id: `${id}_target`, name: "Target", fields: {
       device_class: "temperature",
       unit_of_measurement: "°C",
       min: 5,
       max: 32,
       step: 0.5,
       mode: "box",
-      state_topic: setpointStateTopic(config),
-      command_topic: setpointSetTopic(config)
+      state_topic: targetStateTopic(config),
+      command_topic: targetSetTopic(config)
     }})] : []),
     ...BOOST_BUTTONS.map((minutes) => discoveryEntry(config, device, availability, {component: "button", id: `${id}_boost_${minutes}`, name: `Boost ${minutes} min`, fields: {
       icon: "mdi:fire",
@@ -89,18 +89,26 @@ export function restoreCommand(saved: unknown): CommandRecord | null {
 }
 
 // A control's set message as a request, or why it can't be one.
-export function controlAsk(config: ControlsConfig, setTopic: string, payload: unknown): {ask: HeatingAsk} | {refused: string} | null {
+// heatC: what Heat and a heating Boost heat to (lib/heating-target.ts
+// heatTo); the Target control is a change of target ({target}), which the
+// node turns into a request by mode. Hot water has no target (its
+// receiver's is fixed).
+export function controlAsk(config: ControlsConfig, setTopic: string, payload: unknown, heatC: number | null = null):
+  {ask: HeatingAsk} | {target: number} | {refused: string} | null {
   const text = typeof payload === "string" ? payload.trim() : typeof payload === "number" ? String(payload) : "";
+  const heating = config.name === "heating" && heatC !== null;
   if (setTopic === modeSetTopic(config)) {
+    if (text === "heat" && heating) return {ask: {mode: "heat", setpointC: heatC!}};
     return text === "auto" || text === "heat" || text === "off" ? {ask: {mode: text}} : {refused: `a mode is auto, heat or off, not ${JSON.stringify(text)}`};
   }
-  if (config.name === "heating" && setTopic === setpointSetTopic(config)) {
+  if (config.name === "heating" && setTopic === targetSetTopic(config)) {
     const value = Number(text);
-    return text !== "" && Number.isFinite(value) ? {ask: {setpointC: value}} : {refused: `a setpoint is a number of °C, not ${JSON.stringify(text)}`};
+    return text !== "" && halfDegrees(value) ? {target: value} : {refused: `a target is 5 to 32 °C in half degrees, not ${JSON.stringify(text)}`};
   }
   if (setTopic === boostSetTopic(config)) {
     const minutes = Number(text);
-    return text !== "" && Number.isInteger(minutes) ? {ask: {boost: {minutes}}} : {refused: `a boost is a whole number of minutes, not ${JSON.stringify(text)}`};
+    if (text === "" || !Number.isInteger(minutes)) return {refused: `a boost is a whole number of minutes, not ${JSON.stringify(text)}`};
+    return {ask: {boost: heating ? {minutes, setpointC: heatC!} : {minutes}}};
   }
   if (setTopic === endBoostSetTopic(config)) return {ask: {endBoost: true}};
   return null;

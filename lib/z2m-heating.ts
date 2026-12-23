@@ -29,7 +29,7 @@
 import type {TraceEntry} from "./bounded-trace";
 import {isObject, parsedPayload, type MqttPublication} from "./mqtt-message";
 import {mergeSchedule, restoreSchedule, scheduledNow, type ScheduleByDay, type ScheduleNow} from "./weekly-schedule";
-import {CHANNELS, parseRequest, type HeatingChannel, type HeatingResult} from "./heating-requests";
+import {CHANNELS, parseRequest, type HeatingChannel, type HeatingResult, type HeatingTarget} from "./heating-requests";
 import {heardChannel, restoreRequestState, takeRequest, tickRequests, type RequestState} from "./z2m-heating-requests";
 
 // Its channels, as the heating request contract names them.
@@ -107,6 +107,25 @@ export function displayedMode(reading: Pick<ChannelReading, "mode" | "hold" | "h
   return {displayMode, boost, boostMinutesLeft};
 }
 
+// The lowest setpoint the receiver can be set to (Zigbee2MQTT's exposes
+// give 5 °C). It reports a setpoint below that, 1 °C, for off: in a
+// schedule's off period, or switched off. That's the receiver's way of
+// saying it, not a temperature: its readings say target off instead, with
+// no setpoint, so no node downstream sees 1 °C.
+export const RECEIVER_SETPOINT_MIN_C = 5;
+
+export function neutralTarget(setpointC: number | null): HeatingTarget {
+  if (setpointC === null) return {setpointC: null, targetOff: null};
+  return setpointC < RECEIVER_SETPOINT_MIN_C ? {setpointC: null, targetOff: true} : {setpointC, targetOff: false};
+}
+
+// A schedule as said: a step below the minimum is off, with no setpoint.
+export function neutralSchedule(now: ScheduleNow): ScheduleNow {
+  const current = neutralTarget(now.currentSetpointC);
+  const next = neutralTarget(now.nextSetpointC);
+  return {currentSetpointC: current.setpointC, nextSetpointC: next.setpointC, nextChangeAt: now.nextChangeAt, currentOff: current.targetOff, nextOff: next.targetOff};
+}
+
 export interface Z2mHeatingState extends RequestState {
   channels: Record<HeatingChannel, ChannelReading | null>;
   online: boolean | null;
@@ -127,7 +146,7 @@ export interface Z2mHeatingState extends RequestState {
 // lastSeenAt: when Zigbee2MQTT last heard the device (its last_seen), or
 // null when it doesn't say.
 export type HeatingReading =
-  | ({kind: "observed"; channel: HeatingChannel; observedAt: string; lastSeenAt: string | null} & ChannelReading & DisplayedMode)
+  | ({kind: "observed"; channel: HeatingChannel; observedAt: string; lastSeenAt: string | null} & ChannelReading & HeatingTarget & DisplayedMode)
   // A report that changed nothing: it still says the receiver is reporting.
   | {kind: "reported"; channel: HeatingChannel; observedAt: string; lastSeenAt: string | null}
   | {kind: "availability"; channel: HeatingChannel; online: boolean; observedAt: string}
@@ -230,7 +249,7 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
     for (const channel of CHANNELS) {
       const byDay = state.schedules[channel];
       if (!byDay) continue;
-      const now = scheduledNow(byDay, at0);
+      const now = neutralSchedule(scheduledNow(byDay, at0));
       if (JSON.stringify(now) === JSON.stringify(state.scheduleSent[channel] ?? null)) continue;
       state.scheduleSent = {...state.scheduleSent, [channel]: now};
       readings.push({kind: "schedule", channel, ...now, observedAt});
@@ -328,7 +347,8 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
         heardChannel(state, channel, reading, at);
         const fresh = !state.sentSinceStart.includes(channel);
         if (fresh || !sameReading(before, reading)) {
-          readings.push({kind: "observed", channel, ...reading, ...displayedMode(reading), observedAt, lastSeenAt});
+          // Its target as the contract has it: off, not 1 °C.
+          readings.push({kind: "observed", channel, ...reading, ...neutralTarget(reading.setpointC), ...displayedMode(reading), observedAt, lastSeenAt});
           if (fresh) state.sentSinceStart = [...state.sentSinceStart, channel];
           trace("reading", fresh ? "first" : "changed", null, {channel, ...reading});
         } else {

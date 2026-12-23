@@ -39,7 +39,7 @@
 import {isObject, type MqttPublication} from "./mqtt-message";
 import {judgeReading, readingFreshness, requestArrival, sendOperation, tickRequest, type RequestSlot, type RequestTiming} from "./request-core";
 import type {TraceEntry} from "./bounded-trace";
-import {CHANNELS, displayedMode, type ChannelReading} from "./z2m-heating";
+import {CHANNELS, displayedMode, neutralTarget, type ChannelReading} from "./z2m-heating";
 import {askKey, describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingMode, type HeatingRequest, type HeatingResult, type RequestOutcomeName} from "./heating-requests";
 
 // Read back every 5 s; a send not confirmed in 30 s is sent again, 3 times in all, then failed.
@@ -105,7 +105,7 @@ function modeWrite(channel: HeatingChannel, mode: HeatingMode, setpointC: number
 }
 
 // What to send for a request, given the channel as last read: or why it can't be.
-export function writeFor(request: HeatingRequest, reading: ChannelReading | null, beforeBoost: RequestState["beforeBoost"][HeatingChannel]):
+export function writeFor(request: HeatingRequest, reading: ChannelReading | null, beforeBoost: RequestState["beforeBoost"][HeatingChannel], nowMs = Date.now()):
   {write: Record<string, unknown>; expected: Expected} | {refused: string} {
   const {channel} = request;
   const p = (name: string) => `${name}_${channel}`;
@@ -122,6 +122,18 @@ export function writeFor(request: HeatingRequest, reading: ChannelReading | null
   }
   if ("setpointC" in request) {
     return {write: {[p("occupied_heating_setpoint")]: request.setpointC}, expected: {mode: reading?.mode ?? "", hold: reading?.hold ?? false, setpointC: request.setpointC}};
+  }
+  // A hold, as this receiver can: a boost to its until, to the minute up,
+  // at most 360 (the receiver may still end it at its next schedule change).
+  if ("hold" in request) {
+    const minutes = Math.ceil((Date.parse(request.hold.until) - nowMs) / 60_000);
+    if (minutes < 1) return {refused: "the hold's until has passed"};
+    if (minutes > 360) return {refused: "the hold's until is more than 360 minutes ahead, longer than this receiver can boost"};
+    return {
+      write: {[p("system_mode")]: "emergency_heating", [p("temperature_setpoint_hold")]: 1, [p("temperature_setpoint_hold_duration")]: minutes,
+        [p("occupied_heating_setpoint")]: request.hold.setpointC},
+      expected: {mode: "emergency_heating", hold: true, setpointC: null}
+    };
   }
   if ("boost" in request) {
     return {
@@ -153,7 +165,8 @@ export function satisfies(expected: Expected, reading: ChannelReading | null, se
 export function observedOf(reading: ChannelReading | null): HeatingResult["observed"] {
   if (!reading) return null;
   const shown = displayedMode(reading);
-  return {mode: reading.mode, hold: reading.hold, holdDurationMin: reading.holdDurationMin, setpointC: reading.setpointC, ...shown};
+  // Its target as the contract has it: off, not 1 °C.
+  return {mode: reading.mode, hold: reading.hold, holdDurationMin: reading.holdDurationMin, ...neutralTarget(reading.setpointC), ...shown};
 }
 
 const getProperties = (channel: HeatingChannel) =>
@@ -184,7 +197,7 @@ export function takeRequest(state: RequestState, request: HeatingRequest, readin
     traces.push({event: "request", outcome: "refused", reason, details: {channel, id: request.id, generation: request.generation}});
     return {publications, results, traces};
   }
-  const write = writeFor(request, reading, state.beforeBoost[channel]);
+  const write = writeFor(request, reading, state.beforeBoost[channel], nowMs);
   // Taken, whether or not it can be carried out: a later one with this generation is a repeat or a conflict.
   state.lastTaken = {...state.lastTaken, [channel]: {generation: request.generation, id: request.id, ask: askKey(request)}};
   const before = state.requests[channel];

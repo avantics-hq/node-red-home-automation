@@ -36,6 +36,7 @@ import {
 } from "../lib/heating-reporting";
 import {publishingChoice} from "../lib/home-assistant-setting";
 import {commandFromResult, commandStatus, controlAsk, controlSetTopics, ownRequest, restoreCommand} from "../lib/heating-controls";
+import {heatTargetSetting, heatTo, targetChange, targetStatus} from "../lib/heating-target";
 import {asked, dryRunSetting, frostBelowSetting, frostStep, frostTemperature, hygienePolicySetting, hygieneStep, policyTraces, restorePolicy,
   type HygieneSettings, type PolicyState} from "../lib/heating-policies";
 import type {TraceEntry} from "../lib/bounded-trace";
@@ -83,6 +84,8 @@ interface ChannelNodeConfig extends NodeDef {
   hygieneEveryDays?: string | number;
   hygieneWindowStart?: string;
   hygieneWindowEnd?: string;
+  // Heat target, °C (heating): what Heat and Boost heat to with no current target; missing: 20.5.
+  heatTargetC?: string | number;
   // The frost policy (heating), °C; empty: off.
   frostBelowC?: string | number;
   // compat: lasting-defaults
@@ -129,6 +132,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       let hygieneC: number | null = null;
       let hygienePolicy: HygieneSettings | null = null;
       let frostBelowC: number | null = null;
+      let heatTargetC: number | null = null;
       const dryRun = dryRunSetting(config.dryRun);
       const area = typeof config.area === "string" ? config.area.trim() : "";
       try {
@@ -143,6 +147,8 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         // The policies: off while their settings are empty.
         hygienePolicy = spec.cylinder ? hygienePolicySetting({everyDays: config.hygieneEveryDays, start: config.hygieneWindowStart, end: config.hygieneWindowEnd}, hygieneC) : null;
         frostBelowC = spec.watchTemperature ? frostBelowSetting(config.frostBelowC) : null;
+        // Heat target (the heating node only: the hot water's setpoint is fixed by the receiver).
+        heatTargetC = spec.watchTemperature ? heatTargetSetting(config.heatTargetC) : null;
         const publish = publishingChoice(config, {publishState: false, discovery: false});
         if (publish.needsArea) publishingArea(area, true);
         broker = brokerSetting(RED, config.broker, publish.publishState);
@@ -173,7 +179,8 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         ...(state.warmupRoom ? {warmupRoom: state.warmupRoom} : {}), ...(state.scheduled !== undefined ? {scheduled: state.scheduled} : {}),
         ...(state.hygieneLastAt !== undefined ? {hygieneLastAt: state.hygieneLastAt} : {}), ...(state.cooling ? {cooling: state.cooling} : {}),
         ...(state.cylinderDay !== undefined ? {cylinderDay: state.cylinderDay} : {}), ...(state.command !== undefined ? {command: state.command} : {}),
-        ...(state.hygienePolicy ? {hygienePolicy: state.hygienePolicy} : {}), ...(state.frostPolicy ? {frostPolicy: state.frostPolicy} : {})});
+        ...(state.hygienePolicy ? {hygienePolicy: state.hygienePolicy} : {}), ...(state.frostPolicy ? {frostPolicy: state.frostPolicy} : {}),
+        ...(state.override ? {override: state.override} : {})});
       // Its report as of now: what the status and Home Assistant show.
       const shownNow = (report: ChannelReport = asReport(saved())) => shownReport(report, Date.now(), staleMs, readyAtC, frozenAfterMs);
 
@@ -207,10 +214,9 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         const room = report.rates.roomTemperatureC !== null && report.room ? `room ${report.rates.roomTemperatureC}°C at ${clock(report.room.observedAt)}` : "";
         const frozen = report.temperatureFrozen === true ? "room temperature frozen" : "";
         // What the receiver's schedule says, as its device node sent it.
-        const scheduled = spec.watchTemperature && report.rates.scheduled && report.rates.scheduled.currentSetpointC !== null
-          ? `scheduled ${report.rates.scheduled.currentSetpointC}°C` + (report.rates.scheduled.nextChangeAt && report.rates.scheduled.nextSetpointC !== null
-            ? `, ${report.rates.scheduled.nextSetpointC}°C at ${clock(report.rates.scheduled.nextChangeAt)}` : "")
-          : "";
+        // The heating's target and where it comes from: "auto: schedule 20°C, next 16:30 → 16°C".
+        // Only while it's reporting: an old target isn't shown as current.
+        const scheduled = spec.watchTemperature && report.problem === false ? targetStatus(report.target, report.rates.scheduled) : "";
         // Today's on-time and cycles, once there's any to say.
         const today = report.figures.onTodayMin === null || (report.figures.onTodayMin === 0 && !report.figures.cyclesToday) ? ""
           : `${report.figures.onTodayMin < 60 ? `${report.figures.onTodayMin}m` : `${Math.floor(report.figures.onTodayMin / 60)}h ${report.figures.onTodayMin % 60}m`} on today, ` +
@@ -221,7 +227,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         const quiet = ["off", "idle", "ok", "done"];
         const policy = [report.hygienePolicy && !quiet.includes(report.hygienePolicy.shown.state) ? `hygiene ${report.hygienePolicy.shown.state}` : "",
           report.frostPolicy && !quiet.includes(report.frostPolicy.shown.state) ? `frost ${report.frostPolicy.shown.state}` : ""].filter(Boolean).join(" · ");
-        const withCylinder = (text: string) => [text, room, cylinder, readiness, frozen, scheduled, today, policy, command].filter(Boolean).join(" · ");
+        const withCylinder = (text: string) => [text, scheduled, room, cylinder, readiness, frozen, today, policy, command].filter(Boolean).join(" · ");
         if (report.problem === true) {
           node.status({fill: "red", shape: "ring", text: withCylinder(report.online === false ? "offline" : "not reporting") + reported});
         } else if (report.problem === null) {
@@ -358,17 +364,29 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       function takeControl(msg: InputMessage, send: Send): boolean {
         // Only from its Broker: by wire, a set topic is refused before here.
         if (!lifecycle.broker || typeof msg.topic !== "string" || !controlSetTopics(publishing).includes(msg.topic)) return false;
-        const control = controlAsk(publishing, msg.topic, msg.payload);
+        const shown = shownNow();
+        const heatC = heatTargetC === null ? null : heatTo(shown.target, heatTargetC);
+        const control = controlAsk(publishing, msg.topic, msg.payload, heatC);
         if (!control) return false;
-        if ("refused" in control) {
-          tell("control-refused", `a ${spec.label.toLowerCase()} control was refused: ${control.refused}`, "control refused", {topic: msg.topic});
+        // A Target change: a request by mode, or refused (heating off, no end known).
+        const asked = "target" in control ? targetChange(control.target, shown.target, shown.rates.scheduled, Date.now()) : control;
+        if ("refused" in asked) {
+          tell("control-refused", `a ${spec.label.toLowerCase()} control was refused: ${asked.refused}`, "control refused", {topic: msg.topic});
           return true;
         }
+        const ask = asked.ask;
         const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined, now) => {
-          const own = ownRequest(spec.channel, node.id, control.ask, restoreCommand(state?.command), now.getTime(), now.toISOString());
-          return {state: {...(state ?? {}), command: own.command}, request: own.request, traces: own.traces};
+          const next: Partial<ChannelReport> = {...(state ?? {})};
+          const own = ownRequest(spec.channel, node.id, ask, restoreCommand(next.command), now.getTime(), now.toISOString());
+          next.command = own.command;
+          // A hold or a heating boost: its target and end, for the Target while it runs.
+          if ("hold" in ask) next.override = {setpointC: ask.hold.setpointC, until: ask.hold.until, kind: "hold"};
+          else if ("boost" in ask && ask.boost.setpointC !== undefined) {
+            next.override = {setpointC: ask.boost.setpointC, until: new Date(now.getTime() + ask.boost.minutes * 60_000).toISOString(), kind: "boost"};
+          }
+          return {state: next, request: own.request as Record<string, unknown> | null, traces: own.traces};
         });
-        send([null, {topic: spec.name, payload: result.state.command!.request, heating: result.request}]);
+        if (result.request) send([null, {topic: spec.name, payload: result.state.command!.request, heating: result.request}]);
         settle(send, asReport(result.state));
         return true;
       }

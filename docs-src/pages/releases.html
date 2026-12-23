@@ -32,6 +32,18 @@
 <div class="code-block"><div class="code-label"><span>Terminal · from your Node-RED user directory</span></div><pre><code>npm install @avantics/node-red-home-automation@&lt;version&gt;</code></pre></div>
 <p>Each <a href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub Release</a> also attaches the package tarball and its SHA-256 checksum, which <strong>Manage palette → Install → Upload module</strong> accepts.</p>
 </section>
+<section id="v8"><h2>Version 8</h2>
+<h3>8.0: in progress</h3>
+<p><strong>Changed (breaking):</strong> two heating node entities in Home Assistant change, with no alias for the old ones. <strong>Setpoint</strong> (from 7.9) is now <strong>Target</strong>, a new entity (<code>number.&lt;area&gt;_heating_target</code>), and <strong>Scheduled setpoint</strong> (from 7.8) is removed: the Target shows the schedule’s step on auto. The node clears their old entries from Home Assistant itself; dashboard cards and automations that name them stop working until changed. See <a href="#upgrade-8">When you upgrade from 7.x</a>.</p>
+<ul>
+<li><strong>Heating Target:</strong> the heating node’s Setpoint control becomes one thermostat-style <strong>Target</strong>: what the heating aims for now, by mode (on auto the schedule’s current step, in heat the receiver’s setpoint, in a boost or hold its setpoint, off blank), never a device’s own value. Changing it on auto asks for a neutral <code>hold</code> until the schedule’s next change, which the zigbee2mqtt heating node sets as a boost to then; in heat, heat at it. A new <strong>Heat target</strong> setting (20.5 °C unless changed) is what Heat and Boost heat to with no current target. The zigbee2mqtt heating node says the receiver’s 1 °C off period as a neutral target off (<code>targetOff</code>), in its readings and schedule, so the Target is blank then and the status says <code>off by schedule</code>.</li>
+</ul>
+<h3 id="upgrade-8">When you upgrade from 7.x</h3>
+<ul>
+<li><strong>Setpoint is now Target.</strong> In dashboard cards and automations, replace the heating node’s Setpoint number with its <strong>Target</strong> number. Setting it now asks by mode: on auto it holds the new target until the schedule’s next change, rather than setting a value the node kept for Heat and Boost. The editor’s <strong>Heat target</strong> setting (20.5 °C unless changed) is what Heat and Boost heat to when there’s no current target.</li>
+<li><strong>Scheduled setpoint is removed.</strong> Use the <strong>Target</strong>, which is the schedule’s current step while the receiver is on auto (blank in an off period), and <strong>Next schedule change</strong>, which is unchanged.</li>
+</ul>
+</section>
 <section id="v7"><h2>Version 7</h2>
 <h3>7.10: hygiene and frost policies</h3>
 <p>Nothing to migrate from 7.9. The new policies are off until their settings are filled in, and in dry run until that is turned off.</p>
