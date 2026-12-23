@@ -14,7 +14,9 @@
 
 import {refusal, type TraceEntry} from "./bounded-trace";
 import {cleared, raised, severitySetting, type Alert, type AlertSeverity, type AlertSubject} from "./alert";
-import type {LeakReading} from "./z2m-sensor";
+
+// A leak sensor's reading, from any sensor's device node.
+export type LeakReading = "wet" | "dry" | "unavailable";
 
 export interface LeakConfig {
   id: string;

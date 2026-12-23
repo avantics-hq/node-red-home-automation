@@ -22,6 +22,7 @@
 // - availability is {"state": "online" | "offline"} on
 //   <base>/<name>/availability, retained.
 
+import type {LeakReading} from "./leak";
 import type {TraceEntry} from "./bounded-trace";
 import type {ContactReading} from "./contact";
 import {isObject, parsedPayload} from "./mqtt-message";
@@ -68,7 +69,6 @@ export interface ContactOutput {
   payload: ContactReading;
 }
 
-export type LeakReading = "wet" | "dry" | "unavailable";
 
 // For the leak policy (output 3 too).
 export interface LeakOutput {

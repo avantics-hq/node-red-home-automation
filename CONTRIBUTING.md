@@ -173,6 +173,15 @@ That loop is `lib/request-core.ts`, pure and with no device knowledge. Use it ra
 The backlighting controller runs on it. The cover, receiver, display, source and activity lighting controllers still
 have their own copies; move each across when it is next changed.
 
+## Generic logic and device modules
+
+Generic logic (policies, controllers, the heating and hot water nodes) depends on neutral contracts, never on a
+device's module, so a second device family plugs in without changing it. A device module is named after its family:
+`z2m-`, `shelly-`, `wled`, `esphome-` (and ESPHome's `apollo-` and `everything-presence-`), `sony-`, `denon-`,
+`broadlink-` or `awair-`. `test/device-boundary.test.ts` treats every other `lib/` and `nodes/` module as generic, and
+fails when one imports a device module, or one device family imports another's. Put a shared reading shape or
+constant in a neutral module the device modules import. A new family gets its prefix in the test.
+
 ## Local checks
 
 Install dependencies and run the same package checks used by CI:

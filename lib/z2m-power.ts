@@ -14,6 +14,7 @@
 // the device; availability is {"state": "online" | "offline"} on
 // <base>/<name>/availability, retained.
 
+import type {PowerMeterReading} from "./power-reading";
 import type {TraceEntry} from "./bounded-trace";
 import {isObject, parsedPayload, type MqttPublication} from "./mqtt-message";
 
@@ -40,12 +41,6 @@ export interface Z2mPowerMessage {
   power?: unknown;
 }
 
-// The fixed neutral reading: msg.power.
-export interface PowerReading {
-  kind: "observed";
-  watts: number;
-  observedAt: string;
-}
 
 export function normaliseZ2mPowerConfig(config: {baseTopic?: unknown; friendlyName?: unknown}): Z2mPowerConfig {
   const baseTopic = String(config.baseTopic ?? "").trim().replace(/^\/+|\/+$/g, "") || "zigbee2mqtt";
@@ -74,7 +69,7 @@ export function transitionZ2mPower(
   };
   const topics = z2mPowerTopics(config);
   const publications: MqttPublication[] = [];
-  const readings: Array<{power: PowerReading}> = [];
+  const readings: Array<{power: PowerMeterReading}> = [];
   const traces: TraceEntry[] = [];
   const trace = (event: string, outcome: string, reason: string | null = null, details: Record<string, unknown> = {}) => {
     traces.push({event, outcome, reason, details});

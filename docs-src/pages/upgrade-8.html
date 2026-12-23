@@ -30,6 +30,15 @@
 <li><strong>Settings a flow saved before they existed.</strong> A node saved without a setting it has now (a scene’s End below, a receiver’s retries, say) still reads it as its default.</li>
 </ul>
 </section>
+<section id="going-back"><h2>Going back to 7.x</h2>
+<p>Because each step above is made on 7.x first, flows that run on 8.0 also run on 7.x. To go back:</p>
+<ol class="step-list">
+<li><strong>Stop Node-RED and install 7.10.0.</strong><p>In your Node-RED user directory, run <code>npm install @avantics/node-red-home-automation@7.10.0</code>. The palette manager installs only the newest version.</p></li>
+<li><strong>Restore the context folder you copied</strong>, with a persistent store only.<p>Put back the copy from before the upgrade: state 8.0 saved isn’t meant for 7.x. Without a copy, each node starts as it does with nothing saved. Then start Node-RED.</p></li>
+<li><strong>Change the heating entities back in Home Assistant.</strong><p>7.x announces the heating node’s <b>Setpoint</b> and <b>Scheduled setpoint</b> again, so dashboard cards and automations changed to use <b>Target</b> need changing back. 7.x doesn’t know the Target, so it doesn’t clear it: if Home Assistant still shows it, delete it there.</p></li>
+</ol>
+<p>Nothing 8.0 removed is needed on 7.x: what 7.x still accepts, your flows no longer use.</p>
+</section>
 <section id="saved-state"><h2>With a persistent context store</h2>
 <p>If Node-RED keeps node context on disk (<code>contextStorage</code> in its settings), 8.0 no longer reads some runtime state saved by much older versions: a room’s light holds and manual markers from before 6.1, activity lighting’s applied lights, a receiver’s volumes saved before 5.0, and requests that were pending. Each starts again as a node does with nothing saved: a light may be released, or a request asked for again. Nothing is sent that wasn’t asked for.</p>
 </section>

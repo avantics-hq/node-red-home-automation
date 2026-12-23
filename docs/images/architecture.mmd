@@ -16,7 +16,17 @@ flowchart TB
   end
   subgraph Cov[Covers]
     GRP[cover-group]
+    COMF[cover-comfort-policy]
     COV[cover-controller]
+  end
+  subgraph Heat[Heating and hot water]
+    HEAT["house-heating<br/>(frost protection)"]
+    HW["house-hot-water<br/>(hygiene)"]
+  end
+  subgraph Alerts[Alerts]
+    WATCH[leak / open-too-long /<br/>appliance-finished /<br/>device-health policies]
+    HUB[alerts hub]
+    NTFY[ntfy]
   end
   subgraph Act[Theatre activities]
     CON[theatre-state-contract]
@@ -36,10 +46,14 @@ flowchart TB
     IR[broadlink-ir]
     DEN[denon-avr]
     ZS[z2m-sensor /<br/>ESPHome sensors]
+    RD[Awair / Shelly temperature /<br/>ESPHome readings]
+    ZH[z2m-heating]
+    NH[z2m-network-health]
   end
+  HIST[(Your history store,<br/>such as InfluxDB)]
   BROKER[(MQTT broker)]
   HA[Home Assistant: the panel<br/>shows state, sends set messages]
-  DEV[(Devices: Zigbee2MQTT lights, covers, sensors and plugs,<br/>Shelly switches, covers and meters,<br/>a WLED TV backlight)]
+  DEV[(Devices: Zigbee2MQTT lights, covers, sensors, plugs<br/>and heating receiver, Shelly switches, covers and meters,<br/>a WLED TV backlight)]
   LAN[(TV, receiver and IR blaster,<br/>on their local APIs)]
   AV[(Your source<br/>transports)]
 
@@ -56,6 +70,21 @@ flowchart TB
   SCENE -. pause .-> MOT
   ZP -- power: End below --> SCENE
   GRP --> COV
+  COMF -- comfort positions --> COV
+  RD -- temperature readings --> COMF
+
+  HEAT <-- neutral heating requests;<br/>readings, and results from a fresh read-back --> ZH
+  HW <-- neutral heating requests;<br/>readings, and results from a fresh read-back --> ZH
+  RD -- room temperature --> HEAT
+  RD -- cylinder temperature --> HW
+  HEAT -- readings, results, policy decisions --> HIST
+  HW -- readings, results, policy decisions --> HIST
+
+  ZS -- leak and contact --> WATCH
+  ZP -- power --> WATCH
+  NH -- device health --> WATCH
+  WATCH -- alerts --> HUB
+  HUB --> NTFY
   COV -. moving: pause .-> MOT
 
   ROOM <-- neutral light commands and readings --> ZL
@@ -86,5 +115,7 @@ flowchart TB
   Room <-- set topics in, retained state and discovery out --> BROKER
   Cov <-- set topics in, retained state and discovery out --> BROKER
   Act <-- requests in, retained state and discovery out --> BROKER
+  Heat <-- set topics in, retained state and discovery out --> BROKER
+  Alerts -- retained state and discovery out --> BROKER
   BROKER <-- device topics --> DEV
   BROKER <-. entity state and set messages .-> HA
