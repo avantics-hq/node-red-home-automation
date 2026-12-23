@@ -1013,7 +1013,7 @@ test("the heating write path: a Home Assistant control on the heating node becom
   await settle();
   const requests = (heating.sent.slice(sentBefore) as Array<Array<Record<string, unknown> | null>>).map((envelope) => envelope[1]).filter(Boolean) as Array<{heating: Record<string, unknown>}>;
   assert.equal(requests.length, 1);
-  assert.deepEqual({...requests[0]!.heating, id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", boost: {minutes: 30, setpointC: 20.5}});
+  assert.deepEqual({...requests[0]!.heating, id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", origin: "control", boost: {minutes: 30, setpointC: 20.5}});
   assert.match((heating.statuses.at(-1) as {text: string}).text, /boost 30 min at 20.5°C: requested/);
   // Wired into the device node: one set, as Zigbee2MQTT documents it.
   const answered = await receive<Array<Array<Record<string, unknown>> | null>>(device, requests[0]!);
@@ -1075,7 +1075,7 @@ test("the hot water hygiene policy on the node: at the window's start a boost re
   t.mock.timers.tick(30 * 60_000);
   collect(water.sent.slice(before));
   assert.equal(requests.length, 1);
-  assert.deepEqual({...requests[0], id: "?", generation: "?"}, {kind: "request", channel: "water", id: "?", generation: "?", boost: {minutes: 60}});
+  assert.deepEqual({...requests[0], id: "?", generation: "?", reason: "?"}, {kind: "request", channel: "water", id: "?", generation: "?", origin: "hygiene", reason: "?", boost: {minutes: 60}});
   assert.equal(state("house", "hygiene-policy"), "boosting");
   assert.match((water.statuses.at(-1) as {text: string}).text, /hygiene boosting · boost 60 min: requested/);
   // The dry run node said what it would do, and sent nothing.
@@ -1091,7 +1091,7 @@ test("the hot water hygiene policy on the node: at the window's start a boost re
   collect(await receive(water, {source: "temperature", payload: 60.5, unit: "celsius", observedAt: now()}));
   assert.deepEqual([state("house", "hygiene-policy"), state("house", "hygiene-due")], ["done", "OFF"]);
   // Reached during its own boost: that boost ended, once; then nothing more.
-  assert.deepEqual(requests.slice(1).map((request) => ({...request, id: "?", generation: "?"})), [{kind: "request", channel: "water", id: "?", generation: "?", endBoost: true}]);
+  assert.deepEqual(requests.slice(1).map((request) => ({...request, id: "?", generation: "?", reason: "?"})), [{kind: "request", channel: "water", id: "?", generation: "?", origin: "hygiene", reason: "?", endBoost: true}]);
   collect(await receive(water, reading(false, false)));
   assert.equal(requests.length, 2, "done: not renewed");
   // Every decision traced.
@@ -1118,7 +1118,7 @@ test("frost protection on the heating node: from the room sensor below the floor
   assert.equal(state("house"), "ok");
   const sent = await receive<Array<{heating: Record<string, unknown>} | null>>(heating, {source: "temperature", payload: 6.5, unit: "celsius", observedAt: new Date().toISOString()});
   const requests = sent.map((envelope) => envelope[1]).filter(Boolean).map((msg) => msg!.heating);
-  assert.deepEqual(requests.map((request) => ({...request, id: "?", generation: "?"})), [{kind: "request", channel: "heat", id: "?", generation: "?", boost: {minutes: 60, setpointC: 8}}]);
+  assert.deepEqual(requests.map((request) => ({...request, id: "?", generation: "?", reason: "?"})), [{kind: "request", channel: "heat", id: "?", generation: "?", origin: "frost", reason: "?", boost: {minutes: 60, setpointC: 8}}]);
   assert.equal(state("house"), "boosting");
   assert.ok(traces(heating).some((entry) => entry.event === "frost-policy" && entry.outcome === "asked"));
 });
@@ -1198,12 +1198,12 @@ test("the heating node's Target: in auto a change is a hold until the schedule's
   assert.equal(requests().length, 0);
   assert.ok(heating.warnings.some((warning) => /boost needs the channel on: it's off/.test(String(warning))));
   await press("mode", "heat");
-  assert.deepEqual({...requests().at(-1), id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", mode: "heat", setpointC: 20.5});
+  assert.deepEqual({...requests().at(-1), id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", origin: "control", mode: "heat", setpointC: 20.5});
   // Manual heat at 20.5: the Target is it; a change asks heat at the new one.
   await report({system_mode_heat: "heat", temperature_setpoint_hold_heat: true, occupied_heating_setpoint_heat: 20.5});
   assert.equal(target(), "20.5");
   await press("target", "21.5");
-  assert.deepEqual({...requests().at(-1), id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", mode: "heat", setpointC: 21.5});
+  assert.deepEqual({...requests().at(-1), id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", origin: "control", mode: "heat", setpointC: 21.5});
   // Auto with a schedule: 20 °C now, 16 °C from 16:30. A change is a hold until 16:30.
   await report({system_mode_heat: "heat", temperature_setpoint_hold_heat: false, occupied_heating_setpoint_heat: 20,
     weekly_schedule_heat: {days: ["Sunday"], transitions: [{heating_setpoint: 20, time: 360}, {heating_setpoint: 16, time: 990}]}});
@@ -1211,7 +1211,7 @@ test("the heating node's Target: in auto a change is a hold until the schedule's
   assert.match((heating.statuses.at(-1) as {text: string}).text, /auto: schedule 20°C, next 16:30 → 16°C/);
   await press("target", "22");
   const hold = requests().at(-1)!;
-  assert.deepEqual({...hold, id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", hold: {setpointC: 22, until: new Date(2026, 11, 20, 16, 30).toISOString()}});
+  assert.deepEqual({...hold, id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", origin: "control", hold: {setpointC: 22, until: new Date(2026, 11, 20, 16, 30).toISOString()}});
   // The zigbee2mqtt heating node sets it as a boost of the minutes to 16:30 (270), at 22 °C.
   const before = broker.published.length;
   await receive(device, {heating: hold});
@@ -1255,4 +1255,25 @@ test("frost doesn't act on a room sensor reading more than 2 hours old, even wit
   const water = new Constructor(config);
   t.after(() => close(water));
   assert.equal((water.context().get("state") as {hygienePolicy: {state: {missedWindows: number}}}).hygienePolicy.state.missedWindows, 0);
+});
+
+test("a policy's decisions are events on the first output, on change only, dry run's included", async (t) => {
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: Date.parse("2026-12-23T03:00:00.000Z")});
+  const heating = new (runtime(registerHeating).Constructor)({id: "heating-events", frostBelowC: "7"});
+  t.after(() => close(heating));
+  const events = () => (heating.sent as Array<unknown>).flatMap((envelope) => Array.isArray(envelope) ? [envelope[0]] : [envelope])
+    .filter((msg): msg is {heating: Record<string, unknown>} => !!msg && (msg as {heating?: {kind?: unknown}}).heating?.kind === "policy").map(({heating: event}) => event);
+  const room = async (payload: number) => {
+    const sent = await receive<unknown>(heating, {source: "temperature", payload, unit: "celsius", observedAt: new Date().toISOString()});
+    (heating.sent as unknown[]).push(...sent);
+  };
+  await room(9);
+  await room(9.5);
+  await room(6);
+  await room(5.5);
+  await room(8.5);
+  assert.deepEqual(events().map(({policy, channel, from, to}) => [policy, channel, from, to]),
+    [["frost", "heat", null, "ok"], ["frost", "heat", "ok", "would boost"], ["frost", "heat", "would boost", "ok"]]);
+  assert.match(String(events()[1]!.reason), /dry run: would boost heating to 8°C/);
+  assert.equal(typeof events()[0]!.at, "string");
 });

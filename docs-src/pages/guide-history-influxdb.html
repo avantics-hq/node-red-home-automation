@@ -19,13 +19,15 @@
 <li><strong>Give it the token.</strong><p>Set its <strong>Authentication</strong> to <i>bearer authentication</i> and paste the API token as the token. Node-RED keeps it in the node’s credentials, not in the flow, so it isn’t in an export.</p></li>
 <li><strong>Deploy.</strong><p>Line protocol’s status shows the last reading it shaped. A wrong URL or token shows on <strong>Say failed writes</strong>, with a warning in the debug sidebar.</p></li>
 </ol>
-<p>The heating and hot water nodes pass on the same values, one channel each. The example takes them from the zigbee2mqtt heating node because only it passes on a report that changed nothing, which the gaps between reports need.</p></section>
+<p>The heating and hot water nodes pass on the same values, one channel each. The example takes them from the zigbee2mqtt heating node because only it passes on a report that changed nothing, which the gaps between reports need. The heating and hot water nodes in the example send their policies’ decisions only, through <strong>Policy decisions only</strong>, a switch node: set their policies there, or wire your own heating and hot water nodes’ first outputs into that switch.</p></section>
 <section id="points"><h2>What it writes</h2>
-<p>Every point is tagged <code>channel</code> (<code>heat</code> or <code>water</code>) and <code>node</code> (the sending node’s <code>msg.topic</code>: the receiver’s friendly name). Times are the reading’s <code>observedAt</code>.</p>
+<p>Every point is tagged <code>channel</code> (<code>heat</code> or <code>water</code>) and <code>node</code> (the sending node’s <code>msg.topic</code>: the receiver’s friendly name, or <code>heating</code> and <code>hot-water</code> for a policy’s decision). Times are the reading’s <code>observedAt</code>, or a decision’s <code>at</code>. What’s filtered and grouped by is a tag, a handful of values each, so the number of series stays small; ids, reasons and values are fields.</p>
 <div class="table-wrap" role="region" aria-label="Measurements and fields; scroll horizontally on a phone" tabindex="0"><table><caption>Measurements and fields</caption><thead><tr><th scope="col">Measurement</th><th scope="col">Fields</th><th scope="col">When</th></tr></thead><tbody>
 <tr><td><code>heating</code></td><td><code>temperatureC</code>, <code>setpointC</code> (floats), <code>mode</code> (a string), <code>running</code> (<code>1</code> on, <code>0</code> off)</td><td>Each change of a channel’s readings. A value the receiver doesn’t have is left out, not written as zero.</td></tr>
 <tr><td><code>heating_report</code></td><td><code>reported</code> (<code>1</code>)</td><td>Every report, changed or not, so the gaps between reports can be queried.</td></tr>
 <tr><td><code>heating_availability</code></td><td><code>online</code> (<code>1</code> or <code>0</code>)</td><td>The receiver going online or offline.</td></tr>
+<tr><td><code>heating_command</code></td><td>Tags <code>origin</code> (<code>control</code>, <code>hygiene</code>, <code>frost</code> or <code>flow</code>), <code>ask</code> (<code>mode</code>, <code>setpoint</code>, <code>boost</code>, <code>hold</code> or <code>endBoost</code>) and <code>outcome</code>; fields <code>id</code>, <code>request</code> (in words), <code>reason</code> (why it failed or was refused), <code>requestReason</code> (why it was asked), <code>attempt</code>, <code>observedMode</code> and <code>observedSetpointC</code> (as read back)</td><td>Each result of a <a href="contract-heating-requests.html">request</a>: sent, sent again, confirmed, failed, superseded or refused.</td></tr>
+<tr><td><code>heating_policy</code></td><td>Tags <code>policy</code> (<code>hygiene</code> or <code>frost</code>) and <code>state</code> (the new one); fields <code>from</code> and <code>reason</code></td><td>Each change of a policy’s state, dry run’s <code>would boost</code> included, from the heating and hot water nodes.</td></tr>
 </tbody></table></div>
 <p><code>mode</code> is a field, not a tag. It is the receiver’s state at a moment, read as a value (a Grafana state timeline shows it directly). As a tag, every change of mode would start a new series, splitting the temperature history into pieces.</p>
 <p>The function works for any of the package’s neutral readings: change its <code>READING</code> line from <code>"heating"</code> to the reading’s name in <code>msg</code>. Numbers become floats, true and false become 1 and 0, and text becomes a string field.</p></section>
@@ -58,6 +60,30 @@ from(bucket: &quot;home&quot;)
   |&gt; map(fn: (r) =&gt; ({r with _value: float(v: r.elapsed) / 60.0}))
   |&gt; aggregateWindow(every: 1d, fn: max, createEmpty: false, timeSrc: &quot;_start&quot;)</code></pre></div>
 </section>
+<section id="commands"><h2>Ask what the heating did, and why</h2><p>With <code>heating_command</code> and <code>heating_policy</code> points, Flux in InfluxDB’s <i>Data Explorer</i> (or a Grafana panel) answers what was asked of the receiver, by whom, and what came of it. Replace <code>home</code> with your bucket.</p>
+<div class="code-block"><div class="code-label"><span>Flux · a command timeline, by origin</span></div><pre><code>from(bucket: "home")
+  |&gt; range(start: -7d)
+  |&gt; filter(fn: (r) =&gt; r._measurement == "heating_command" and r._field == "request")
+  |&gt; group(columns: ["origin"])
+  |&gt; keep(columns: ["_time", "origin", "channel", "ask", "outcome", "_value"])</code></pre></div>
+<div class="code-block"><div class="code-label"><span>Flux · failed or refused commands, with why</span></div><pre><code>from(bucket: "home")
+  |&gt; range(start: -30d)
+  |&gt; filter(fn: (r) =&gt; r._measurement == "heating_command" and (r.outcome == "failed" or r.outcome == "refused"))
+  |&gt; filter(fn: (r) =&gt; r._field == "reason")
+  |&gt; keep(columns: ["_time", "channel", "origin", "ask", "outcome", "_value"])</code></pre></div>
+<div class="code-block"><div class="code-label"><span>Flux · hygiene runs per week</span></div><pre><code>from(bucket: "home")
+  |&gt; range(start: -12w)
+  |&gt; filter(fn: (r) =&gt; r._measurement == "heating_policy" and r.policy == "hygiene" and r.state == "done" and r._field == "reason")
+  |&gt; aggregateWindow(every: 1w, fn: count, createEmpty: true)</code></pre></div>
+<div class="code-block"><div class="code-label"><span>Flux · frost activations</span></div><pre><code>from(bucket: "home")
+  |&gt; range(start: -90d)
+  |&gt; filter(fn: (r) =&gt; r._measurement == "heating_policy" and r.policy == "frost" and r._field == "reason")
+  |&gt; filter(fn: (r) =&gt; r.state == "boosting" or r.state == "would boost")</code></pre></div>
+<div class="code-block"><div class="code-label"><span>Flux · dry run: what a policy would have done</span></div><pre><code>from(bucket: "home")
+  |&gt; range(start: -7d)
+  |&gt; filter(fn: (r) =&gt; r._measurement == "heating_policy" and r.state == "would boost" and r._field == "reason")
+  |&gt; keep(columns: ["_time", "policy", "channel", "_value"])</code></pre></div>
+<p>A week in dry run, then the last query, shows what a policy would have done before you let it.</p></section>
 <section id="alternatives"><h2>Other ways to write</h2>
 <p><strong>node-red-contrib-influxdb</strong> adds InfluxDB nodes to the palette and can write the same measurements, fields and tags. It is a separate install, which this example avoids. Shape the reading the same way, as an object of fields and an object of tags.</p></section>
 <p class="caption">Sources: examples/Keep a history in InfluxDB.json, test/example-history.test.ts, the zigbee2mqtt heating node’s reading contract.</p>

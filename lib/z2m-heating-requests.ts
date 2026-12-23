@@ -40,7 +40,7 @@ import {isObject, type MqttPublication} from "./mqtt-message";
 import {judgeReading, readingFreshness, requestArrival, sendOperation, tickRequest, type RequestSlot, type RequestTiming} from "./request-core";
 import type {TraceEntry} from "./bounded-trace";
 import {CHANNELS, displayedMode, neutralTarget, type ChannelReading} from "./z2m-heating";
-import {askKey, describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingMode, type HeatingRequest, type HeatingResult, type RequestOutcomeName} from "./heating-requests";
+import {askKey, askKind, describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingMode, type AskKind, type HeatingOrigin, type HeatingRequest, type HeatingResult, type RequestOutcomeName} from "./heating-requests";
 
 // Read back every 5 s; a send not confirmed in 30 s is sent again, 3 times in all, then failed.
 export const REQUEST_TIMING: RequestTiming = {confirmationTimeoutMs: 30_000, pollMs: 5_000, maxAttempts: 3};
@@ -64,6 +64,10 @@ export interface ChannelRequest extends RequestSlot<"set"> {
   readAt: number | null;
   // Whether the receiver has answered a read-back of this request.
   answered: boolean;
+  // Who asked, and why: carried into its results.
+  origin?: HeatingOrigin;
+  requestReason?: string | null;
+  ask?: AskKind;
   // A hold's or boost's end (ms): its minutes are worked out again from it on
   // every send, so a send after a gap never runs past it.
   endsAt?: number | null;
@@ -194,7 +198,8 @@ export function takeRequest(state: RequestState, request: HeatingRequest, readin
   const {channel} = request;
   const words = describeRequest(request);
   const result = (outcome: RequestOutcomeName, reason: string | null, extra: Partial<HeatingResult> = {}): HeatingResult =>
-    ({kind: "result", channel, id: request.id, generation: request.generation, request: words, outcome, reason, attempt: null, observed: null, observedAt, ...extra});
+    ({kind: "result", channel, id: request.id, generation: request.generation, request: words, outcome, reason, origin: request.origin, requestReason: request.reason,
+      ask: askKind(request), attempt: null, observed: null, observedAt, ...extra});
   const last = state.lastTaken[channel];
   const arrival = requestArrival(last ? {generation: last.generation, requestId: last.id} : null, request.generation, request.id, last?.ask === askKey(request));
   if (arrival === "duplicate") {
@@ -212,7 +217,8 @@ export function takeRequest(state: RequestState, request: HeatingRequest, readin
   state.lastTaken = {...state.lastTaken, [channel]: {generation: request.generation, id: request.id, ask: askKey(request)}};
   const before = state.requests[channel];
   if (before) {
-    results.push({...result("superseded", "newer-request"), id: before.id, generation: before.generation, request: before.request});
+    results.push({...result("superseded", "newer-request"), id: before.id, generation: before.generation, request: before.request,
+      origin: before.origin ?? "flow", requestReason: before.requestReason ?? null, ask: before.ask ?? null});
     traces.push({event: "request", outcome: "superseded", reason: null, details: {channel, id: before.id, by: request.id}});
   }
   if ("refused" in write) {
@@ -222,7 +228,7 @@ export function takeRequest(state: RequestState, request: HeatingRequest, readin
     return {publications, results, traces};
   }
   const carried: ChannelRequest = {pending: null, lastAttempt: 0, id: request.id, generation: request.generation, request: words, write: write.write,
-    properties: getProperties(channel), expected: write.expected, readAt: null, answered: false,
+    properties: getProperties(channel), expected: write.expected, readAt: null, answered: false, origin: request.origin, requestReason: request.reason, ask: askKind(request),
     endsAt: "hold" in request ? Date.parse(request.hold.until) : "boost" in request ? nowMs + request.boost.minutes * 60_000 : null};
   sendOperation(carried, "set", 1, nowMs, REQUEST_TIMING, () => publications.push({topic: topics.set, payload: JSON.stringify(write.write)}));
   state.requests = {...state.requests, [channel]: carried};
@@ -246,7 +252,8 @@ export function tickRequests(state: RequestState, readings: Record<HeatingChanne
     const carried = state.requests[channel];
     if (!carried) continue;
     const result = (outcome: RequestOutcomeName, reason: string | null, extra: Partial<HeatingResult> = {}): HeatingResult =>
-      ({kind: "result", channel, id: carried.id, generation: carried.generation, request: carried.request, outcome, reason, attempt: carried.lastAttempt,
+      ({kind: "result", channel, id: carried.id, generation: carried.generation, request: carried.request, outcome, reason,
+        origin: carried.origin ?? "flow", requestReason: carried.requestReason ?? null, ask: carried.ask ?? null, attempt: carried.lastAttempt,
         observed: null, observedAt, ...extra});
     const heard = state.heardAt[channel];
     // Only what the receiver said after the read-back went: never its cached state.
@@ -320,6 +327,7 @@ export function dropOverdue(state: RequestState, nowMs: number, observedAt: stri
     if (!carried?.pending || nowMs < carried.pending.deadlineAt) continue;
     state.requests = withoutChannel(state.requests, channel);
     results.push({kind: "result", channel, id: carried.id, generation: carried.generation, request: carried.request, outcome: "failed",
+      origin: carried.origin ?? "flow", requestReason: carried.requestReason ?? null, ask: carried.ask ?? null,
       reason: "Node-RED was down", attempt: carried.lastAttempt, observed: null, observedAt});
   }
   return results;

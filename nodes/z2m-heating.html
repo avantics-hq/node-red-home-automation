@@ -108,7 +108,8 @@
     unless its deadline passed while Node-RED was down: then it's dropped with a failed result, never sent late. A hold or
     boost sent again has its minutes worked out from its end.
     What becomes of each goes out on the channel's output: <code>msg.heating = {kind: "result", channel, id, generation,
-    request, outcome, reason, attempt, observed, observedAt}</code>, <code>outcome</code> one of <code>sent</code>,
+    request, outcome, reason, origin, requestReason, ask, attempt, observed, observedAt}</code> (<code>origin</code> and
+    <code>requestReason</code>: the request's <code>origin</code>, a flow's without one, and its <code>reason</code>), <code>outcome</code> one of <code>sent</code>,
     <code>retry</code>, <code>confirmed</code>, <code>failed</code> (<code>reason</code> <code>read-back-differs</code> or
     <code>no-read-back</code>), <code>superseded</code> or <code>refused</code>, and <code>observed</code> the channel as read
     back. A request that isn't valid is refused: its status says <code>request refused</code>, with a warning once per deploy,

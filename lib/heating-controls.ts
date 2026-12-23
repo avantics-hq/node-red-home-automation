@@ -10,7 +10,7 @@
 import type {TraceEntry} from "./bounded-trace";
 import {discoveryEntry, type PublishingDevice, type RetainedText} from "./publishing-node";
 import {homeTopic} from "./topic-names";
-import {describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingResult} from "./heating-requests";
+import {describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingOrigin, type HeatingResult} from "./heating-requests";
 
 // The Boost buttons, in minutes.
 export const BOOST_BUTTONS = [30, 60] as const;
@@ -116,10 +116,12 @@ export function controlAsk(config: ControlsConfig, setTopic: string, payload: un
 
 // A request of the node's own: a generation newer than any it gave
 // before, and than any before a restart that lost its context (the time).
-export function ownRequest(channel: HeatingChannel, nodeId: string, ask: HeatingAsk, last: CommandRecord | null, nowMs: number, at: string) {
+// origin and reason: who asked, and why (a control, or a policy with its reason).
+export function ownRequest(channel: HeatingChannel, nodeId: string, ask: HeatingAsk, last: CommandRecord | null, nowMs: number, at: string,
+  origin: HeatingOrigin = "control", reason: string | null = null) {
   const generation = Math.max((last?.generation ?? 0) + 1, nowMs);
   const id = `${nodeId}-${generation}`;
-  const request = {kind: "request", channel, id, generation, ...ask};
+  const request = {kind: "request", channel, id, generation, origin, ...(reason ? {reason} : {}), ...ask};
   const command: CommandRecord = {id, request: describeRequest(ask), outcome: "requested", reason: null, at, generation};
   const traces: TraceEntry[] = [{event: "control", outcome: "requested", reason: null, details: {request: command.request, id}}];
   return {request, command, traces};
