@@ -40,7 +40,26 @@ export type HeatingAsk =
   | {hold: {setpointC: number; until: string}}
   | {endBoost: true};
 
-export type HeatingRequest = {channel: HeatingChannel; id: string; generation: number} & HeatingAsk;
+// Who asked, and why: a Home Assistant control, a policy, or a flow wired
+// in by a user (a request without an origin). Carried into its results, so
+// a result says what it answers.
+export type HeatingOrigin = "control" | "hygiene" | "frost" | "flow";
+
+// What a request asks, in a word: for a result, and a history.
+export type AskKind = "mode" | "setpoint" | "boost" | "hold" | "endBoost";
+export function askKind(request: HeatingAsk): AskKind {
+  return "boost" in request ? "boost" : "hold" in request ? "hold" : "endBoost" in request ? "endBoost" : "mode" in request ? "mode" : "setpoint";
+}
+export const ORIGINS: readonly HeatingOrigin[] = ["control", "hygiene", "frost", "flow"];
+
+export type HeatingRequest = {channel: HeatingChannel; id: string; generation: number; origin: HeatingOrigin; reason: string | null} & HeatingAsk;
+
+// A request's origin as sent: one of ORIGINS, else "flow" (never refused);
+// unknown: the value that wasn't one, to trace.
+export function requestOrigin(raw: unknown): {origin: HeatingOrigin; unknown: string | null} {
+  if (raw === undefined || raw === null) return {origin: "flow", unknown: null};
+  return ORIGINS.includes(raw as HeatingOrigin) ? {origin: raw as HeatingOrigin, unknown: null} : {origin: "flow", unknown: String(raw)};
+}
 
 export type RequestOutcomeName = "sent" | "retry" | "confirmed" | "failed" | "superseded" | "refused";
 
@@ -53,6 +72,10 @@ export interface HeatingResult {
   // What was asked, in words: "mode auto", "setpoint 20.5°C", "boost 30 min", "end boost".
   request: string;
   outcome: RequestOutcomeName;
+  // The request's origin and reason, as it carried them, and what kind of ask it was.
+  origin: HeatingOrigin;
+  requestReason: string | null;
+  ask: AskKind | null;
   reason: string | null;
   attempt: number | null;
   // The channel as read back when confirmed or failed; null otherwise.
@@ -79,7 +102,8 @@ export function parseRequest(raw: Record<string, unknown>): {request: HeatingReq
   // A mode of heat may carry its setpoint.
   const isModeWithSetpoint = asks.length === 2 && asks.includes("mode") && asks.includes("setpointC");
   if (asks.length !== 1 && !isModeWithSetpoint) return refuse("a request asks one thing: mode, setpointC, boost, hold or endBoost");
-  const base = {channel, id: raw.id.trim(), generation: raw.generation as number};
+  const base = {channel, id: raw.id.trim(), generation: raw.generation as number, origin: requestOrigin(raw.origin).origin,
+    reason: typeof raw.reason === "string" && raw.reason.trim() ? raw.reason.trim() : null};
   if (raw.mode !== undefined) {
     if (!MODES.includes(raw.mode as HeatingMode)) return refuse(`mode must be auto, heat or off, not ${JSON.stringify(raw.mode)}`);
     if (raw.setpointC !== undefined) {
@@ -132,7 +156,8 @@ export function describeRequest(request: HeatingAsk): string {
 
 // The ask without its id and generation, to tell a repeat from a conflict.
 export const askKey = (request: HeatingRequest) => {
-  const {channel: _channel, id: _id, generation: _generation, ...ask} = request;
+  // Who asked, and why, aren't what was asked.
+  const {channel: _channel, id: _id, generation: _generation, origin: _origin, reason: _reason, ...ask} = request;
   return JSON.stringify(ask);
 };
 

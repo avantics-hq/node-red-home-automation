@@ -331,3 +331,24 @@ test("a hold is confirmed only once its setpoint reads back too; the Target show
   const shown = currentTarget({displayMode: "heat", boost: true, setpointC: null, targetOff: true}, null, {setpointC: 20.5, until: new Date(START + 3_600_000).toISOString(), kind: "boost"}, START);
   assert.equal(shown.setpointC, null);
 });
+
+test("a request's origin and reason are carried into its results; without one it's a flow's; an unknown origin is a flow's, traced, never refused", () => {
+  const r = receiver();
+  r.report({...heatOff, system_mode_heat: "heat"}, 0);
+  r.request({channel: "heat", id: "o1", generation: 1, origin: "frost", reason: "below 7°C frost floor (room 6.4°C)", boost: {minutes: 60, setpointC: 8}}, 0);
+  r.tick(5);
+  r.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true}, 6);
+  r.tick(10);
+  assert.deepEqual(r.results.map(({outcome, origin, requestReason, ask}) => [outcome, origin, requestReason, ask]),
+    [["sent", "frost", "below 7°C frost floor (room 6.4°C)", "boost"], ["confirmed", "frost", "below 7°C frost floor (room 6.4°C)", "boost"]]);
+  const flow = receiver();
+  flow.request({channel: "heat", id: "o2", generation: 1, mode: "auto"}, 0);
+  assert.deepEqual([flow.results[0]!.origin, flow.results[0]!.requestReason, flow.results[0]!.ask], ["flow", null, "mode"]);
+  const odd = receiver();
+  const out = odd.request({channel: "heat", id: "o3", generation: 1, origin: "robot", mode: "off"}, 0);
+  assert.deepEqual([odd.results[0]!.outcome, odd.results[0]!.origin], ["sent", "flow"]);
+  assert.ok(out.traces.some(({reason, details}) => reason === "unknown-origin" && details.origin === "robot"));
+  // The same request with another origin is still the same request (a repeat, not a conflict).
+  odd.request({channel: "heat", id: "o3", generation: 1, origin: "control", mode: "off"}, 1);
+  assert.equal(odd.results.length, 1);
+});

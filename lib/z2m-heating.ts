@@ -29,7 +29,7 @@
 import type {TraceEntry} from "./bounded-trace";
 import {isObject, parsedPayload, type MqttPublication} from "./mqtt-message";
 import {mergeSchedule, restoreSchedule, scheduledNow, type ScheduleByDay, type ScheduleNow} from "./weekly-schedule";
-import {CHANNELS, parseRequest, type HeatingChannel, type HeatingResult, type HeatingTarget} from "./heating-requests";
+import {CHANNELS, parseRequest, requestOrigin, type HeatingChannel, type HeatingResult, type HeatingTarget} from "./heating-requests";
 import {dropOverdue, heardChannel, restoreRequestState, takeRequest, tickRequests, type RequestState} from "./z2m-heating-requests";
 
 // Its channels, as the heating request contract names them.
@@ -274,12 +274,16 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
   }
   if (event.kind === "request") {
     const parsed = parseRequest(event.request);
+    // An origin that isn't one: taken as a flow's, and traced, never refused.
+    const unknownOrigin = requestOrigin(event.request.origin).unknown;
+    if (unknownOrigin !== null) trace("request", "origin", "unknown-origin", {origin: unknownOrigin});
     if ("refused" in parsed) {
       refused = parsed.refused;
       if (parsed.channel) {
         results.push({kind: "result", channel: parsed.channel, id: typeof event.request.id === "string" ? event.request.id : null,
           generation: typeof event.request.generation === "number" ? event.request.generation : null, request: "request", outcome: "refused",
-          reason: parsed.refused, attempt: null, observed: null, observedAt});
+          reason: parsed.refused, origin: requestOrigin(event.request.origin).origin,
+          requestReason: typeof event.request.reason === "string" && event.request.reason.trim() ? event.request.reason.trim() : null, ask: null, attempt: null, observed: null, observedAt});
       }
       trace("request", "refused", parsed.refused);
     } else {

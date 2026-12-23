@@ -122,6 +122,9 @@
     Assistant, so only one path commands it.</p>
   <p>No setpoint: the receiver's hot water channel is on or off, with a fixed setpoint of its own, so its Boost buttons ask only
     for minutes.</p>
+  <p>Its requests say who asked (<code>origin</code>: <code>control</code> for its controls, <code>hygiene</code> or <code>frost</code>
+    for its policies, with their <code>reason</code>). Each change of a policy's state goes on the first output as
+    <code>msg.heating = {kind: "policy", policy, channel, from, to, reason, at}</code>, dry run's decisions included, once per change.</p>
   <h3>Home Assistant</h3>
   <p>With <b>Publish</b> set and a <b>Broker</b>, under <code>home/&lt;area&gt;/hot-water/</code>, retained:
     <code>last-reported/state</code> (when the receiver last reported, ISO, from any report, changed or not) and

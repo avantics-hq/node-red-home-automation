@@ -264,9 +264,17 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           const requests: Array<Record<string, unknown>> = [];
           const traces: TraceEntry[] = [];
           const rechecks: Array<number | null> = [];
-          const ask = (step: {ask: HeatingAsk | null; state: PolicyState}) => {
+          const events: Array<Record<string, unknown>> = [];
+          // A policy's state changed (dry run's "would boost" included): one event, on change only.
+          const changed = (policy: "hygiene" | "frost", before: {state: string} | undefined, step: {shown: {state: string; reason: string}}) => {
+            if (before?.state === step.shown.state) return;
+            events.push({kind: "policy", policy, channel: spec.channel, from: before?.state ?? null, to: step.shown.state, reason: step.shown.reason,
+              at: now.toISOString()});
+          };
+          const ask = (policy: "hygiene" | "frost", step: {ask: HeatingAsk | null; state: PolicyState; shown: {reason: string}}) => {
             if (!step.ask) return step.state;
-            const own = ownRequest(spec.channel, node.id, step.ask, restoreCommand(next.command), nowMs, now.toISOString());
+            // Who asked, and why: the policy, with its reason.
+            const own = ownRequest(spec.channel, node.id, step.ask, restoreCommand(next.command), nowMs, now.toISOString(), policy, step.shown.reason);
             next.command = own.command;
             requests.push(own.request);
             traces.push(...own.traces);
@@ -276,7 +284,8 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
             const step = hygieneStep({settings: hygienePolicy, dryRun, state: restorePolicy(report.hygienePolicy?.state), lastHygieneAt: report.hygieneLastAt ?? null,
               channel, command: restoreCommand(next.command), nowMs, cylinder: report.cylinder ?? null, staleMs});
             traces.push(...policyTraces("hygiene", report.hygienePolicy?.shown ?? null, step));
-            next.hygienePolicy = {state: ask(step), shown: step.shown};
+            changed("hygiene", report.hygienePolicy?.shown, step);
+            next.hygienePolicy = {state: ask("hygiene", step), shown: step.shown};
             rechecks.push(step.recheckAt);
           }
           if (frostBelowC !== null) {
@@ -286,13 +295,16 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
               receiverFrozen: shown.temperatureFrozen, receiverProblem: shown.problem});
             const step = frostStep({floorC: frostBelowC, dryRun, state: restorePolicy(report.frostPolicy?.state), temperature, channel, command: restoreCommand(next.command), nowMs});
             traces.push(...policyTraces("frost", report.frostPolicy?.shown ?? null, step));
-            next.frostPolicy = {state: ask(step), shown: step.shown};
+            changed("frost", report.frostPolicy?.shown, step);
+            next.frostPolicy = {state: ask("frost", step), shown: step.shown};
             rechecks.push(step.recheckAt);
           }
           const later = rechecks.filter((time): time is number => time !== null && time > nowMs);
-          return {state: next, requests, traces, recheckAt: later.length ? Math.min(...later) : null};
+          return {state: next, requests, events, traces, recheckAt: later.length ? Math.min(...later) : null};
         });
         policyRecheckAt = result.recheckAt;
+        // Its decisions on the first output, beside the readings; its requests on the second.
+        for (const event of result.events) send({topic: spec.name, payload: event.to, heating: event});
         for (const request of result.requests) send([null, {topic: spec.name, payload: result.state.command?.request ?? null, heating: request}]);
         return asReport(result.state);
       }

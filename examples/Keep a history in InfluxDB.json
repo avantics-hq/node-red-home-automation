@@ -3,7 +3,7 @@
     "id": "example-history-comment",
     "type": "comment",
     "name": "Keep a history in InfluxDB",
-    "info": "The zigbee2mqtt heating node's readings, every report and its availability, written to InfluxDB 2 with Node-RED's own http request node: no extra palette node.\n\nSet the **Write to InfluxDB** node's URL to your InfluxDB, with your org and bucket, and its Authentication to *bearer authentication* with an API token that can write to the bucket. The token is kept in the node's credentials, never in the flow.\n\nThe guide (Keep a history in InfluxDB) explains the points and gives Flux queries for Grafana.",
+    "info": "The zigbee2mqtt heating node's readings, every report and its availability, written to InfluxDB 2 with Node-RED's own http request node: no extra palette node.\n\nSet the **Write to InfluxDB** node's URL to your InfluxDB, with your org and bucket, and its Authentication to *bearer authentication* with an API token that can write to the bucket. The token is kept in the node's credentials, never in the flow.\n\nThe guide (Keep a history in InfluxDB) explains the points and gives Flux queries for Grafana. The heating and hot water nodes' decisions (their policies' msg.heating {kind: \"policy\"}) go in too, through a switch node that passes those only: their readings are the zigbee2mqtt heating node's already. Request results from the zigbee2mqtt heating node become heating_command points, policy decisions heating_policy points.",
     "x": 160,
     "y": 40,
     "wires": []
@@ -19,8 +19,80 @@
     "y": 120,
     "wires": [
       [
-        "example-history-line"
+        "example-history-line",
+        "example-history-heating"
       ],
+      [
+        "example-history-line",
+        "example-history-hot-water"
+      ]
+    ]
+  },
+  {
+    "id": "example-history-heating",
+    "type": "home-house-heating",
+    "name": "",
+    "homeAssistant": "off",
+    "broker": "",
+    "area": "",
+    "x": 380,
+    "y": 220,
+    "wires": [
+      [
+        "example-history-policy"
+      ],
+      []
+    ],
+    "discoveryPrefix": "homeassistant",
+    "idScheme": "node",
+    "frozenAfterHours": "6",
+    "frostBelowC": "",
+    "dryRun": true,
+    "heatTargetC": "20.5"
+  },
+  {
+    "id": "example-history-hot-water",
+    "type": "home-house-hot-water",
+    "name": "",
+    "homeAssistant": "off",
+    "broker": "",
+    "area": "",
+    "x": 380,
+    "y": 280,
+    "wires": [
+      [
+        "example-history-policy"
+      ],
+      []
+    ],
+    "discoveryPrefix": "homeassistant",
+    "idScheme": "node",
+    "readyAtC": "",
+    "hygieneAtC": "60",
+    "hygieneEveryDays": "",
+    "hygieneWindowStart": "",
+    "hygieneWindowEnd": "",
+    "dryRun": true
+  },
+  {
+    "id": "example-history-policy",
+    "type": "switch",
+    "name": "Policy decisions only",
+    "property": "heating.kind",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "eq",
+        "v": "policy",
+        "vt": "str"
+      }
+    ],
+    "checkall": "true",
+    "repair": false,
+    "outputs": 1,
+    "x": 600,
+    "y": 250,
+    "wires": [
       [
         "example-history-line"
       ]
@@ -30,7 +102,7 @@
     "id": "example-history-line",
     "type": "function",
     "name": "Line protocol",
-    "func": "// InfluxDB line protocol for a neutral reading (msg.heating; for another\n// reading, change READING): an observed reading's values as fields of\n// <measurement>; every report, changed or not, as a <measurement>_report\n// point, so the gaps between reports can be queried; availability as\n// <measurement>_availability. Tags: channel, and the sending node's topic.\nconst READING = \"heating\";\nconst reading = msg[READING];\nconst at = reading && typeof reading === \"object\" ? Date.parse(reading.observedAt) : NaN;\nif (!Number.isFinite(at)) {\n    node.status({fill: \"yellow\", shape: \"ring\", text: \"not a reading: msg.\" + READING + \" with observedAt\"});\n    return null;\n}\n// Line protocol escaping: measurement names escape commas and spaces; tag\n// keys and values escape equals signs as well; strings are quoted.\nconst escapeName = (text) => String(text).replace(/[, ]/g, \"\\\\$&\");\nconst escapeTag = (text) => String(text).replace(/[,= ]/g, \"\\\\$&\");\nconst value = (field) => typeof field === \"boolean\" ? (field ? \"1i\" : \"0i\")\n    : typeof field === \"number\" && Number.isFinite(field) ? String(field)\n    : typeof field === \"string\" ? '\"' + field.replace(/[\"\\\\]/g, \"\\\\$&\") + '\"'\n    : null;\nconst tags = [[\"channel\", reading.channel], [\"node\", msg.topic]]\n    .filter(([, text]) => typeof text === \"string\" && text !== \"\")\n    .map(([key, text]) => \",\" + key + \"=\" + escapeTag(text)).join(\"\");\nconst point = (measurement, fields) => escapeName(measurement) + tags + \" \" +\n    fields.map(([key, text]) => escapeTag(key) + \"=\" + text).join(\",\") + \" \" + at;\nconst report = point(READING + \"_report\", [[\"reported\", \"1i\"]]);\nconst lines = [];\nif (reading.kind === \"observed\") {\n    const fields = Object.entries(reading)\n        .filter(([key]) => ![\"kind\", \"channel\", \"observedAt\"].includes(key))\n        .map(([key, field]) => [key, value(field)])\n        .filter(([, text]) => text !== null);\n    if (fields.length) lines.push(point(READING, fields));\n    lines.push(report);\n} else if (reading.kind === \"reported\") {\n    lines.push(report);\n} else if (reading.kind === \"availability\") {\n    lines.push(point(READING + \"_availability\", [[\"online\", value(reading.online === true)]]));\n} else {\n    node.status({fill: \"yellow\", shape: \"ring\", text: \"kind \" + reading.kind + \" not stored\"});\n    return null;\n}\nmsg.payload = lines.join(\"\\n\");\nmsg.headers = {\"Content-Type\": \"text/plain; charset=utf-8\"};\nnode.status({fill: \"green\", shape: \"dot\", text: reading.kind + \" \" + new Date(at).toISOString().slice(11, 19)});\nreturn msg;",
+    "func": "// InfluxDB line protocol for a neutral reading (msg.heating; for another\n// reading, change READING): an observed reading's values as fields of\n// <measurement>; every report, changed or not, as a <measurement>_report\n// point, so the gaps between reports can be queried; availability as\n// <measurement>_availability. Tags: channel, and the sending node's topic.\n// A request's result is a <measurement>_command point, and a policy's\n// decision a <measurement>_policy point: what's filtered and grouped by\n// (origin, ask, outcome; policy, state) are tags, few in number; what's\n// read (ids, reasons, values) are fields.\nconst READING = \"heating\";\nconst reading = msg[READING];\nconst at = reading && typeof reading === \"object\" ? Date.parse(reading.observedAt ?? reading.at) : NaN;\nif (!Number.isFinite(at)) {\n    node.status({fill: \"yellow\", shape: \"ring\", text: \"not a reading: msg.\" + READING + \" with observedAt\"});\n    return null;\n}\n// Line protocol escaping: measurement names escape commas and spaces; tag\n// keys and values escape equals signs as well; strings are quoted.\nconst escapeName = (text) => String(text).replace(/[, ]/g, \"\\\\$&\");\nconst escapeTag = (text) => String(text).replace(/[,= ]/g, \"\\\\$&\");\nconst value = (field) => typeof field === \"boolean\" ? (field ? \"1i\" : \"0i\")\n    : typeof field === \"number\" && Number.isFinite(field) ? String(field)\n    : typeof field === \"string\" ? '\"' + field.replace(/[\"\\\\]/g, \"\\\\$&\") + '\"'\n    : null;\nconst tagged = (extra) => [[\"channel\", reading.channel], [\"node\", msg.topic], ...extra]\n    .filter(([, text]) => typeof text === \"string\" && text !== \"\")\n    .map(([key, text]) => \",\" + key + \"=\" + escapeTag(text)).join(\"\");\nconst tags = tagged([]);\nconst fieldsOf = (pairs) => pairs.map(([key, field]) => [key, value(field)]).filter(([, text]) => text !== null);\nconst point = (measurement, fields, extraTags = []) => escapeName(measurement) + tagged(extraTags) + \" \" +\n    fields.map(([key, text]) => escapeTag(key) + \"=\" + text).join(\",\") + \" \" + at;\nconst report = point(READING + \"_report\", [[\"reported\", \"1i\"]]);\nconst lines = [];\nif (reading.kind === \"observed\") {\n    const fields = Object.entries(reading)\n        .filter(([key]) => ![\"kind\", \"channel\", \"observedAt\"].includes(key))\n        .map(([key, field]) => [key, value(field)])\n        .filter(([, text]) => text !== null);\n    if (fields.length) lines.push(point(READING, fields));\n    lines.push(report);\n} else if (reading.kind === \"reported\") {\n    lines.push(report);\n} else if (reading.kind === \"availability\") {\n    lines.push(point(READING + \"_availability\", [[\"online\", value(reading.online === true)]]));\n} else if (reading.kind === \"result\") {\n    // What a request asked, who asked and why, and what became of it.\n    const observed = reading.observed && typeof reading.observed === \"object\" ? reading.observed : {};\n    lines.push(point(READING + \"_command\", fieldsOf([[\"id\", reading.id], [\"request\", reading.request], [\"reason\", reading.reason],\n        [\"requestReason\", reading.requestReason], [\"attempt\", reading.attempt], [\"observedMode\", observed.displayMode],\n        [\"observedSetpointC\", observed.setpointC]]).map(([key, text]) => key === \"attempt\" ? [key, text + \"i\"] : [key, text]),\n        [[\"origin\", reading.origin], [\"ask\", reading.ask], [\"outcome\", reading.outcome]]));\n} else if (reading.kind === \"policy\") {\n    // A policy's decision: its new state, from what, and why (dry run's \"would\" ones included).\n    lines.push(point(READING + \"_policy\", fieldsOf([[\"from\", reading.from], [\"reason\", reading.reason]]),\n        [[\"policy\", reading.policy], [\"state\", reading.to]]));\n} else {\n    node.status({fill: \"yellow\", shape: \"ring\", text: \"kind \" + reading.kind + \" not stored\"});\n    return null;\n}\nmsg.payload = lines.join(\"\\n\");\nmsg.headers = {\"Content-Type\": \"text/plain; charset=utf-8\"};\nnode.status({fill: \"green\", shape: \"dot\", text: reading.kind + \" \" + new Date(at).toISOString().slice(11, 19)});\nreturn msg;",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,

@@ -69,3 +69,32 @@ test("a heating reading becomes the exact line protocol: values as fields, runni
   assert.equal(lineProtocol({payload: "on"}), null);
   assert.equal(lineProtocol({heating: {kind: "observed", channel: "heat", observedAt: "yesterday"}}), null);
 });
+
+test("a request's result and a policy's decision become heating_command and heating_policy points: what's grouped by as tags, what's read as fields", () => {
+  const observedAt = "2026-12-23T03:00:10.000Z";
+  const ms = Date.parse(observedAt);
+  assert.equal(lineProtocol({topic: "your/heating-receiver", heating: {kind: "result", channel: "heat", id: "h-1", generation: 1, request: "boost 60 min at 8°C",
+    outcome: "confirmed", reason: null, origin: "frost", requestReason: "below 7°C frost floor (room 6.4°C)", ask: "boost", attempt: 1,
+    observed: {mode: "emergency_heating", hold: true, holdDurationMin: null, setpointC: 8, targetOff: false, displayMode: "heat", boost: true, boostMinutesLeft: null}, observedAt}}),
+    `heating_command,channel=heat,node=your/heating-receiver,origin=frost,ask=boost,outcome=confirmed ` +
+    `id="h-1",request="boost 60 min at 8°C",requestReason="below 7°C frost floor (room 6.4°C)",attempt=1i,observedMode="heat",observedSetpointC=8 ${ms}`);
+  // Refused: its reason, nothing observed.
+  assert.equal(lineProtocol({heating: {kind: "result", channel: "water", id: "w-1", generation: 1, request: "boost 60 min", outcome: "refused",
+    reason: "boost needs the channel on: it's off", origin: "hygiene", requestReason: null, ask: "boost", attempt: null, observed: null, observedAt}}),
+    `heating_command,channel=water,origin=hygiene,ask=boost,outcome=refused id="w-1",request="boost 60 min",reason="boost needs the channel on: it's off" ${ms}`);
+  assert.equal(lineProtocol({topic: "heating", heating: {kind: "policy", policy: "frost", channel: "heat", from: "ok", to: "would boost",
+    reason: "dry run: would boost heating to 8°C for 60 min", at: observedAt}}),
+    `heating_policy,channel=heat,node=heating,policy=frost,state=would\\ boost from="ok",reason="dry run: would boost heating to 8°C for 60 min" ${ms}`);
+  // A first decision has no from.
+  assert.equal(lineProtocol({heating: {kind: "policy", policy: "hygiene", channel: "water", from: null, to: "due", reason: "no hygiene heat seen yet", at: observedAt}}),
+    `heating_policy,channel=water,policy=hygiene,state=due reason="no hygiene heat seen yet" ${ms}`);
+});
+
+test("the heating and hot water nodes' policy decisions reach the function through a switch that passes those only", () => {
+  const policy = byName("Policy decisions only");
+  assert.deepEqual([policy.type, policy.property, policy.rules], ["switch", "heating.kind", [{t: "eq", v: "policy", vt: "str"}]]);
+  for (const id of ["example-history-heating", "example-history-hot-water"]) {
+    const node = flow.find((entry) => entry.id === id)!;
+    assert.deepEqual((node.wires as string[][])[0], ["example-history-policy"], id);
+  }
+});
