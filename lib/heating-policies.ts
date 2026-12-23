@@ -26,6 +26,8 @@ import {clockMinutes, formatClock, localDate, localInstant} from "./wall-clock";
 
 export const HYGIENE_BOOST_MINUTES = 60;
 export const HYGIENE_MAX_BOOSTS = 4;
+// Windows in a row ending without reaching Hygiene at before it stops asking.
+export const HYGIENE_MISSED_MAX = 2;
 export const FROST_BOOST_MINUTES = 60;
 // Above the floor by this much, frost protection stops; its boost heats to it.
 export const FROST_MARGIN_C = 1;
@@ -33,6 +35,8 @@ export const FROST_MARGIN_C = 1;
 export const RETRY_GAP_MS = 10 * 60_000;
 // Boosted, and the receiver still idle this long: it isn't heating.
 export const IDLE_GRACE_MS = 10 * 60_000;
+// The oldest room sensor reading frost acts on, whatever Stale after says.
+export const FROST_ROOM_MAX_AGE_MS = 2 * 3_600_000;
 const DAY_MS = 86_400_000;
 
 // ---- Settings: none has a default ----
@@ -123,6 +127,9 @@ export interface PolicyState {
   // Frost: the heat request it made over the person's off, so it can
   // restore off once warm (unless a person changed the mode meanwhile).
   offOverrideId: string | null;
+  // Hygiene: windows in a row that it boosted in and ended without reaching
+  // Hygiene at; at HYGIENE_MISSED_MAX it stops until reached or redeployed.
+  missedWindows: number;
 }
 
 export function restorePolicy(saved: unknown): PolicyState {
@@ -138,12 +145,14 @@ export function restorePolicy(saved: unknown): PolicyState {
     seenBoost: value.seenBoost === true,
     ownBoostRunning: value.ownBoostRunning === true,
     endId: typeof value.endId === "string" ? value.endId : null,
-    offOverrideId: typeof value.offOverrideId === "string" ? value.offOverrideId : null
+    offOverrideId: typeof value.offOverrideId === "string" ? value.offOverrideId : null,
+    missedWindows: number(value.missedWindows) ?? 0
   };
 }
 
 // "hot water off": the channel is off, which hygiene never overrides.
-export type HygieneState = "off" | "idle" | "due" | "boosting" | "done" | "would boost" | "failed" | "hot water off";
+// "no reading": no current cylinder probe reading to judge by.
+export type HygieneState = "off" | "idle" | "due" | "boosting" | "done" | "would boost" | "failed" | "hot water off" | "no reading";
 // "waiting": below the floor, leaving a person's request alone for a while.
 // Frost overrides the heating's off (the floor holds even then), by heat.
 export type FrostState = "off" | "unknown" | "ok" | "boosting" | "would boost" | "not heating" | "waiting";
@@ -204,8 +213,11 @@ export function asked(state: PolicyState, id: string, nowMs: number, ask: Heatin
 // the window, it asks for a boost; renews it when the receiver ends it while
 // still due; stops when the probe has read Hygiene at (not due) or the
 // window ends; and asks at most HYGIENE_MAX_BOOSTS times a window.
+// cylinder: the probe's reading, which hygiene needs current to judge it
+// (staleMs: the node's Stale after; 0, never stale).
 export function hygieneStep(input: {settings: HygieneSettings | null; dryRun: boolean; state: PolicyState; lastHygieneAt: string | null;
-  channel: ChannelNow; command: CommandRecord | null; nowMs: number}): PolicyStep<HygieneState> {
+  channel: ChannelNow; command: CommandRecord | null; nowMs: number;
+  cylinder?: {available: boolean; observedAt: string; temperatureC: number | null} | null; staleMs?: number}): PolicyStep<HygieneState> {
   const {settings, dryRun, nowMs, channel, command} = input;
   let state = input.state;
   if (!settings) return {state, shown: {state: "off", reason: "Hygiene every and its window are empty", due: null}, ask: null, recheckAt: null};
@@ -213,8 +225,16 @@ export function hygieneStep(input: {settings: HygieneSettings | null; dryRun: bo
   const dueAt = Number.isFinite(lastMs) ? lastMs + settings.everyDays * DAY_MS : null;
   const due = dueAt === null || nowMs >= dueAt;
   const window = windowAt(settings.window, nowMs);
-  // A new window: its boosts counted afresh.
-  if (window.open && state.windowOpenedAt !== window.openedAt) state = {...state, windowOpenedAt: window.openedAt, boosts: 0};
+  // A new window: its boosts counted afresh; the last one missed if it
+  // boosted and ended without reaching Hygiene at.
+  if (window.open && state.windowOpenedAt !== window.openedAt) {
+    const before = state.windowOpenedAt;
+    const reachedThen = before !== null && lastMs >= before;
+    const missed = reachedThen ? 0 : before !== null && state.boosts > 0 ? state.missedWindows + 1 : state.missedWindows;
+    state = {...state, windowOpenedAt: window.openedAt, boosts: 0, missedWindows: missed};
+  }
+  // Reached: the count of missed windows starts again.
+  if (!due && state.missedWindows !== 0) state = {...state, missedWindows: 0};
   const since = input.lastHygieneAt === null ? "no hygiene heat seen yet" : `last hygiene heat ${new Date(lastMs).toISOString().slice(0, 10)}`;
   const recheck = (...times: Array<number | null>) => {
     const later = times.filter((time): time is number => time !== null && time > nowMs);
@@ -256,6 +276,18 @@ export function hygieneStep(input: {settings: HygieneSettings | null; dryRun: bo
   // The person's off: never overridden, and a boost into it wouldn't end.
   if (channel.displayMode === "off") {
     return {state, shown: {state: "hot water off", reason: `hot water is off: hygiene needs it on auto or heat (${since})`, due: true}, ask: null, recheckAt: recheck(window.nextAt)};
+  }
+  // Without a current probe reading it can't tell when it's done: nothing asked.
+  const cylinder = input.cylinder ?? null;
+  const staleMs = input.staleMs ?? 0;
+  const probeAge = cylinder ? nowMs - Date.parse(cylinder.observedAt) : Infinity;
+  if (!cylinder || !cylinder.available || cylinder.temperatureC === null || (staleMs > 0 && probeAge > staleMs)) {
+    return {state, shown: {state: "no reading", reason: `no cylinder reading: hygiene needs a current probe reading to boost (${since})`, due: true},
+      ask: null, recheckAt: recheck(window.nextAt)};
+  }
+  if (state.missedWindows >= HYGIENE_MISSED_MAX) {
+    return {state, shown: {state: "failed", reason: `hygiene not reached in ${state.missedWindows} nights: check the probe and the cylinder thermostat`, due: true},
+      ask: null, recheckAt: recheck(window.nextAt)};
   }
   if (state.boosts >= HYGIENE_MAX_BOOSTS) {
     return {state, shown: {state: "failed", reason: `${state.boosts} boosts this window without reaching ${settings.hygieneAtC}°C; trying again next window`, due: true},

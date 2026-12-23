@@ -232,7 +232,10 @@ test("the Target: the real target now, by mode, never a receiver's 1 °C; changi
   // The guard stays: a value the control couldn't set is never published.
   assert.equal(state({displayMode: "heat", setpointC: 20.3}), "None");
   // Changing it, by mode.
-  assert.deepEqual(targetChange(21, target({displayMode: "auto"}), schedule, nowMs), {ask: {hold: {setpointC: 21, until: "2026-12-23T16:30:00.000Z"}}});
+  // The next change at 16:30 is 8.5 hours off: the hold is at most 6 hours, to 14:00 (L6).
+  assert.deepEqual(targetChange(21, target({displayMode: "auto"}), schedule, nowMs), {ask: {hold: {setpointC: 21, until: "2026-12-23T14:00:00.000Z"}}});
+  assert.deepEqual(targetChange(21, target({displayMode: "auto"}), {...schedule, nextChangeAt: "2026-12-23T09:30:00.000Z"}, nowMs),
+    {ask: {hold: {setpointC: 21, until: "2026-12-23T09:30:00.000Z"}}});
   assert.deepEqual(targetChange(21, target({displayMode: "heat", setpointC: 20}), schedule, nowMs), {ask: {mode: "heat", setpointC: 21}});
   assert.deepEqual(targetChange(22, target({displayMode: "heat", boost: true}, schedule, {setpointC: 21, until: "2026-12-23T09:00:00.000Z"}), schedule, nowMs),
     {ask: {hold: {setpointC: 22, until: "2026-12-23T09:00:00.000Z"}}});
