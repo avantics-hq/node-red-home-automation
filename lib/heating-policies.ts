@@ -120,6 +120,9 @@ export interface PolicyState {
   // request it sent to end it once hygiene was reached.
   ownBoostRunning: boolean;
   endId: string | null;
+  // Frost: the heat request it made over the person's off, so it can
+  // restore off once warm (unless a person changed the mode meanwhile).
+  offOverrideId: string | null;
 }
 
 export function restorePolicy(saved: unknown): PolicyState {
@@ -134,13 +137,16 @@ export function restorePolicy(saved: unknown): PolicyState {
     idleSince: number(value.idleSince),
     seenBoost: value.seenBoost === true,
     ownBoostRunning: value.ownBoostRunning === true,
-    endId: typeof value.endId === "string" ? value.endId : null
+    endId: typeof value.endId === "string" ? value.endId : null,
+    offOverrideId: typeof value.offOverrideId === "string" ? value.offOverrideId : null
   };
 }
 
-// "hot water off" and "heating off": the channel is off, which a policy never overrides.
+// "hot water off": the channel is off, which hygiene never overrides.
 export type HygieneState = "off" | "idle" | "due" | "boosting" | "done" | "would boost" | "failed" | "hot water off";
-export type FrostState = "off" | "unknown" | "ok" | "boosting" | "would boost" | "not heating" | "heating off";
+// "waiting": below the floor, leaving a person's request alone for a while.
+// Frost overrides the heating's off (the floor holds even then), by heat.
+export type FrostState = "off" | "unknown" | "ok" | "boosting" | "would boost" | "not heating" | "waiting";
 
 // What a policy says now: its state, why, and (hygiene) whether it's due.
 export interface PolicyShown<State extends string> {
@@ -155,6 +161,9 @@ export interface ChannelNow {
   running: boolean | null;
   // As the receiver's app shows it: auto, heat or off; null while unknown.
   displayMode?: string | null;
+  // Its current target as the neutral reading has it: a setpoint, or off.
+  setpointC?: number | null;
+  targetOff?: boolean | null;
 }
 
 export interface PolicyStep<State extends string> {
@@ -184,6 +193,8 @@ function ownRequest(state: PolicyState, command: CommandRecord | null, nowMs: nu
 // its boost is remembered apart: it's no boost, and isn't counted.
 export function asked(state: PolicyState, id: string, nowMs: number, ask: HeatingAsk | null = null): PolicyState {
   if (ask && "endBoost" in ask) return {...state, endId: id, ownBoostRunning: false};
+  // Frost over the person's off: heat, remembered to restore; off again, the override done.
+  if (ask && "mode" in ask) return {...state, pendingId: id, lastAskAt: nowMs, offOverrideId: ask.mode === "heat" ? id : null};
   return {...state, pendingId: id, lastAskAt: nowMs, boosts: state.boosts + 1, seenBoost: false};
 }
 
@@ -291,13 +302,43 @@ export function frostStep(input: {floorC: number | null; dryRun: boolean; state:
   const reading = `${t}°C from the ${temperature.source}`;
   if (t < floorC) state = {...state, active: true};
   else if (t >= target) state = {...state, active: false, idleSince: null};
+  // Its heat over the person's off: given back once warm, unless a person
+  // changed the mode meanwhile (a request not its own, or the receiver no
+  // longer in the heat it asked for), when it's theirs and left alone.
+  if (state.offOverrideId !== null) {
+    const ours = command?.id === state.offOverrideId;
+    const changed = !ours || (command!.outcome === "confirmed" && channel.displayMode !== null && channel.displayMode !== undefined && channel.displayMode !== "heat") ||
+      command!.outcome === "failed" || command!.outcome === "refused" || command!.outcome === "superseded";
+    if (changed) {
+      state = {...state, offOverrideId: null};
+    } else if (!state.active) {
+      return {state, shown: {state: "ok", reason: `${reading}, back at ${target}°C: heating off again, as it was`}, ask: {mode: "off"}, recheckAt: null};
+    } else {
+      return {state, shown: {state: "boosting", reason: `${reading}, below ${floorC}°C: heating to ${target}°C over the heating's off, back to off at ${target}°C`}, ask: null, recheckAt: null};
+    }
+  }
   if (!state.active) return {state, shown: {state: "ok", reason: `${reading}, floor ${floorC}°C`}, ask: null, recheckAt: null};
   if (channel.boost === true && !state.seenBoost) state = {...state, seenBoost: true};
-  // The person's off: frost protection doesn't override it (and a boost into it wouldn't end).
-  if (channel.displayMode === "off") {
-    return {state, shown: {state: "heating off", reason: `heating is off: frost protection doesn't override it (${reading}, below ${floorC}°C)`}, ask: null, recheckAt: null};
-  }
   const own = ownRequest(state, command, nowMs);
+  // Someone else's request (a person's control) in the last while: not fought.
+  const otherAt = command && command.id !== state.pendingId && command.id !== state.endId ? Date.parse(command.at) : NaN;
+  const waitFor = Number.isFinite(otherAt) && nowMs - otherAt < RETRY_GAP_MS ? otherAt + RETRY_GAP_MS : null;
+  // Heating off and below the floor: the floor holds even then. Never a
+  // boost into off (it wouldn't end): heat at the floor + 1, and off again
+  // once there.
+  if (channel.displayMode === "off") {
+    if (own === "in-hand") return {state, shown: {state: "boosting", reason: `${reading}, below ${floorC}°C: heat to ${target}°C requested over the heating's off`}, ask: null, recheckAt: null};
+    if (waitFor !== null) {
+      return {state, shown: {state: "waiting", reason: `${reading}: another request at ${clock(otherAt)}; frost protection waits until ${clock(waitFor)}`}, ask: null, recheckAt: waitFor};
+    }
+    if (dryRun) return {state, shown: {state: "would boost", reason: `dry run: would heat to ${target}°C (heating off, below frost floor; ${reading})`}, ask: null, recheckAt: null};
+    if (own === "failed" && state.lastAskAt !== null && nowMs - state.lastAskAt < RETRY_GAP_MS) {
+      const again = state.lastAskAt + RETRY_GAP_MS;
+      return {state, shown: {state: "boosting", reason: `heat request ${command!.outcome}; asking again at ${clock(again)} (${reading})`}, ask: null, recheckAt: again};
+    }
+    return {state, shown: {state: "boosting", reason: `${reading}, below ${floorC}°C with heating off: heat to ${target}°C, then off again`},
+      ask: {mode: "heat", setpointC: target}, recheckAt: null};
+  }
   if (own === "in-hand") return {state, shown: {state: "boosting", reason: `${reading}, below ${floorC}°C: boost to ${target}°C requested`}, ask: null, recheckAt: null};
   if (channel.boost === true) {
     if (channel.running === false) {
@@ -312,6 +353,19 @@ export function frostStep(input: {floorC: number | null; dryRun: boolean; state:
     return {state, shown: {state: "boosting", reason: `${reading}: boosting to ${target}°C`}, ask: null, recheckAt: null};
   }
   state = {...state, idleSince: null};
+  // The receiver already heating, or aiming at least as high: nothing to ask,
+  // and never a boost that would lower its target.
+  if (channel.running === true) {
+    return {state, shown: {state: "ok", reason: `${reading}, below ${floorC}°C, but the receiver is already heating${channel.setpointC != null ? ` to ${channel.setpointC}°C` : ""}`},
+      ask: null, recheckAt: null};
+  }
+  if (channel.targetOff !== true && typeof channel.setpointC === "number" && channel.setpointC >= target) {
+    return {state, shown: {state: "ok", reason: `${reading}, below ${floorC}°C, but the receiver already aims for ${channel.setpointC}°C`}, ask: null, recheckAt: null};
+  }
+  // Someone else's request (a person's control) in the last while: not fought.
+  if (waitFor !== null) {
+    return {state, shown: {state: "waiting", reason: `${reading}: another request at ${clock(otherAt)}; frost protection waits until ${clock(waitFor)}`}, ask: null, recheckAt: waitFor};
+  }
   if (dryRun) {
     return {state, shown: {state: "would boost", reason: `dry run: would boost heating to ${target}°C for ${FROST_BOOST_MINUTES} min (${reading}, below ${floorC}°C)`}, ask: null, recheckAt: null};
   }

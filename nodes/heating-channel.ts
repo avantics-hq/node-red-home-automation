@@ -257,7 +257,9 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           const shown = shownReport(report, nowMs, staleMs, readyAtC, frozenAfterMs);
           const channel = {boost: typeof report.reading?.boost === "boolean" ? report.reading.boost : null,
             running: typeof report.reading?.running === "boolean" ? report.reading.running : null,
-            displayMode: typeof report.reading?.displayMode === "string" ? report.reading.displayMode : null};
+            displayMode: typeof report.reading?.displayMode === "string" ? report.reading.displayMode : null,
+            setpointC: typeof report.reading?.setpointC === "number" ? report.reading.setpointC : null,
+            targetOff: typeof report.reading?.targetOff === "boolean" ? report.reading.targetOff : null};
           const next: Partial<ChannelReport> = {...(state ?? {})};
           const requests: Array<Record<string, unknown>> = [];
           const traces: TraceEntry[] = [];
