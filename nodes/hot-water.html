@@ -170,7 +170,7 @@
     renews it when the receiver ends it (a receiver may cut a boost short at its own schedule's next change) while still due. It
     stops when the probe reads Hygiene at, ending its own boost then with one end-boost request (never a boost it didn't
     start; an end that fails is said on the status, not asked again), or when the window ends; it asks at most 4 times a window, then says it failed, and a failed
-    request isn't asked again for 10 minutes. With the hot water off it asks nothing (<code>hot water off</code>). It boosts only with a
+    request isn't asked again for 10 minutes. With the hot water off it asks nothing (<code>hot water off</code>), nor before the receiver's mode is known (waiting for the receiver's reading). It boosts only with a
     current probe reading (else <code>no reading</code>), and after 2 windows in a row ending without reaching Hygiene at it stops
     (<code>failed</code>: check the probe and the cylinder thermostat) until a reading reaches it or a deploy. It never says the water heated: only what the receiver and probe report.
     <b>Dry run</b> (on for a new node) sends nothing and says <code>would boost</code>. With a Broker: <b>Hygiene due</b> and

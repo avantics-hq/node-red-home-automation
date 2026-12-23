@@ -43,7 +43,7 @@ const heatOff = {system_mode_heat: "off", temperature_setpoint_hold_heat: false,
   running_state_heat: "idle", local_temperature_heat: 18.4};
 
 test("each request is one /set of the documented endpoint properties; never a hold of 65535", () => {
-  const sent = (request: Record<string, unknown>, before: Record<string, unknown> | null = null, beforeBoost?: {mode: "auto" | "heat" | "off"; setpointC: number | null}) => {
+  const sent = (request: Record<string, unknown>, before: Record<string, unknown> | null = {mode: "heat", setpointC: null}, beforeBoost?: {mode: "auto" | "heat" | "off"; setpointC: number | null}) => {
     const parsed = parseRequest({id: "r", generation: 1, ...request});
     assert.ok("request" in parsed, JSON.stringify(parsed));
     const write = writeFor(parsed.request, before as never, beforeBoost);
@@ -63,6 +63,11 @@ test("each request is one /set of the documented endpoint properties; never a ho
     {system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: 1, temperature_setpoint_hold_duration_heat: 30, occupied_heating_setpoint_heat: 22});
   assert.deepEqual(sent({channel: "heat", boost: {minutes: 60}}), {system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: 1, temperature_setpoint_hold_duration_heat: 60});
   assert.deepEqual(sent({channel: "water", boost: {minutes: 30}}), {system_mode_water: "emergency_heating", temperature_setpoint_hold_water: 1, temperature_setpoint_hold_duration_water: 30});
+  // No reading yet, so its mode not known: a boost or a hold isn't written (it may be off); a mode is.
+  const unknown = {refused: "the channel's mode isn't known yet: wait for a reading"};
+  assert.deepEqual(sent({channel: "heat", boost: {minutes: 60}}, null), unknown);
+  assert.deepEqual(sent({channel: "heat", hold: {setpointC: 21, until: "2026-12-23T12:00:00.000Z"}}, null), unknown);
+  assert.deepEqual(sent({channel: "heat", mode: "auto"}, null), {system_mode_heat: "heat", temperature_setpoint_hold_heat: 0, temperature_setpoint_hold_duration_heat: 0});
   // Ending a boost: the mode it had before, which clears the hold.
   const boosting = {mode: "emergency_heating", setpointC: 21, hold: true};
   assert.deepEqual(sent({channel: "heat", endBoost: true}, boosting, {mode: "auto", setpointC: 18}), {system_mode_heat: "heat", temperature_setpoint_hold_heat: 0, temperature_setpoint_hold_duration_heat: 0});
@@ -158,7 +163,7 @@ test("not confirmed: read back again, sent again at the deadline, then failed wi
   assert.equal(r.state().requests.heat, undefined);
   // Never answered: failed, saying so.
   const quiet = receiver();
-  quiet.report(heatOff, 0);
+  quiet.report({...heatOff, system_mode_water: "heat"}, 0);
   quiet.request({channel: "water", id: "d", generation: 1, boost: {minutes: 30}}, 0);
   for (let seconds = 5; seconds <= 90; seconds += 5) quiet.tick(seconds);
   assert.deepEqual(quiet.outcomes(), ["sent", "retry (not-confirmed)", "retry (not-confirmed)", "failed (no-read-back)"]);
@@ -284,10 +289,14 @@ test("a request restored after its deadline passed while Node-RED was down is dr
   const saved = JSON.parse(JSON.stringify(r.state())) as Z2mHeatingState;
   // Back 8 hours later.
   const started = transitionZ2mHeating(saved, {kind: "start"}, config, new Date(START + 8 * 3_600_000));
-  assert.deepEqual(started.results.map(({id, outcome, reason}) => [id, outcome, reason]), [["late", "failed", "Node-RED was down"]]);
   assert.equal(started.state.requests.heat, undefined);
+  // Its result goes out on the first tick, not as it starts, when the flow's other nodes may not exist yet.
+  assert.deepEqual(started.results, []);
   const ticked = transitionZ2mHeating(started.state, {kind: "tick"}, config, new Date(START + 8 * 3_600_000 + 5000));
+  assert.deepEqual(ticked.results.map(({id, outcome, reason}) => [id, outcome, reason]), [["late", "failed", "Node-RED was down"]]);
   assert.deepEqual(ticked.publications, [], "nothing sent late");
+  const again = transitionZ2mHeating(ticked.state, {kind: "tick"}, config, new Date(START + 8 * 3_600_000 + 10000));
+  assert.deepEqual(again.results, [], "said once");
 });
 
 test("a hold or boost sent again has its minutes worked out from its end, never running past it (#396)", () => {

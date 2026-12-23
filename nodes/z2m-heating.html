@@ -98,14 +98,15 @@
     receiver: <code>system_mode</code>, <code>temperature_setpoint_hold</code> and, for heat and a boost,
     <code>occupied_heating_setpoint</code> and a boost's <code>temperature_setpoint_hold_duration</code>, suffixed with the
     channel. It never writes a hold for ever (65535), and refuses a boost or hold while the channel is off (on this kind of
-    receiver one written while off was seen never to end). Ending a boost goes back to the mode it showed before it: auto (the
+    receiver one written while off was seen never to end), or while its mode isn't known yet (no reading since it started). Ending a boost goes back to the mode it showed before it: auto (the
     schedule) or heat. Then it reads them back with a <code>/get</code> every 5 s, and judges what
     the receiver said after each read-back, never Zigbee2MQTT's cached state or its echo of the set. It's sent again if not
     confirmed in 30 s, 3 times in all, then failed. A boost is confirmed by its mode and hold; its minutes left and setpoint
     are reported as read back, which a receiver may give as <code>null</code>.</p>
   <p><code>generation</code> is a whole number: a newer one supersedes a request in hand; an older one, or another with the
     same generation, is refused; the same request again is ignored. A request in hand is kept across a restart and carries on,
-    unless its deadline passed while Node-RED was down: then it's dropped with a failed result, never sent late. A hold or
+    unless its deadline passed while Node-RED was down: then it's dropped with a failed result, never sent late, sent just
+    after it starts so the flow's other nodes have it. A hold or
     boost sent again has its minutes worked out from its end.
     What becomes of each goes out on the channel's output: <code>msg.heating = {kind: "result", channel, id, generation,
     request, outcome, reason, origin, requestReason, ask, attempt, observed, observedAt}</code> (<code>origin</code> and

@@ -138,6 +138,9 @@ export interface Z2mHeatingState extends RequestState {
   reports: number;
   // A channel's first reading since start is passed on even if unchanged.
   sentSinceStart: HeatingChannel[];
+  // Results from its start (requests dropped while it was stopped), sent on
+  // its first tick: as it starts, the flow's other nodes may not exist yet.
+  startResults?: HeatingResult[];
   // Each channel's weekly schedule as last reported, and what was last said of it.
   schedules: Partial<Record<HeatingChannel, ScheduleByDay>>;
   scheduleSent: Partial<Record<HeatingChannel, ScheduleNow>>;
@@ -212,7 +215,8 @@ function restore(saved: Partial<Z2mHeatingState> | undefined): Z2mHeatingState {
     schedules: Object.fromEntries(CHANNELS.filter((channel) => isObject(saved?.schedules?.[channel])).map((channel) => [channel, restoreSchedule(saved!.schedules![channel])])),
     scheduleSent: isObject(saved?.scheduleSent) ? {...saved!.scheduleSent} : {},
     // Requests in hand survive a restart, and carry on.
-    ...restoreRequestState(saved)
+    ...restoreRequestState(saved),
+    startResults: Array.isArray(saved?.startResults) ? saved!.startResults.filter((result) => result && typeof result === "object") : []
   };
 }
 
@@ -237,10 +241,9 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
     // Intervals are measured from this start; each channel's first reading is passed on.
     Object.assign(state, {readSent: false, lastReportAt: null, intervals: [], longestMs: 0, reports: 0, sentSinceStart: [], scheduleSent: {}});
     // A request whose deadline passed while it was stopped isn't sent again late.
-    for (const dropped of dropOverdue(state, now.getTime(), now.toISOString())) {
-      results.push(dropped);
-      trace("request", "failed", "node-red-was-down", {channel: dropped.channel, id: dropped.id});
-    }
+    const dropped = dropOverdue(state, now.getTime(), now.toISOString());
+    for (const result of dropped) trace("request", "failed", "node-red-was-down", {channel: result.channel, id: result.id});
+    state.startResults = dropped;
     trace("start", "reset");
     return {state, publications, readings, results, refused, traces};
   }
@@ -268,6 +271,9 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
     traces.push(...step.traces);
   };
   if (event.kind === "tick") {
+    // Its start's results, now the flow's nodes exist.
+    if (state.startResults?.length) results.push(...state.startResults);
+    state.startResults = [];
     sayScheduled();
     take(tickRequests(state, state.channels, topics, at0, observedAt));
     return {state, publications, readings, results, refused, traces};

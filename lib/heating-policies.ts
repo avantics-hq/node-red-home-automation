@@ -33,6 +33,8 @@ export const FROST_BOOST_MINUTES = 60;
 export const FROST_MARGIN_C = 1;
 // A failed request isn't asked again sooner than this.
 export const RETRY_GAP_MS = 10 * 60_000;
+// Asks to restore the heating's off after a frost override, at most.
+export const FROST_RESTORE_TRIES = 3;
 // Boosted, and the receiver still idle this long: it isn't heating.
 export const IDLE_GRACE_MS = 10 * 60_000;
 // The oldest room sensor reading frost acts on, whatever Stale after says.
@@ -127,6 +129,10 @@ export interface PolicyState {
   // Frost: the heat request it made over the person's off, so it can
   // restore off once warm (unless a person changed the mode meanwhile).
   offOverrideId: string | null;
+  // Its request to restore off, until confirmed: a failed one is asked again.
+  restoreId: string | null;
+  // How many times it has asked to restore off for this override.
+  restoreTries: number;
   // Hygiene: windows in a row that it boosted in and ended without reaching
   // Hygiene at; at HYGIENE_MISSED_MAX it stops until reached or redeployed.
   missedWindows: number;
@@ -146,6 +152,8 @@ export function restorePolicy(saved: unknown): PolicyState {
     ownBoostRunning: value.ownBoostRunning === true,
     endId: typeof value.endId === "string" ? value.endId : null,
     offOverrideId: typeof value.offOverrideId === "string" ? value.offOverrideId : null,
+    restoreId: typeof value.restoreId === "string" ? value.restoreId : null,
+    restoreTries: number(value.restoreTries) ?? 0,
     missedWindows: number(value.missedWindows) ?? 0
   };
 }
@@ -191,7 +199,11 @@ const clock = (ms: number) => {
 // Its own request, as the node last heard of it: in hand, failed, or neither.
 function ownRequest(state: PolicyState, command: CommandRecord | null, nowMs: number): "in-hand" | "failed" | null {
   if (!state.pendingId || command?.id !== state.pendingId) return null;
-  if (command.outcome === "requested" || command.outcome === "sent" || command.outcome === "retry") return "in-hand";
+  if (command.outcome === "requested" || command.outcome === "sent" || command.outcome === "retry") {
+    // No result long after the request loop would have ended: lost (a redeploy, a restart), so failed.
+    const at = Date.parse(command.at);
+    return Number.isFinite(at) && nowMs - at >= RETRY_GAP_MS ? "failed" : "in-hand";
+  }
   // Confirmed, but the receiver not yet seen boosting: its reading is still to come (for a while).
   if (command.outcome === "confirmed" && !state.seenBoost && state.lastAskAt !== null && nowMs - state.lastAskAt < RETRY_GAP_MS) return "in-hand";
   if (command.outcome === "failed" || command.outcome === "refused" || command.outcome === "superseded") return "failed";
@@ -203,7 +215,9 @@ function ownRequest(state: PolicyState, command: CommandRecord | null, nowMs: nu
 export function asked(state: PolicyState, id: string, nowMs: number, ask: HeatingAsk | null = null): PolicyState {
   if (ask && "endBoost" in ask) return {...state, endId: id, ownBoostRunning: false};
   // Frost over the person's off: heat, remembered to restore; off again, the override done.
-  if (ask && "mode" in ask) return {...state, pendingId: id, lastAskAt: nowMs, offOverrideId: ask.mode === "heat" ? id : null};
+  // Off asked to restore: the override kept until that's confirmed.
+  if (ask && "mode" in ask) return ask.mode === "heat" ? {...state, pendingId: id, lastAskAt: nowMs, offOverrideId: id, restoreId: null, restoreTries: 0}
+    : {...state, pendingId: id, lastAskAt: nowMs, restoreId: id, restoreTries: state.restoreTries + 1};
   return {...state, pendingId: id, lastAskAt: nowMs, boosts: state.boosts + 1, seenBoost: false};
 }
 
@@ -273,6 +287,10 @@ export function hygieneStep(input: {settings: HygieneSettings | null; dryRun: bo
     const heating = channel.running === true ? "receiver heating" : channel.running === false ? "receiver not heating" : "receiver's heating unknown";
     return {state, shown: {state: "boosting", reason: `boosting, ${heating}; until ${settings.hygieneAtC}°C`, due: true}, ask: null, recheckAt: recheck(window.nextAt)};
   }
+  // Its mode not known yet: nothing asked until it is.
+  if (channel.displayMode === null || channel.displayMode === undefined) {
+    return {state, shown: {state: "due", reason: `waiting for the receiver's reading (${since})`, due: true}, ask: null, recheckAt: recheck(window.nextAt)};
+  }
   // The person's off: never overridden, and a boost into it wouldn't end.
   if (channel.displayMode === "off") {
     return {state, shown: {state: "hot water off", reason: `hot water is off: hygiene needs it on auto or heat (${since})`, due: true}, ask: null, recheckAt: recheck(window.nextAt)};
@@ -338,18 +356,68 @@ export function frostStep(input: {floorC: number | null; dryRun: boolean; state:
   // changed the mode meanwhile (a request not its own, or the receiver no
   // longer in the heat it asked for), when it's theirs and left alone.
   if (state.offOverrideId !== null) {
-    const ours = command?.id === state.offOverrideId;
-    const changed = !ours || (command!.outcome === "confirmed" && channel.displayMode !== null && channel.displayMode !== undefined && channel.displayMode !== "heat") ||
-      command!.outcome === "failed" || command!.outcome === "refused" || command!.outcome === "superseded";
-    if (changed) {
-      state = {...state, offOverrideId: null};
+    const outcome = (id: string | null) => {
+      if (!id || command?.id !== id) return null;
+      if (command.outcome === "confirmed") return "confirmed";
+      if (command.outcome === "requested" || command.outcome === "sent" || command.outcome === "retry") {
+        const at = Date.parse(command.at);
+        return Number.isFinite(at) && nowMs - at >= RETRY_GAP_MS ? "failed" : "in-hand";
+      }
+      return "failed";
+    };
+    // The receiver still showing the heat it asked for: heat at the floor + 1, no boost.
+    const showsOwnHeat = channel.displayMode === "heat" && channel.boost !== true && channel.setpointC === target;
+    const restoring = outcome(state.restoreId);
+    const heating = outcome(state.offOverrideId);
+    const ourLatest = heating !== null || restoring !== null;
+    const done = {...state, offOverrideId: null, restoreId: null, restoreTries: 0};
+    if (restoring === "confirmed" || (state.restoreId !== null && channel.displayMode === "off")) {
+      // Off again, as it was: the override done.
+      state = done;
+    } else if (state.restoreId !== null && ourLatest && restoring === "in-hand") {
+      return {state, shown: {state: "ok", reason: `${reading}, back at ${target}°C: restoring off`}, ask: null, recheckAt: null};
+    } else if (state.restoreId !== null && ourLatest && showsOwnHeat) {
+      // Restoring off failed, its heat still in place: asked again after the gap, a few times, then said and left.
+      if (state.restoreTries >= FROST_RESTORE_TRIES) {
+        return {state, shown: {state: "not heating", reason: `heating left on at ${target}°C: restore to off failed ${state.restoreTries} times; set the Mode`},
+          ask: null, recheckAt: null};
+      }
+      const again = (state.lastAskAt ?? nowMs) + RETRY_GAP_MS;
+      if (nowMs < again) {
+        return {state, shown: {state: "not heating", reason: `heating left on at ${target}°C: restore to off failed; trying again at ${clock(again)}`},
+          ask: null, recheckAt: again};
+      }
+      return {state, shown: {state: "ok", reason: `${reading}, back at ${target}°C: heating off again, as it was`}, ask: {mode: "off"}, recheckAt: null};
+    } else if (state.restoreId !== null) {
+      // Its restore failed and the heating changed since: a person's, left alone.
+      state = done;
+    } else if (!ourLatest || (heating === "failed" && !showsOwnHeat) || (heating === "confirmed" && !showsOwnHeat && channel.displayMode != null)) {
+      // A person's choice since (another request, a boost, another setpoint, another mode), or its heat never took: theirs, left alone.
+      state = done;
     } else if (!state.active) {
       return {state, shown: {state: "ok", reason: `${reading}, back at ${target}°C: heating off again, as it was`}, ask: {mode: "off"}, recheckAt: null};
     } else {
+      // Honest about a receiver that doesn't heat.
+      if (channel.running === false) {
+        const idleSince = state.idleSince ?? nowMs;
+        state = {...state, idleSince};
+        if (nowMs - idleSince >= IDLE_GRACE_MS) {
+          return {state, shown: {state: "not heating", reason: `heat to ${target}°C asked over the heating's off, but the receiver is not heating (${reading})`}, ask: null, recheckAt: null};
+        }
+        return {state, shown: {state: "boosting", reason: `${reading}, below ${floorC}°C: heating to ${target}°C over the heating's off, back to off at ${target}°C`},
+          ask: null, recheckAt: idleSince + IDLE_GRACE_MS};
+      }
+      state = {...state, idleSince: null};
       return {state, shown: {state: "boosting", reason: `${reading}, below ${floorC}°C: heating to ${target}°C over the heating's off, back to off at ${target}°C`}, ask: null, recheckAt: null};
     }
   }
   if (!state.active) return {state, shown: {state: "ok", reason: `${reading}, floor ${floorC}°C`}, ask: null, recheckAt: null};
+  // Its mode not known yet (no reading since a restart): nothing asked until it is.
+  if (channel.displayMode === null || channel.displayMode === undefined) {
+    return {state, shown: {state: "unknown", reason: `${reading}, below ${floorC}°C: waiting for the receiver's reading`}, ask: null, recheckAt: null};
+  }
+  // Manual heat at exactly its target with no record of asking: perhaps its own, from before a redeploy. Said, not undone.
+  const mayBeOwn = channel.displayMode === "heat" && channel.boost !== true && channel.setpointC === target && state.offOverrideId === null;
   if (channel.boost === true && !state.seenBoost) state = {...state, seenBoost: true};
   const own = ownRequest(state, command, nowMs);
   // Someone else's request (a person's control) in the last while: not fought.
@@ -387,6 +455,10 @@ export function frostStep(input: {floorC: number | null; dryRun: boolean; state:
   state = {...state, idleSince: null};
   // The receiver already heating, or aiming at least as high: nothing to ask,
   // and never a boost that would lower its target.
+  if (mayBeOwn) {
+    return {state, shown: {state: "ok", reason: `${reading}: the heating is in manual heat at the frost floor's ${target}°C; if frost protection set it, set the Mode`},
+      ask: null, recheckAt: null};
+  }
   if (channel.running === true) {
     return {state, shown: {state: "ok", reason: `${reading}, below ${floorC}°C, but the receiver is already heating${channel.setpointC != null ? ` to ${channel.setpointC}°C` : ""}`},
       ask: null, recheckAt: null};

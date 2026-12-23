@@ -74,6 +74,9 @@ const registerZ2mHeating: NodeInitializer = (RED) => {
     // How often it reports is measured from this start.
     const scheduleTimer = deadlineTimer(node, () => process({kind: "tick"}, node.send.bind(node)));
     process({kind: "start"}, node.send.bind(node));
+    // Its start's results go out on a tick just after, once the flow's other nodes exist.
+    const startTick = setTimeout(() => process({kind: "tick"}, node.send.bind(node)), 0);
+    node.on("close", () => clearTimeout(startTick));
 
     onInput(node, (msg: InputMessage, send: Send) => {
       // Zigbee2MQTT's messages come from the broker: an MQTT in node wired in changes nothing.

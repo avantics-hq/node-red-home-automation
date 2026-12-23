@@ -134,8 +134,11 @@ export function writeFor(request: HeatingRequest, reading: ChannelReading | null
   // at most 360 (the receiver may still end it at its next schedule change).
   // Never a boost or a hold into a channel that's off: a boost written while
   // off was seen never to end on this kind of receiver. Ask for a mode first.
-  if (("hold" in request || "boost" in request) && reading && displayedMode(reading).displayMode === "off") {
-    return {refused: "boost needs the channel on: it's off"};
+  if ("hold" in request || "boost" in request) {
+    const mode = reading?.mode ?? null;
+    if (mode === "off") return {refused: "boost needs the channel on: it's off"};
+    // Not known yet (no reading since a restart): it may be off, so not now.
+    if (mode === null) return {refused: "the channel's mode isn't known yet: wait for a reading"};
   }
   if ("hold" in request) {
     const minutes = Math.ceil((Date.parse(request.hold.until) - nowMs) / 60_000);
