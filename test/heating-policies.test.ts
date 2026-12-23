@@ -212,3 +212,16 @@ test("hygiene reached: its own boost ended once; a boost it didn't start never; 
   dry.reached(at("02:30"));
   assert.equal(dry.step(at("02:30"), {boost: true, running: true}).ask, null);
 });
+
+test("in off, neither policy asks: hygiene says hot water is off, frost that heating is off; neither overrides the person (#394)", () => {
+  const off: ChannelNow = {boost: false, running: false, displayMode: "off"};
+  const policy = hygiene(null);
+  const step = policy.step(at("02:00"), off);
+  assert.deepEqual([step.shown.state, step.ask], ["hot water off", null]);
+  assert.match(step.shown.reason, /hot water is off/);
+  // Also in dry run: it says why, not that it would boost.
+  assert.equal(hygiene(null, true).step(at("02:00"), off).shown.state, "hot water off");
+  const cold = frost().step(5, at("03:00"), off);
+  assert.deepEqual([cold.shown.state, cold.ask], ["heating off", null]);
+  assert.match(cold.shown.reason, /heating is off: frost protection doesn't override it/);
+});

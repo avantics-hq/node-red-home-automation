@@ -138,8 +138,9 @@ export function restorePolicy(saved: unknown): PolicyState {
   };
 }
 
-export type HygieneState = "off" | "idle" | "due" | "boosting" | "done" | "would boost" | "failed";
-export type FrostState = "off" | "unknown" | "ok" | "boosting" | "would boost" | "not heating";
+// "hot water off" and "heating off": the channel is off, which a policy never overrides.
+export type HygieneState = "off" | "idle" | "due" | "boosting" | "done" | "would boost" | "failed" | "hot water off";
+export type FrostState = "off" | "unknown" | "ok" | "boosting" | "would boost" | "not heating" | "heating off";
 
 // What a policy says now: its state, why, and (hygiene) whether it's due.
 export interface PolicyShown<State extends string> {
@@ -152,6 +153,8 @@ export interface PolicyShown<State extends string> {
 export interface ChannelNow {
   boost: boolean | null;
   running: boolean | null;
+  // As the receiver's app shows it: auto, heat or off; null while unknown.
+  displayMode?: string | null;
 }
 
 export interface PolicyStep<State extends string> {
@@ -239,6 +242,10 @@ export function hygieneStep(input: {settings: HygieneSettings | null; dryRun: bo
     const heating = channel.running === true ? "receiver heating" : channel.running === false ? "receiver not heating" : "receiver's heating unknown";
     return {state, shown: {state: "boosting", reason: `boosting, ${heating}; until ${settings.hygieneAtC}°C`, due: true}, ask: null, recheckAt: recheck(window.nextAt)};
   }
+  // The person's off: never overridden, and a boost into it wouldn't end.
+  if (channel.displayMode === "off") {
+    return {state, shown: {state: "hot water off", reason: `hot water is off: hygiene needs it on auto or heat (${since})`, due: true}, ask: null, recheckAt: recheck(window.nextAt)};
+  }
   if (state.boosts >= HYGIENE_MAX_BOOSTS) {
     return {state, shown: {state: "failed", reason: `${state.boosts} boosts this window without reaching ${settings.hygieneAtC}°C; trying again next window`, due: true},
       ask: null, recheckAt: recheck(window.nextAt)};
@@ -286,6 +293,10 @@ export function frostStep(input: {floorC: number | null; dryRun: boolean; state:
   else if (t >= target) state = {...state, active: false, idleSince: null};
   if (!state.active) return {state, shown: {state: "ok", reason: `${reading}, floor ${floorC}°C`}, ask: null, recheckAt: null};
   if (channel.boost === true && !state.seenBoost) state = {...state, seenBoost: true};
+  // The person's off: frost protection doesn't override it (and a boost into it wouldn't end).
+  if (channel.displayMode === "off") {
+    return {state, shown: {state: "heating off", reason: `heating is off: frost protection doesn't override it (${reading}, below ${floorC}°C)`}, ask: null, recheckAt: null};
+  }
   const own = ownRequest(state, command, nowMs);
   if (own === "in-hand") return {state, shown: {state: "boosting", reason: `${reading}, below ${floorC}°C: boost to ${target}°C requested`}, ask: null, recheckAt: null};
   if (channel.boost === true) {

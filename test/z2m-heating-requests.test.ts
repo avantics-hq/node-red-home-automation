@@ -130,7 +130,8 @@ test("confirmed only from a fresh read-back: Zigbee2MQTT's echo of the set, and 
 
 test("a boost is confirmed by its mode and hold; its duration and setpoint are reported as read back, null included", () => {
   const r = receiver();
-  r.report(heatOff, 0);
+  // On auto: a boost into an off channel is refused (#394).
+  r.report({...heatOff, system_mode_heat: "heat"}, 0);
   r.request({channel: "heat", id: "b", generation: 1, boost: {minutes: 2, setpointC: 21.5}}, 1);
   r.tick(6);
   // As a receiver has answered: the hold's duration unreadable, and the setpoint not kept.
@@ -254,4 +255,23 @@ test("ending a boost goes back to what it was before: the schedule (heat, hold o
       ? {system_mode_heat: "heat", temperature_setpoint_hold_heat: 1, occupied_heating_setpoint_heat: 19.5}
       : {system_mode_water: "heat", temperature_setpoint_hold_water: 1}], channel);
   }
+});
+
+test("a boost or a hold into a channel that's off is refused, visibly, and nothing is written (#394)", () => {
+  for (const ask of [{boost: {minutes: 30}}, {boost: {minutes: 30, setpointC: 21}}, {hold: {setpointC: 21, until: new Date(START + 60 * 60_000).toISOString()}}]) {
+    const r = receiver();
+    r.report(heatOff, 0);
+    const out = r.request({channel: "heat", id: "b", generation: 1, ...ask}, 1);
+    assert.equal(out.refused, "boost needs the channel on: it's off", JSON.stringify(ask));
+    assert.deepEqual([r.outcomes(), r.sets()], [["refused (boost needs the channel on: it's off)"], []]);
+  }
+  const water = receiver();
+  water.report({system_mode_water: "off", temperature_setpoint_hold_water: false}, 0);
+  water.request({channel: "water", id: "w", generation: 1, boost: {minutes: 60}}, 1);
+  assert.deepEqual(water.sets(), []);
+  // A mode is still taken in off.
+  const r = receiver();
+  r.report(heatOff, 0);
+  r.request({channel: "heat", id: "m", generation: 1, mode: "auto"}, 1);
+  assert.equal(r.sets().length, 1);
 });

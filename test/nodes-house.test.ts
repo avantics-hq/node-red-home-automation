@@ -1190,6 +1190,10 @@ test("the heating node's Target: in auto a change is a hold until the schedule's
   await press("target", "21");
   assert.equal(requests().length, 0);
   assert.equal(heating.warnings.filter((warning) => /heating is off/.test(String(warning))).length, 1);
+  // A Boost button in off: refused, said, nothing sent (#394).
+  await press("boost", "30");
+  assert.equal(requests().length, 0);
+  assert.ok(heating.warnings.some((warning) => /boost needs the channel on: it's off/.test(String(warning))));
   await press("mode", "heat");
   assert.deepEqual({...requests().at(-1), id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", mode: "heat", setpointC: 20.5});
   // Manual heat at 20.5: the Target is it; a change asks heat at the new one.

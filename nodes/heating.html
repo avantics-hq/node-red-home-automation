@@ -154,9 +154,10 @@
     nothing and says so (<code>unknown</code>). Below the floor, it asks for a 60-minute heating boost to a degree above it on the
     second output, renews it when the receiver ends it while still below that, and stops a degree above the floor. Boosted while
     the receiver stays idle for 10 minutes, it says <code>not heating</code> (frost boost requested but receiver not heating),
-    never that it heated. A failed request isn't asked again for 10 minutes. <b>Dry run</b> (on for a new node) sends nothing
+    never that it heated. With the heating off it asks nothing (<code>heating off</code>): it never overrides the person's off.
+    A failed request isn't asked again for 10 minutes. <b>Dry run</b> (on for a new node) sends nothing
     and says <code>would boost</code>. With a Broker: <b>Frost protection</b> (<code>off</code>, <code>unknown</code>,
-    <code>ok</code>, <code>boosting</code>, <code>would boost</code> or <code>not heating</code>), always announced.</p>
+    <code>ok</code>, <code>boosting</code>, <code>would boost</code>, <code>not heating</code> or <code>heating off</code>), always announced.</p>
   <h3>Stale after</h3>
   <p>Minutes without a report before its reporting is a problem (default 30; 0: never), checked on its own timer. It
     proves the receiver reported, not that a value is new: Zigbee2MQTT sends the whole cached state each time. With
