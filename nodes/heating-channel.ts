@@ -256,7 +256,8 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           const nowMs = now.getTime();
           const shown = shownReport(report, nowMs, staleMs, readyAtC, frozenAfterMs);
           const channel = {boost: typeof report.reading?.boost === "boolean" ? report.reading.boost : null,
-            running: typeof report.reading?.running === "boolean" ? report.reading.running : null};
+            running: typeof report.reading?.running === "boolean" ? report.reading.running : null,
+            displayMode: typeof report.reading?.displayMode === "string" ? report.reading.displayMode : null};
           const next: Partial<ChannelReport> = {...(state ?? {})};
           const requests: Array<Record<string, unknown>> = [];
           const traces: TraceEntry[] = [];
@@ -375,6 +376,11 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           return true;
         }
         const ask = asked.ask;
+        // A boost into a channel that's off: refused here, as the device node would.
+        if (("boost" in ask || "hold" in ask) && shown.reading?.displayMode === "off") {
+          tell("boost-refused", `a ${spec.label.toLowerCase()} control was refused: boost needs the channel on: it's off`, "boost refused: it's off", {topic: msg.topic});
+          return true;
+        }
         const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined, now) => {
           const next: Partial<ChannelReport> = {...(state ?? {})};
           const own = ownRequest(spec.channel, node.id, ask, restoreCommand(next.command), now.getTime(), now.toISOString());

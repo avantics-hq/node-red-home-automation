@@ -125,6 +125,11 @@ export function writeFor(request: HeatingRequest, reading: ChannelReading | null
   }
   // A hold, as this receiver can: a boost to its until, to the minute up,
   // at most 360 (the receiver may still end it at its next schedule change).
+  // Never a boost or a hold into a channel that's off: a boost written while
+  // off was seen never to end on this kind of receiver. Ask for a mode first.
+  if (("hold" in request || "boost" in request) && reading && displayedMode(reading).displayMode === "off") {
+    return {refused: "boost needs the channel on: it's off"};
+  }
   if ("hold" in request) {
     const minutes = Math.ceil((Date.parse(request.hold.until) - nowMs) / 60_000);
     if (minutes < 1) return {refused: "the hold's until has passed"};
