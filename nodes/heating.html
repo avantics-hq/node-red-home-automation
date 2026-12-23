@@ -158,10 +158,13 @@
     second output, renews it when the receiver ends it while still below that, and stops a degree above the floor. Boosted while
     the receiver stays idle for 10 minutes, it says <code>not heating</code> (frost boost requested but receiver not heating),
     never that it heated. It asks nothing while the receiver already heats, or aims a degree above the floor or more, so it
-    never lowers a target. With the heating off, below the floor it asks for heat at a degree above it (never a boost into
-    off), then off again once there, unless a person changed the mode meanwhile. After anyone else's request it waits 10
-    minutes (<code>waiting</code>).
-    A failed request isn't asked again for 10 minutes. <b>Dry run</b> (on for a new node) sends nothing
+    never lowers a target, and nothing until the receiver's mode is known (waiting for the receiver's reading). Setting the
+    Mode to off doesn't stop it: below the floor, with the heating off, it asks for heat at a degree above it (never a boost
+    into off), then off again once there, while the receiver still shows that heat. A boost, another setpoint or another mode
+    since is a person's, and left alone. If restoring off fails it says so (heating left on at 8°C: restore to off failed),
+    and asks again after 10 minutes, 3 times at most. Only an empty <b>Frost below</b>, or <b>Dry run</b>, stops it. After
+    anyone else's request it waits 10 minutes (<code>waiting</code>).
+    A failed request isn't asked again for 10 minutes, and one with no result 10 minutes after it was asked counts as failed. <b>Dry run</b> (on for a new node) sends nothing
     and says <code>would boost</code>. With a Broker: <b>Frost protection</b> (<code>off</code>, <code>unknown</code>,
     <code>ok</code>, <code>boosting</code>, <code>would boost</code>, <code>not heating</code> or <code>waiting</code>), always announced.</p>
   <h3>Stale after</h3>

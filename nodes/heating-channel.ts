@@ -393,8 +393,11 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         }
         const ask = asked.ask;
         // A boost into a channel that's off: refused here, as the device node would.
-        if (("boost" in ask || "hold" in ask) && shown.reading?.displayMode === "off") {
-          tell("boost-refused", `a ${spec.label.toLowerCase()} control was refused: boost needs the channel on: it's off`, "boost refused: it's off", {topic: msg.topic});
+        if (("boost" in ask || "hold" in ask) && (shown.reading?.displayMode === "off" || typeof shown.reading?.displayMode !== "string")) {
+          const off = shown.reading?.displayMode === "off";
+          tell(off ? "boost-refused" : "boost-unknown", `a ${spec.label.toLowerCase()} control was refused: ` +
+            (off ? "boost needs the channel on: it's off" : "the channel's mode isn't known yet: wait for a reading"),
+            off ? "boost refused: it's off" : "boost refused: mode not known yet", {topic: msg.topic});
           return true;
         }
         const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined, now) => {
