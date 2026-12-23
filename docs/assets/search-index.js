@@ -3885,6 +3885,13 @@ window.DOCS_SEARCH = [
  },
  {
   "title": "Upgrade to 8.0",
+  "section": "Going back to 7.x",
+  "description": "Because each step above is made on 7.x first, flows that run on 8.0 also run on 7.x. To go back: Stop Node-RED",
+  "url": "upgrade-8.html#going-back",
+  "text": "Because each step above is made on 7.x first, flows that run on 8.0 also run on 7.x. To go back: Stop Node-RED and install 7.10.0. In your Node-RED user directory, run npm install @avantics/node-red-home-automation@7.10.0 . The palette manager installs only the newest version. Restore the context folder you copied , with a persistent store only. Put back the copy from before the upgrade: state 8.0 saved isn’t meant for 7.x. Without a copy, each node starts as it does with nothing saved. Then start Node-RED. Change the heating entities back in Home Assistant. 7.x announces the heating node’s Setpoint and Scheduled setpoint again, so dashboard cards and automations changed to use Target need changing back. 7.x doesn’t know the Target, so it doesn’t clear it: if Home Assistant still shows it, delete it there. Nothing 8.0 removed is needed on 7.x: what 7.x still accepts, your flows no longer use."
+ },
+ {
+  "title": "Upgrade to 8.0",
   "section": "With a persistent context store",
   "description": "If Node-RED keeps node context on disk ( contextStorage in its settings), 8.0 no longer reads some runtime sta",
   "url": "upgrade-8.html#saved-state",

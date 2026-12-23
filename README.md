@@ -74,7 +74,7 @@ safety timer, a plug's power dropping, a wall switch or the room going vacant.
   your rooms, scenes, covers and theatre appear there, with switches you can use.
   The nodes talk to devices directly.
 
-![How the nodes fit together: sensors and wall switches feed room lighting policies, a room sends neutral commands to each light's adapter, cover and theatre controllers drive their devices through adapters, and everything reaches Zigbee2MQTT, Shelly and WLED devices through your MQTT broker, with Home Assistant as the panel.](https://avantics-hq.github.io/node-red-home-automation/images/architecture.svg)
+![How the nodes fit together: sensors and wall switches feed room lighting policies, a room sends neutral commands to each light's adapter, cover and theatre controllers drive their devices through adapters, the heating and hot water nodes send neutral requests to the receiver's device node and confirm each from a fresh read-back, alert policies notify through the alerts hub, and everything reaches Zigbee2MQTT, Shelly and WLED devices through your MQTT broker, with Home Assistant as the panel.](https://avantics-hq.github.io/node-red-home-automation/images/architecture.svg)
 
 ## Included nodes
 

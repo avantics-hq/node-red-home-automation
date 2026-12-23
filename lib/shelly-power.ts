@@ -18,7 +18,7 @@
 
 import type {TraceEntry} from "./bounded-trace";
 import {isObject, type MqttPublication} from "./mqtt-message";
-import type {PowerReading} from "./z2m-power";
+import type {PowerMeterReading} from "./power-reading";
 import {readShellyMessage, shellyTopics} from "./shelly-gen2";
 
 export interface ShellyPowerConfig {
@@ -70,7 +70,7 @@ export function transitionShellyPower(
   };
   const topics = shellyPowerTopics(config);
   const publications: MqttPublication[] = [];
-  const readings: Array<{power: PowerReading}> = [];
+  const readings: Array<{power: PowerMeterReading}> = [];
   const traces: TraceEntry[] = [];
   const trace = (event: string, outcome: string, reason: string | null = null, details: Record<string, unknown> = {}) => {
     traces.push({event, outcome, reason, details});

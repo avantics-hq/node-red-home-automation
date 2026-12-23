@@ -8,6 +8,13 @@
 
 export type PowerReading = "unknown" | "on" | "standby" | "transitioning";
 
+// A power meter's neutral reading, msg.power, from any meter's device node.
+export interface PowerMeterReading {
+  kind: "observed";
+  watts: number;
+  observedAt: string;
+}
+
 export function classifyPower(
   watts: number,
   previous: PowerReading = "unknown",
