@@ -213,7 +213,7 @@ test("hygiene reached: its own boost ended once; a boost it didn't start never; 
   assert.equal(dry.step(at("02:30"), {boost: true, running: true}).ask, null);
 });
 
-test("in off, neither policy asks: hygiene says hot water is off, frost that heating is off; neither overrides the person (#394)", () => {
+test("in off, hygiene asks nothing and says hot water is off (#394)", () => {
   const off: ChannelNow = {boost: false, running: false, displayMode: "off"};
   const policy = hygiene(null);
   const step = policy.step(at("02:00"), off);
@@ -221,7 +221,59 @@ test("in off, neither policy asks: hygiene says hot water is off, frost that hea
   assert.match(step.shown.reason, /hot water is off/);
   // Also in dry run: it says why, not that it would boost.
   assert.equal(hygiene(null, true).step(at("02:00"), off).shown.state, "hot water off");
-  const cold = frost().step(5, at("03:00"), off);
-  assert.deepEqual([cold.shown.state, cold.ask], ["heating off", null]);
-  assert.match(cold.shown.reason, /heating is off: frost protection doesn't override it/);
+});
+
+test("frost over the heating's off: heat to the floor + 1 (never a boost into off), off again once there; a person's change in between is left alone (#395)", () => {
+  const off: ChannelNow = {boost: false, running: false, displayMode: "off", targetOff: true, setpointC: null};
+  const heated: ChannelNow = {boost: false, running: true, displayMode: "heat", targetOff: false, setpointC: 8};
+  const step = (state: PolicyState, t: number, channel: ChannelNow, command: CommandRecord | null, nowMs = at("03:00")) =>
+    frostStep({floorC: 7, dryRun: false, state, temperature: {temperatureC: t, source: "room sensor"}, channel, command, nowMs});
+  // Off, 5 °C: heat at 8.
+  let s = restorePolicy(undefined);
+  const cold = step(s, 5, off, null);
+  assert.deepEqual(cold.ask, {mode: "heat", setpointC: 8});
+  s = asked(cold.state, "f1", at("03:00"), cold.ask);
+  // Heating, still below: nothing more.
+  assert.equal(step(s, 6, heated, command("f1", "confirmed"), at("03:20")).ask, null);
+  // Back at 8: off again, as it was.
+  const warm = step(s, 8, heated, command("f1", "confirmed"), at("04:00"));
+  assert.deepEqual([warm.shown.state, warm.ask], ["ok", {mode: "off"}]);
+  // A person's change in between (their Mode auto): off is never restored.
+  let p = asked(step(restorePolicy(undefined), 5, off, null).state, "f1", at("03:00"), {mode: "heat", setpointC: 8});
+  const person = {...command("control-1", "confirmed"), at: new Date(at("03:30")).toISOString()};
+  p = step(p, 7.5, {...heated, displayMode: "auto"}, person, at("03:31")).state;
+  assert.equal(step(p, 8.5, {...heated, displayMode: "auto"}, person, at("04:30")).ask, null);
+  // Or in the receiver's own app (ours still the last request, but the mode no longer the heat it asked for).
+  let app = asked(step(restorePolicy(undefined), 5, off, null).state, "f1", at("03:00"), {mode: "heat", setpointC: 8});
+  app = step(app, 7.5, {...heated, displayMode: "auto"}, command("f1", "confirmed"), at("03:31")).state;
+  assert.equal(step(app, 8.5, {...heated, displayMode: "auto"}, command("f1", "confirmed"), at("04:30")).ask, null);
+  // Dry run says what it would do.
+  const dry = frostStep({floorC: 7, dryRun: true, state: restorePolicy(undefined), temperature: {temperatureC: 5, source: "room sensor"}, channel: off, command: null, nowMs: at("03:00")});
+  assert.deepEqual([dry.shown.state, dry.ask], ["would boost", null]);
+  assert.match(dry.shown.reason, /would heat to 8°C \(heating off, below frost floor/);
+});
+
+test("frost never lowers the receiver's target, leaves a heating receiver alone, and waits after anyone else's request (#395)", () => {
+  // The schedule at 21 °C, the house at 6.5 °C, heating: nothing asked.
+  const policy = frost();
+  const heating = policy.step(6.5, at("06:00"), {boost: false, running: true, displayMode: "auto", setpointC: 21, targetOff: false});
+  assert.deepEqual([heating.shown.state, heating.ask], ["ok", null]);
+  assert.match(heating.shown.reason, /already heating to 21°C/);
+  // Aiming at 21 but not yet firing: still nothing (a boost to 8 °C would lower it).
+  const aiming = frost().step(6.5, at("06:00"), {boost: false, running: false, displayMode: "auto", setpointC: 21, targetOff: false});
+  assert.deepEqual([aiming.shown.state, aiming.ask], ["ok", null]);
+  // A colder room sensor while the receiver heats: never renewed, hour after hour.
+  for (let hour = 0; hour < 4; hour += 1) {
+    assert.equal(policy.step(5, at("06:00") + hour * 3_600_000, {boost: false, running: true, displayMode: "auto", setpointC: 20, targetOff: false}).ask, null);
+  }
+  // In a schedule's off period (target off) and idle: it asks, never below the floor + 1.
+  assert.deepEqual(frost().step(6.5, at("03:00"), {boost: false, running: false, displayMode: "auto", setpointC: null, targetOff: true}).ask, {boost: {minutes: 60, setpointC: 8}});
+  // A person's request a minute ago (the last the node knows of, not frost's): it waits 10 minutes.
+  const person = {id: "control-1", request: "mode auto", outcome: "confirmed" as const, reason: null, at: new Date(at("03:00")).toISOString(), generation: 2};
+  const waits = frostStep({floorC: 7, dryRun: false, state: restorePolicy(undefined), temperature: {temperatureC: 6, source: "receiver"},
+    channel: {boost: false, running: false, displayMode: "auto", targetOff: true}, command: person, nowMs: at("03:01")});
+  assert.deepEqual([waits.shown.state, waits.ask, waits.recheckAt], ["waiting", null, at("03:00") + RETRY_GAP_MS]);
+  const after = frostStep({floorC: 7, dryRun: false, state: restorePolicy(undefined), temperature: {temperatureC: 6, source: "receiver"},
+    channel: {boost: false, running: false, displayMode: "auto", targetOff: true}, command: person, nowMs: at("03:00") + RETRY_GAP_MS});
+  assert.ok(after.ask, "after the wait, it asks");
 });
