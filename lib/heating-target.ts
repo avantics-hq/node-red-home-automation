@@ -1,0 +1,153 @@
+"use strict";
+
+// The heating node's Target: one thermostat-style number, the temperature
+// the heating is aiming for now, and what changing it asks for. Neutral:
+// it reads the heat channel's neutral reading and schedule reading, and asks
+// through the heating request contract (lib/heating-requests.ts); how a
+// receiver carries out a hold is its device node's business.
+//
+// The target now, by the receiver's mode as its app shows it:
+// - auto: the schedule's current step (blank in an off period). The
+//   schedule reading is the only source in auto, so a schedule kept in
+//   Node-RED can later feed the same reading;
+// - heat (manual): the receiver's setpoint;
+// - a boost or a hold: its setpoint;
+// - off: blank;
+// - its mode not known (no hold reported): the receiver's setpoint, to show;
+//   a change is refused until the mode is known.
+//
+// Changing it asks, by mode:
+// - auto: a hold at the new target until the schedule's next change, then
+//   back to the schedule; with no next change known, refused;
+// - heat: heat at the new target;
+// - a boost or a hold: a hold at the new target with the same end;
+// - off: refused (heating is off).
+
+import type {HeatingAsk} from "./heating-requests";
+import {halfDegrees} from "./heating-requests";
+import type {ScheduleNow} from "./weekly-schedule";
+import {formatClock} from "./wall-clock";
+
+// The heat channel's reading, as the heating node keeps it.
+export interface TargetReading {
+  setpointC?: unknown;
+  displayMode?: unknown;
+  boost?: unknown;
+  boostMinutesLeft?: unknown;
+}
+
+// The node's own last hold or boost, with its end: what a boost's target
+// and end are when the receiver doesn't read them back.
+export interface Override {
+  setpointC: number;
+  until: string;
+  // A hold (a Target change), or a boost (a Boost button).
+  kind?: "hold" | "boost";
+}
+
+// receiver: its mode as its app shows it isn't known (a receiver that
+// doesn't report its hold), so its own setpoint is all there is to show.
+export type TargetSource = "schedule" | "heat" | "boost" | "hold" | "off" | "receiver" | null;
+
+export interface TargetNow {
+  setpointC: number | null;
+  source: TargetSource;
+  // The schedule's off period (auto, blank).
+  offBySchedule: boolean;
+  // When a hold or boost ends, if known.
+  until: string | null;
+}
+
+const number = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : null;
+
+// The override still running: one whose end hasn't passed.
+export function liveOverride(override: Override | null | undefined, nowMs: number): Override | null {
+  return override && Date.parse(override.until) > nowMs ? override : null;
+}
+
+export function currentTarget(reading: TargetReading | null, scheduled: ScheduleNow | null, override: Override | null, nowMs: number): TargetNow {
+  const none = (source: TargetSource, offBySchedule = false): TargetNow => ({setpointC: null, source, offBySchedule, until: null});
+  if (!reading) return none(null);
+  const own = liveOverride(override, nowMs);
+  if (reading.boost === true) {
+    const minutes = number(reading.boostMinutesLeft);
+    const until = own?.until ?? (minutes !== null ? new Date(nowMs + minutes * 60_000).toISOString() : null);
+    return {setpointC: number(reading.setpointC) ?? own?.setpointC ?? null, source: own?.kind === "hold" ? "hold" : "boost", offBySchedule: false, until};
+  }
+  if (reading.displayMode === "off") return none("off");
+  if (reading.displayMode === "heat") return {setpointC: number(reading.setpointC), source: "heat", offBySchedule: false, until: null};
+  if (reading.displayMode === "auto") {
+    if (!scheduled) return none("schedule");
+    if (scheduled.currentOff === true) return none("schedule", true);
+    return {setpointC: scheduled.currentSetpointC, source: "schedule", offBySchedule: false, until: null};
+  }
+  const reported = number(reading.setpointC);
+  return reported === null ? none(null) : {setpointC: reported, source: "receiver", offBySchedule: false, until: null};
+}
+
+// A Target change: what to ask for, or why it can't be one.
+export function targetChange(setpointC: number, target: TargetNow, scheduled: ScheduleNow | null, nowMs: number): {ask: HeatingAsk} | {refused: string} {
+  if (!halfDegrees(setpointC)) return {refused: `a target is 5 to 32 °C in half degrees, not ${setpointC}`};
+  if (target.source === "off") return {refused: "heating is off: set the Mode to auto or heat first"};
+  if (target.source === "heat") return {ask: {mode: "heat", setpointC}};
+  if (target.source === "boost" || target.source === "hold") {
+    if (!target.until || Date.parse(target.until) <= nowMs) return {refused: "the boost's end isn't known"};
+    return {ask: {hold: {setpointC, until: target.until}}};
+  }
+  if (target.source === "schedule") {
+    const next = scheduled?.nextChangeAt ?? null;
+    if (!next || Date.parse(next) <= nowMs) return {refused: "no schedule change known: the hold would have no end"};
+    return {ask: {hold: {setpointC, until: next}}};
+  }
+  return {refused: "the receiver's mode isn't known yet"};
+}
+
+// What Heat and the heating Boost heat to: the current target if there is
+// one, else Heat target (the setting).
+export function heatTo(target: TargetNow, heatTargetC: number): number {
+  return halfDegrees(target.setpointC) ? target.setpointC! : heatTargetC;
+}
+
+const clock = (iso: string) => {
+  const at = new Date(iso);
+  return formatClock(at.getHours() * 60 + at.getMinutes());
+};
+
+// The status's target, with where it comes from: "auto: schedule 20°C, next
+// 16:30 → 16°C", "heat: 20.5°C", "hold 21°C until 22:00", "off by schedule".
+export function targetStatus(target: TargetNow, scheduled: ScheduleNow | null): string {
+  const degrees = (value: number | null) => value === null ? "" : `${value}°C`;
+  const next = scheduled?.nextChangeAt
+    ? `, next ${clock(scheduled.nextChangeAt)} → ${scheduled.nextOff === true ? "off" : degrees(scheduled.nextSetpointC) || "?"}` : "";
+  switch (target.source) {
+    case "schedule":
+      if (target.offBySchedule) return `off by schedule${next}`;
+      return target.setpointC === null ? "" : `auto: schedule ${degrees(target.setpointC)}${next}`;
+    case "heat":
+      return target.setpointC === null ? "heat" : `heat: ${degrees(target.setpointC)}`;
+    case "hold":
+    case "boost":
+      return [target.source, degrees(target.setpointC), target.until ? `until ${clock(target.until)}` : ""].filter(Boolean).join(" ");
+    case "off":
+      return "off";
+    case "receiver":
+      return `target ${degrees(target.setpointC)}`;
+    default:
+      return "";
+  }
+}
+
+// Heat target, °C, the setting: what Heat and Boost heat to with no current
+// target; 5 to 32 in half degrees.
+export const HEAT_TARGET_DEFAULT_C = 20.5;
+
+// compat: lasting-defaults
+// Heat target: the person's chosen default, an exception to no assumed
+// defaults; missing or empty (a node saved before it existed) reads as it,
+// and stays so.
+export function heatTargetSetting(value: unknown): number {
+  if (value === undefined || value === null || (typeof value === "string" && value.trim() === "")) return HEAT_TARGET_DEFAULT_C;
+  const celsius = Number(value);
+  if (!halfDegrees(celsius)) throw new Error("Heat target must be 5 to 32 °C in half degrees");
+  return celsius;
+}

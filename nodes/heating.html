@@ -17,9 +17,9 @@
           return /^\d+(\.\d+)?$/.test(String(v).trim()) && h > 0 && h <= 168;
         }},
         // compat: lasting-defaults
-        // °C its controls heat to (Heat and Boost), 5 to 32 in half degrees: 20.5 unless changed, and a
-        // node saved before it existed reads as 20.5, and stays so. Home Assistant's Setpoint changes it live.
-        setpointC: {value: 20.5, validate: function (v) {
+        // Heat target, °C: what Heat and Boost heat to when there's no current target, 5 to 32 in half
+        // degrees: 20.5 unless changed, and a node saved before it existed reads as 20.5, and stays so.
+        heatTargetC: {value: 20.5, validate: function (v) {
           if (v === undefined || v === "") return true;
           var c = Number(v);
           return /^\d+(\.5|\.0)?$/.test(String(v).trim()) && c >= 5 && c <= 32;
@@ -66,7 +66,7 @@
 <script type="text/html" data-template-name="home-house-heating">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-frozenAfterHours">Frozen after</label><input type="text" id="node-input-frozenAfterHours" style="width:80px" placeholder="off"> hours of an unchanged room temperature (empty: off)</div>
-  <div class="form-row"><label for="node-input-setpointC">Setpoint</label><input type="text" id="node-input-setpointC" style="width:80px" placeholder="20.5"> °C that Heat and Boost heat to</div>
+  <div class="form-row"><label for="node-input-heatTargetC">Heat target</label><input type="text" id="node-input-heatTargetC" style="width:80px" placeholder="20.5"> °C for Heat and Boost with no current target</div>
   <div class="form-row"><label for="node-input-frostBelowC">Frost below</label><input type="text" id="node-input-frostBelowC" style="width:80px" placeholder="off"> °C (empty: off)</div>
   <div class="form-row"><label for="node-input-dryRun">Dry run</label><input type="checkbox" id="node-input-dryRun" style="width:auto"> say what a policy would ask for; send nothing</div>
   <div class="form-row"><label for="node-input-staleMinutes">Stale after</label><input type="text" id="node-input-staleMinutes" style="width:80px" placeholder="30"> minutes without a report (0: never)</div>
@@ -95,19 +95,22 @@
     availability, <code>{kind: "availability", channel: "heat", online, observedAt}</code>. <code>msg.payload</code> is
     <code>running</code> (or <code>online</code>).</p>
   <h3>Controls</h3>
-  <p>With a Broker, always announced with discovery: a <b>Mode</b> select (auto, heat or off), a <b>Setpoint</b> number (5 to 32 °C, in half degrees, the node's own setpoint, on <code>setpoint/state</code>), <b>Boost 30 min</b> and <b>Boost 60 min</b> buttons and an
+  <p>With a Broker, always announced with discovery: a <b>Mode</b> select (auto, heat or off), a <b>Target</b> number (5 to 32 °C, in half degrees, on <code>target/state</code>), <b>Boost 30 min</b> and <b>Boost 60 min</b> buttons and an
     <b>End boost</b> button, on <code>home/&lt;area&gt;/heating/…/set</code>. Each becomes a request on the second output
     (<code>msg.heating = {kind: "request", channel: "heat", id, generation, …}</code>): wire it into the zigbee2mqtt heating
     node's input, which sets the receiver and confirms it by reading it back. The result comes back with its readings, is passed on, and
     shows on the status: <code>boost 30 min: confirmed</code>, or <code>failed (no-read-back)</code>. A control's payload that can't be
     a request is refused, said once. Once this is wired, disable or hide the receiver's own Zigbee2MQTT climate entity in Home
     Assistant, so only one path commands it.</p>
-  <h3>Setpoint</h3>
-  <p>Node-RED's, not the receiver's: the <b>Setpoint</b> setting (20.5 °C unless changed, 5 to 32 in half degrees) is where it
-    starts; Home Assistant's Setpoint changes it, kept across restarts, and a deploy with the setting changed takes the setting.
-    <b>Heat</b> and the <b>Boost</b> buttons heat to it. Changing it sends nothing, except while the receiver is in manual heat,
-    when it's sent as a heat request so the heat follows it; on auto the schedule owns the target. The status shows what the
-    receiver is heating to (<code>→ 20°C</code>, or <code>off by schedule</code> in a schedule's off period); no entity does.</p>
+  <h3>Target</h3>
+  <p>One thermostat-style number: what the heating aims for now, by mode. On auto, the schedule's current step (blank in an
+    off period); in manual heat, the receiver's setpoint; in a boost or hold, its setpoint; off, blank. Never a device's own
+    value: a receiver's 1 °C off is blank. Changing it on auto asks for a <code>hold</code> at the new target until the
+    schedule's next change (refused with none known); in heat, heat at it; in a boost or hold, a hold with the same end; off,
+    refused. It never asks for a boost to override. <b>Heat</b> and the heating <b>Boost</b> buttons heat to the current
+    Target, else <b>Heat target</b> (20.5 °C unless changed). The status says where it comes from: <code>auto: schedule 20°C,
+    next 16:30 → 16°C</code>, <code>heat: 20.5°C</code>, <code>hold 21°C until 22:00</code>, <code>off by schedule</code>. The
+    receiver's weekly schedule is never written.</p>
   <h3>Home Assistant</h3>
   <p>With <b>Publish</b> set and a <b>Broker</b>, under <code>home/&lt;area&gt;/heating/</code>, retained:
     <code>last-reported/state</code> (when the receiver last reported, ISO, from any report, changed or not) and
@@ -141,10 +144,10 @@
     reading. Nothing new in Home Assistant: the sensor's own node already gives it the temperature.</p>
   <h3>Warm-up and schedule</h3>
   <p><b>Heating warm-up rate</b> (°C/h): learned from real runs while the heating runs, each run's rise to its peak over the
-    time to it, at least 1 °C over 30 minutes; the median of recent runs, once there are 3. <b>Scheduled setpoint</b> and
-    <b>Next schedule change</b>: what the receiver's own schedule says, as the zigbee2mqtt heating node sends it
-    (<code>msg.heating = {kind: "schedule", currentSetpointC, nextSetpointC, nextChangeAt}</code>), passed on and shown
-    (<code>scheduled 21°C, 16°C at 22:00</code>): what the receiver last reported, not what it may do. Blank until known.</p>
+    time to it, at least 1 °C over 30 minutes; the median of recent runs, once there are 3. <b>Next schedule change</b>: when
+    the receiver's own schedule next changes, from the zigbee2mqtt heating node's schedule reading
+    (<code>msg.heating = {kind: "schedule", currentSetpointC, currentOff, nextSetpointC, nextOff, nextChangeAt}</code>), passed
+    on; what it says now is the Target on auto. What the receiver last reported, not what it may do. Blank until known.</p>
   <h3>Frost protection</h3>
   <p>Off until <b>Frost below</b> (°C, 4 to 15 in half degrees) is set; no default. It judges the room temperature from the
     independent room sensor while it's current, else the receiver's while it reports and isn't frozen, else it can't judge, does

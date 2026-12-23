@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {parseRequest} from "../lib/heating-requests";
-import {comfortSetting, commandStatus, controlAsk, controlSetTopics, ownRequest, restoreComfort} from "../lib/heating-controls";
+import {commandStatus, controlAsk, controlSetTopics, ownRequest} from "../lib/heating-controls";
+import {currentTarget, heatTargetSetting, heatTo, targetChange, targetStatus} from "../lib/heating-target";
 import {cylinderInput, heatingDiscovery, heatingStateOutputs, modeStatus, shownReport, staleAt, transitionCylinder, reportingProblem, transitionChannelReport, type ChannelReport} from "../lib/heating-reporting";
 
 const fields = ["temperatureC", "setpointC", "mode", "running"];
@@ -67,7 +68,7 @@ test("its mode, boost and boost minutes left in Home Assistant: read-only sensor
   // Its sensors change nothing: only its controls have a command topic, the node's own set topics (requests
   // to the node, never to the receiver), and there's no climate entity.
   const commanding = entries.filter(([, entity]) => "command_topic" in entity);
-  assert.deepEqual(commanding.map(([, entity]) => entity.name), ["Mode", "Setpoint", "Boost 30 min", "Boost 60 min", "End boost"]);
+  assert.deepEqual(commanding.map(([, entity]) => entity.name), ["Mode", "Target", "Boost 30 min", "Boost 60 min", "End boost"]);
   assert.ok(commanding.every(([, entity]) => /^home\/house\/heating\/[a-z-]+\/set$/.test(entity.command_topic)));
   assert.ok(entries.every(([topic]) => !topic.includes("/climate/")));
   const states = (reading: Record<string, unknown> | null) =>
@@ -187,18 +188,18 @@ test("the controls: hot water has Mode, Boost and End boost, no Setpoint; a cont
   const heat = {topicRoot: "home", area: "House", name: "heating" as const};
   assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", "off"), {ask: {mode: "off"}});
   // The Setpoint changes the node's own setpoint; Heat and a heating Boost carry it; hot water's Boost only minutes.
-  assert.deepEqual(controlAsk(heat, "home/house/heating/setpoint/set", "20.5"), {comfort: 20.5});
-  assert.match(String((controlAsk(heat, "home/house/heating/setpoint/set", "1") as {refused: string}).refused), /5 to 32 °C in half degrees/);
+  assert.deepEqual(controlAsk(heat, "home/house/heating/target/set", "20.5"), {target: 20.5});
+  assert.match(String((controlAsk(heat, "home/house/heating/target/set", "1") as {refused: string}).refused), /5 to 32 °C in half degrees/);
   assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", "heat", 21), {ask: {mode: "heat", setpointC: 21}});
   assert.deepEqual(controlAsk(heat, "home/house/heating/boost/set", "30", 21), {ask: {boost: {minutes: 30, setpointC: 21}}});
   assert.deepEqual(controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/boost/set", "30", 21), {ask: {boost: {minutes: 30}}});
   assert.deepEqual(controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/mode/set", "heat", 21), {ask: {mode: "heat"}});
   assert.deepEqual(controlAsk(heat, "home/house/heating/boost/set", "60"), {ask: {boost: {minutes: 60}}});
   assert.deepEqual(controlAsk(heat, "home/house/heating/end-boost/set", "PRESS"), {ask: {endBoost: true}});
-  assert.match(String((controlAsk(heat, "home/house/heating/setpoint/set", "warm") as {refused: string}).refused), /a setpoint is 5 to 32 °C in half degrees, not "warm"/);
+  assert.match(String((controlAsk(heat, "home/house/heating/target/set", "warm") as {refused: string}).refused), /a target is 5 to 32 °C in half degrees, not "warm"/);
   assert.match(String((controlAsk(heat, "home/house/heating/boost/set", "") as {refused: string}).refused), /whole number of minutes/);
   // Hot water takes no setpoint: its topic isn't one of its controls.
-  assert.equal(controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/setpoint/set", "20"), null);
+  assert.equal(controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/target/set", "20"), null);
   // Newer than the last it gave, and than the time (a lost context starts no lower).
   const first = ownRequest("heat", "n1", {mode: "auto"}, null, 1000, "2026-12-22T12:00:00.000Z");
   assert.deepEqual([first.request.generation, first.request.id], [1000, "n1-1000"]);
@@ -206,38 +207,55 @@ test("the controls: hot water has Mode, Boost and End boost, no Setpoint; a cont
   assert.equal(commandStatus({...first.command, outcome: "failed", reason: "no-read-back"}), "mode auto: failed (no-read-back)");
 });
 
-test("the Setpoint control's state is the node's own setpoint, never the receiver's; still only a value it could set (#392, #393)", () => {
+test("the Target: the real target now, by mode, never a receiver's 1 °C; changing it asks by mode (a hold in auto, never a boost); Heat target when nothing else", () => {
   const config = {topicRoot: "home", area: "House", name: "heating" as const, label: "Heating", publishState: true, discovery: true, frozen: true,
     discoveryPrefix: "homeassistant", nodeId: "h1", idScheme: "node" as const};
-  assert.ok(!heatingDiscovery(config).some(({payload}) => /reported.setpoint/i.test(payload)), "no Reported setpoint entity");
-  const states = (reading: Record<string, unknown> | null, comfort?: number) => {
-    const published = Object.fromEntries(heatingStateOutputs(config, shownReport({reading, online: true, lastReportedAt: t(0),
-      ...(comfort === undefined ? {} : {comfort: {setpointC: comfort, fromSetting: 20.5}})}, Date.parse(t(0)), 0))
-      .map(({topic, payload}) => [topic.replace("home/house/heating/", ""), payload]));
-    return [published["setpoint/state"], published["mode/state"]];
-  };
-  // Whatever the receiver says (off, 1 °C, another setpoint), the Setpoint is the node's own.
-  assert.deepEqual(states({setpointC: null, targetOff: true, displayMode: "auto"}, 20.5), ["20.5", "auto"]);
-  assert.deepEqual(states({setpointC: 1}, 21), ["21", "None"]);
-  assert.deepEqual(states({setpointC: 18, displayMode: "heat"}, 21), ["21", "heat"]);
+  const entities = heatingDiscovery(config).map(({payload}) => JSON.parse(payload));
+  assert.ok(!entities.some((entity) => /setpoint/i.test(entity.name)), "no Setpoint, Reported or Scheduled setpoint entity");
+  const nowMs = Date.parse("2026-12-23T08:00:00.000Z");
+  const schedule: {currentSetpointC: number | null; nextSetpointC: number | null; nextChangeAt: string | null; currentOff: boolean; nextOff: boolean} =
+    {currentSetpointC: 20, nextSetpointC: 16, nextChangeAt: "2026-12-23T16:30:00.000Z", currentOff: false, nextOff: false};
+  const target = (reading: Record<string, unknown> | null, scheduled: typeof schedule | null = schedule, override: {setpointC: number; until: string; kind?: "hold" | "boost"} | null = null) =>
+    currentTarget(reading, scheduled, override, nowMs);
+  const state = (reading: Record<string, unknown> | null, scheduled: typeof schedule | null = schedule) =>
+    heatingStateOutputs(config, shownReport({reading, online: true, lastReportedAt: t(0), scheduled}, nowMs, 0)).find(({topic}) => topic.endsWith("/target/state"))!.payload;
+  // By mode: auto the schedule's, heat the receiver's, a boost its own, off blank; never 1 °C.
+  assert.deepEqual(target({displayMode: "auto", setpointC: 19}), {setpointC: 20, source: "schedule", offBySchedule: false, until: null});
+  assert.deepEqual(target({displayMode: "auto", setpointC: null, targetOff: true}, {...schedule, currentSetpointC: null, currentOff: true}),
+    {setpointC: null, source: "schedule", offBySchedule: true, until: null});
+  assert.deepEqual(target({displayMode: "heat", setpointC: 20.5}), {setpointC: 20.5, source: "heat", offBySchedule: false, until: null});
+  assert.deepEqual(target({displayMode: "heat", boost: true, setpointC: null, boostMinutesLeft: null}, schedule, {setpointC: 21, until: "2026-12-23T09:00:00.000Z", kind: "hold"}),
+    {setpointC: 21, source: "hold", offBySchedule: false, until: "2026-12-23T09:00:00.000Z"});
+  assert.deepEqual(target({displayMode: "off", setpointC: null, targetOff: true}).setpointC, null);
+  assert.deepEqual([state({displayMode: "auto"}), state({displayMode: "heat", setpointC: 20.5}), state({displayMode: "off", setpointC: null})], ["20", "20.5", "None"]);
+  assert.equal(state({displayMode: "auto", setpointC: 1}, {...schedule, currentSetpointC: null, currentOff: true}), "None");
   // The guard stays: a value the control couldn't set is never published.
-  assert.deepEqual(states({setpointC: 20}, 20.3), ["None", "None"]);
-  assert.deepEqual(states(null), ["None", "None"]);
-  // The Mode select likewise: only a mode it lists.
-  assert.deepEqual(states({displayMode: "emergency_heating"}, 20.5), ["20.5", "None"]);
+  assert.equal(state({displayMode: "heat", setpointC: 20.3}), "None");
+  // Changing it, by mode.
+  assert.deepEqual(targetChange(21, target({displayMode: "auto"}), schedule, nowMs), {ask: {hold: {setpointC: 21, until: "2026-12-23T16:30:00.000Z"}}});
+  assert.deepEqual(targetChange(21, target({displayMode: "heat", setpointC: 20}), schedule, nowMs), {ask: {mode: "heat", setpointC: 21}});
+  assert.deepEqual(targetChange(22, target({displayMode: "heat", boost: true}, schedule, {setpointC: 21, until: "2026-12-23T09:00:00.000Z"}), schedule, nowMs),
+    {ask: {hold: {setpointC: 22, until: "2026-12-23T09:00:00.000Z"}}});
+  assert.match(String((targetChange(21, target({displayMode: "off"}), schedule, nowMs) as {refused: string}).refused), /heating is off/);
+  assert.match(String((targetChange(21, target({displayMode: "auto"}), {...schedule, nextChangeAt: null as never}, nowMs) as {refused: string}).refused), /no schedule change known/);
+  assert.match(String((targetChange(21, target({displayMode: "heat", boost: true}), schedule, nowMs) as {refused: string}).refused), /boost's end isn't known/);
+  // Never a boost for an override.
+  for (const reading of [{displayMode: "auto"}, {displayMode: "heat", setpointC: 20}]) {
+    const change = targetChange(21, target(reading), schedule, nowMs);
+    assert.ok("ask" in change && !("boost" in change.ask), JSON.stringify(change));
+  }
+  // Heat and Boost: the current target if any, else Heat target.
+  assert.equal(heatTo(target({displayMode: "auto"}), 20.5), 20);
+  assert.equal(heatTo(target({displayMode: "off"}), 20.5), 20.5);
+  assert.equal(heatTo(target(null), 20.5), 20.5);
+  assert.deepEqual([heatTargetSetting(undefined), heatTargetSetting("19")], [20.5, 19]);
+  assert.throws(() => heatTargetSetting("1"), /5 to 32/);
+  // Status, with the source.
+  assert.equal(targetStatus(target({displayMode: "auto"}), schedule), "auto: schedule 20°C, next 16:30 → 16°C");
+  assert.equal(targetStatus(target({displayMode: "heat", setpointC: 20.5}), schedule), "heat: 20.5°C");
+  assert.equal(targetStatus(target({displayMode: "auto"}, {...schedule, currentSetpointC: null, currentOff: true}), {...schedule, currentSetpointC: null, currentOff: true}),
+    "off by schedule, next 16:30 → 16°C");
   // The command range is unchanged: 1 °C is never asked for.
   assert.match(String((parseRequest({channel: "heat", id: "r", generation: 1, setpointC: 1}) as {refused: string}).refused), /5 to 32/);
 });
 
-test("the node's own setpoint: the setting to start; a changed setting wins on deploy, an unchanged one keeps the live value; 20.5 by default", () => {
-  assert.equal(comfortSetting(undefined), 20.5);
-  assert.equal(comfortSetting(""), 20.5);
-  assert.equal(comfortSetting("19"), 19);
-  assert.throws(() => comfortSetting("20.3"), /half degrees/);
-  assert.throws(() => comfortSetting("1"), /5 to 32/);
-  assert.deepEqual(restoreComfort(undefined, 20.5), {setpointC: 20.5, fromSetting: 20.5});
-  // Changed in Home Assistant, the setting unchanged: kept.
-  assert.deepEqual(restoreComfort({setpointC: 22, fromSetting: 20.5}, 20.5), {setpointC: 22, fromSetting: 20.5});
-  // The setting changed in the editor: the setting.
-  assert.deepEqual(restoreComfort({setpointC: 22, fromSetting: 20.5}, 19), {setpointC: 19, fromSetting: 19});
-});

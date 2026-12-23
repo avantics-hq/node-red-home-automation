@@ -1,9 +1,9 @@
 "use strict";
 
 // The heating node: a zigbee2mqtt heating node's heat channel (its first
-// output), read-only.
+// output), its Target and controls.
 
-import {MODE_FIELDS, modeStatus} from "../lib/heating-reporting";
+import {MODE_FIELDS} from "../lib/heating-reporting";
 import {channelNode} from "./heating-channel";
 
 export = channelNode({
@@ -13,10 +13,7 @@ export = channelNode({
   name: "heating",
   label: "Heating",
   fields: ["temperatureC", "setpointC", "targetOff", "mode", "running", ...MODE_FIELDS],
-  // Its target: a setpoint, or off; off on auto is the schedule's off period.
+  // Its target, and where it comes from, follow on the status (lib/heating-target.ts).
   status: (reading) => [reading.running ? "on" : reading.running === false ? "off" : "",
-    typeof reading.temperatureC === "number" ? `${reading.temperatureC}°C` : "",
-    typeof reading.setpointC === "number" ? `→ ${reading.setpointC}°C` : "",
-    modeStatus(reading),
-    reading.targetOff === true && reading.displayMode === "auto" ? "· off by schedule" : ""].filter(Boolean).join(" ")
+    typeof reading.temperatureC === "number" ? `${reading.temperatureC}°C` : ""].filter(Boolean).join(" ")
 });
