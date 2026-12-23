@@ -37,7 +37,7 @@ import {
 import {publishingChoice} from "../lib/home-assistant-setting";
 import {commandFromResult, commandStatus, controlAsk, controlSetTopics, ownRequest, restoreCommand} from "../lib/heating-controls";
 import {heatTargetSetting, heatTo, targetChange, targetStatus} from "../lib/heating-target";
-import {asked, dryRunSetting, frostBelowSetting, frostStep, frostTemperature, hygienePolicySetting, hygieneStep, policyTraces, restorePolicy,
+import {FROST_ROOM_MAX_AGE_MS, asked, dryRunSetting, frostBelowSetting, frostStep, frostTemperature, hygienePolicySetting, hygieneStep, policyTraces, restorePolicy,
   type HygieneSettings, type PolicyState} from "../lib/heating-policies";
 import type {TraceEntry} from "../lib/bounded-trace";
 import type {HeatingAsk, HeatingChannel, HeatingResult} from "../lib/heating-requests";
@@ -47,7 +47,7 @@ import {publishingArea} from "../lib/topic-names";
 import {formatClock} from "../lib/wall-clock";
 import {invalidConfig, objectField, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deadlineTimer} from "./deadline-timer";
-import {roomInput} from "../lib/room-temperature";
+import {roomInput, roomNow} from "../lib/room-temperature";
 import {readyAtSetting} from "../lib/hot-water-ready";
 import {hygieneAtSetting, frozenAfterSetting} from "../lib/heating-figures";
 import {inputNotice} from "./input-notice";
@@ -274,13 +274,15 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           };
           if (hygienePolicy) {
             const step = hygieneStep({settings: hygienePolicy, dryRun, state: restorePolicy(report.hygienePolicy?.state), lastHygieneAt: report.hygieneLastAt ?? null,
-              channel, command: restoreCommand(next.command), nowMs});
+              channel, command: restoreCommand(next.command), nowMs, cylinder: report.cylinder ?? null, staleMs});
             traces.push(...policyTraces("hygiene", report.hygienePolicy?.shown ?? null, step));
             next.hygienePolicy = {state: ask(step), shown: step.shown};
             rechecks.push(step.recheckAt);
           }
           if (frostBelowC !== null) {
-            const temperature = frostTemperature({roomC: shown.rates.roomTemperatureC, receiverC: typeof report.reading?.temperatureC === "number" ? report.reading.temperatureC : null,
+            // The room sensor for frost: never older than FROST_ROOM_MAX_AGE_MS, even with Stale after 0 (never stale).
+            const roomC = roomNow(report.room ?? null, nowMs, staleMs > 0 ? Math.min(staleMs, FROST_ROOM_MAX_AGE_MS) : FROST_ROOM_MAX_AGE_MS);
+            const temperature = frostTemperature({roomC, receiverC: typeof report.reading?.temperatureC === "number" ? report.reading.temperatureC : null,
               receiverFrozen: shown.temperatureFrozen, receiverProblem: shown.problem});
             const step = frostStep({floorC: frostBelowC, dryRun, state: restorePolicy(report.frostPolicy?.state), temperature, channel, command: restoreCommand(next.command), nowMs});
             traces.push(...policyTraces("frost", report.frostPolicy?.shown ?? null, step));
@@ -453,6 +455,13 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       onInput(node, (msg, send) => lifecycle.input(msg, send, handle));
       // As it starts: what its saved state proves now (a report within the
       // setting is still fresh after a restart; none is unknown), and its timer.
+      // A deploy starts the hygiene policy's count of missed windows again.
+      if (hygienePolicy && (saved().hygienePolicy?.state.missedWindows ?? 0) > 0) {
+        runReducer(node, trace, (state: Partial<ChannelReport> | undefined) => ({
+          state: {...(state ?? {}), hygienePolicy: {...state!.hygienePolicy!, state: {...state!.hygienePolicy!.state, missedWindows: 0}}},
+          traces: [{event: "hygiene-policy", outcome: "reset", reason: "deployed", details: {}}]
+        }));
+      }
       show(lastShown);
       // A policy looks at things a second after deploy, then on its own times.
       stale.at(hygienePolicy || frostBelowC !== null ? Date.now() + 1000 : shownRecheckAt(asReport(saved()), staleMs, frozenAfterMs));

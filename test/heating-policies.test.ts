@@ -60,7 +60,9 @@ function hygiene(lastHygieneAt: string | null, dryRun = false) {
   let latest: string | null = null;
   return {
     step(nowMs: number, channel: ChannelNow = idle, outcome: CommandRecord["outcome"] | null = null) {
-      const step = hygieneStep({settings, dryRun, state, lastHygieneAt: last, channel, command: outcome && latest ? command(latest, outcome) : null, nowMs});
+      // A current probe reading, cold (hygiene needs one to judge, #397).
+      const step = hygieneStep({settings, dryRun, state, lastHygieneAt: last, channel, command: outcome && latest ? command(latest, outcome) : null, nowMs,
+        cylinder: {available: true, observedAt: iso(nowMs), temperatureC: 45}, staleMs: 30 * 60_000});
       if (step.ask) latest = `r${++id}`;
       state = step.ask ? asked(step.state, latest!, nowMs, step.ask) : step.state;
       return step;
@@ -276,4 +278,24 @@ test("frost never lowers the receiver's target, leaves a heating receiver alone,
   const after = frostStep({floorC: 7, dryRun: false, state: restorePolicy(undefined), temperature: {temperatureC: 6, source: "receiver"},
     channel: {boost: false, running: false, displayMode: "auto", targetOff: true}, command: person, nowMs: at("03:00") + RETRY_GAP_MS});
   assert.ok(after.ask, "after the wait, it asks");
+});
+
+test("hygiene needs a current probe reading to boost; after 2 windows in a row not reaching Hygiene at, it stops and says why (#397)", () => {
+  const due = {settings, dryRun: false, lastHygieneAt: null, channel: idle, command: null, staleMs: 30 * 60_000};
+  for (const cylinder of [null, {available: false, observedAt: iso(at("01:59")), temperatureC: null}, {available: true, observedAt: iso(at("01:00")), temperatureC: 45}]) {
+    const step = hygieneStep({...due, state: restorePolicy(undefined), nowMs: at("02:00"), cylinder});
+    assert.deepEqual([step.shown.state, step.ask], ["no reading", null], JSON.stringify(cylinder));
+    assert.match(step.shown.reason, /no cylinder reading/);
+  }
+  // Two nights boosting without reaching 60 °C: the third night it asks nothing, and says why.
+  const policy = hygiene(null);
+  assert.ok(policy.step(at("02:00")).ask, "night 1");
+  assert.ok(policy.step(at("02:00", 1)).ask, "night 2");
+  const third = policy.step(at("02:00", 2));
+  assert.deepEqual([third.shown.state, third.ask], ["failed", null]);
+  assert.match(third.shown.reason, /hygiene not reached in 2 nights: check the probe and the cylinder thermostat/);
+  // Reached (a probe reading of 60 °C): it starts again.
+  policy.reached(at("12:00", 2));
+  assert.equal(policy.step(at("13:00", 2)).shown.state, "done");
+  assert.equal(policy.state().missedWindows, 0);
 });

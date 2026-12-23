@@ -100,10 +100,15 @@ export function targetChange(setpointC: number, target: TargetNow, scheduled: Sc
   if (target.source === "schedule") {
     const next = scheduled?.nextChangeAt ?? null;
     if (!next || Date.parse(next) <= nowMs) return {refused: "no schedule change known: the hold would have no end"};
-    return {ask: {hold: {setpointC, until: next}}};
+    // At most HOLD_MAX_MINUTES: a receiver boosts no longer, and a shorter hold is still one that ends.
+    const until = Math.min(Date.parse(next), nowMs + HOLD_MAX_MINUTES * 60_000);
+    return {ask: {hold: {setpointC, until: new Date(until).toISOString()}}};
   }
   return {refused: "the receiver's mode isn't known yet"};
 }
+
+// The longest hold asked for: to the schedule's next change, or 6 hours if that's further.
+export const HOLD_MAX_MINUTES = 360;
 
 // What Heat and the heating Boost heat to: the current target if there is
 // one, else Heat target (the setting).

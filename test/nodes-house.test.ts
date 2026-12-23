@@ -1064,6 +1064,9 @@ test("the hot water hygiene policy on the node: at the window's start a boost re
   };
   collect(await receive(water, reading(false, false)));
   await receive(dry, reading(false, false));
+  // A current, cold probe reading: hygiene needs one to judge (#397).
+  collect(await receive(water, {source: "temperature", payload: 45, unit: "celsius", observedAt: now()}));
+  await receive(dry, {source: "temperature", payload: 45, unit: "celsius", observedAt: now()});
   const state = (area: string, path: string) => broker.published.filter(({topic}) => topic === `home/${area}/hot-water/${path}/state`).at(-1)?.payload;
   assert.deepEqual([state("house", "hygiene-policy"), state("house", "hygiene-due")], ["due", "ON"], "never heated: due, waiting for its window");
   assert.equal(requests.length, 0);
@@ -1223,4 +1226,33 @@ test("the heating node's Target: in auto a change is a hold until the schedule's
   await press("target", "23");
   assert.equal(requests().length, count);
   assert.ok(heating.warnings.some((warning) => /control was refused/.test(String(warning))));
+});
+
+test("frost doesn't act on a room sensor reading more than 2 hours old, even with Stale after 0 (never stale); a deploy restarts hygiene's missed windows (#397)", async (t) => {
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: Date.parse("2026-12-23T03:00:00.000Z")});
+  const broker = fakeBroker();
+  builtNodes.set("broker-frost-age", broker);
+  const heating = new (runtime(registerHeating).Constructor)({id: "heating-frost-age", area: "House", homeAssistant: "discovery", broker: "broker-frost-age",
+    frostBelowC: "7", dryRun: false, staleMinutes: "0"});
+  t.after(() => close(heating));
+  broker.connect();
+  await settle();
+  const state = () => broker.published.filter(({topic}) => topic === "home/house/heating/frost-protection/state").at(-1)?.payload;
+  // A reading from 3 hours ago: too old for frost to act on.
+  const old = await receive<Array<{heating: Record<string, unknown>} | null>>(heating, {source: "temperature", payload: 5, unit: "celsius",
+    observedAt: "2026-12-23T00:00:00.000Z"});
+  assert.equal(old.map((envelope) => envelope[1]).filter(Boolean).length, 0);
+  assert.equal(state(), "unknown");
+  // A current one: acted on.
+  const now = await receive<Array<{heating: Record<string, unknown>} | null>>(heating, {source: "temperature", payload: 5, unit: "celsius", observedAt: new Date().toISOString()});
+  assert.equal(now.map((envelope) => envelope[1]).filter(Boolean).length, 1);
+  // Hygiene: a saved count of missed windows is cleared on deploy.
+  const {Constructor} = runtime(registerHotWater, {}, STORE);
+  const config = {id: "water-missed", hygieneAtC: "60", hygieneEveryDays: "7", hygieneWindowStart: "02:00", hygieneWindowEnd: "05:00", dryRun: false};
+  const first = new Constructor(config);
+  first.context().set("state", {hygienePolicy: {state: {missedWindows: 2}, shown: {state: "failed", reason: "x", due: true}}});
+  await close(first);
+  const water = new Constructor(config);
+  t.after(() => close(water));
+  assert.equal((water.context().get("state") as {hygienePolicy: {state: {missedWindows: number}}}).hygienePolicy.state.missedWindows, 0);
 });
