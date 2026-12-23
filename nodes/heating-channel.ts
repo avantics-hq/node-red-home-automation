@@ -35,7 +35,7 @@ import {
   type HeatingPublishingConfig
 } from "../lib/heating-reporting";
 import {publishingChoice} from "../lib/home-assistant-setting";
-import {commandFromResult, commandStatus, controlAsk, controlSetTopics, ownRequest, restoreCommand} from "../lib/heating-controls";
+import {comfortSetting, commandFromResult, commandStatus, controlAsk, controlSetTopics, ownRequest, restoreComfort, restoreCommand} from "../lib/heating-controls";
 import {asked, dryRunSetting, frostBelowSetting, frostStep, frostTemperature, hygienePolicySetting, hygieneStep, policyTraces, restorePolicy,
   type HygieneSettings, type PolicyState} from "../lib/heating-policies";
 import type {TraceEntry} from "../lib/bounded-trace";
@@ -83,6 +83,8 @@ interface ChannelNodeConfig extends NodeDef {
   hygieneEveryDays?: string | number;
   hygieneWindowStart?: string;
   hygieneWindowEnd?: string;
+  // The heating node's own setpoint, °C: what Heat and Boost heat to; missing: 20.5.
+  setpointC?: string | number;
   // The frost policy (heating), °C; empty: off.
   frostBelowC?: string | number;
   // compat: lasting-defaults
@@ -129,6 +131,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       let hygieneC: number | null = null;
       let hygienePolicy: HygieneSettings | null = null;
       let frostBelowC: number | null = null;
+      let comfortC: number | null = null;
       const dryRun = dryRunSetting(config.dryRun);
       const area = typeof config.area === "string" ? config.area.trim() : "";
       try {
@@ -143,6 +146,8 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         // The policies: off while their settings are empty.
         hygienePolicy = spec.cylinder ? hygienePolicySetting({everyDays: config.hygieneEveryDays, start: config.hygieneWindowStart, end: config.hygieneWindowEnd}, hygieneC) : null;
         frostBelowC = spec.watchTemperature ? frostBelowSetting(config.frostBelowC) : null;
+        // Its own setpoint (the heating node only: the hot water's is fixed by the receiver).
+        comfortC = spec.watchTemperature ? comfortSetting(config.setpointC) : null;
         const publish = publishingChoice(config, {publishState: false, discovery: false});
         if (publish.needsArea) publishingArea(area, true);
         broker = brokerSetting(RED, config.broker, publish.publishState);
@@ -173,7 +178,8 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         ...(state.warmupRoom ? {warmupRoom: state.warmupRoom} : {}), ...(state.scheduled !== undefined ? {scheduled: state.scheduled} : {}),
         ...(state.hygieneLastAt !== undefined ? {hygieneLastAt: state.hygieneLastAt} : {}), ...(state.cooling ? {cooling: state.cooling} : {}),
         ...(state.cylinderDay !== undefined ? {cylinderDay: state.cylinderDay} : {}), ...(state.command !== undefined ? {command: state.command} : {}),
-        ...(state.hygienePolicy ? {hygienePolicy: state.hygienePolicy} : {}), ...(state.frostPolicy ? {frostPolicy: state.frostPolicy} : {})});
+        ...(state.hygienePolicy ? {hygienePolicy: state.hygienePolicy} : {}), ...(state.frostPolicy ? {frostPolicy: state.frostPolicy} : {}),
+        ...(state.comfort ? {comfort: state.comfort} : {})});
       // Its report as of now: what the status and Home Assistant show.
       const shownNow = (report: ChannelReport = asReport(saved())) => shownReport(report, Date.now(), staleMs, readyAtC, frozenAfterMs);
 
@@ -362,17 +368,31 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       function takeControl(msg: InputMessage, send: Send): boolean {
         // Only from its Broker: by wire, a set topic is refused before here.
         if (!lifecycle.broker || typeof msg.topic !== "string" || !controlSetTopics(publishing).includes(msg.topic)) return false;
-        const control = controlAsk(publishing, msg.topic, msg.payload);
+        const comfort = comfortC === null ? null : restoreComfort(saved().comfort, comfortC).setpointC;
+        const control = controlAsk(publishing, msg.topic, msg.payload, comfort);
         if (!control) return false;
         if ("refused" in control) {
           tell("control-refused", `a ${spec.label.toLowerCase()} control was refused: ${control.refused}`, "control refused", {topic: msg.topic});
           return true;
         }
         const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined, now) => {
-          const own = ownRequest(spec.channel, node.id, control.ask, restoreCommand(state?.command), now.getTime(), now.toISOString());
-          return {state: {...(state ?? {}), command: own.command}, request: own.request, traces: own.traces};
+          const next: Partial<ChannelReport> = {...(state ?? {})};
+          const traces: TraceEntry[] = [];
+          let ask = "ask" in control ? control.ask : null;
+          if ("comfort" in control) {
+            // Its own setpoint changed: kept. Sent only while the receiver is in
+            // manual heat, so that follows it; in auto the schedule owns the target.
+            next.comfort = {setpointC: control.comfort, fromSetting: comfortC!};
+            const manualHeat = next.reading?.displayMode === "heat" && next.reading?.boost !== true;
+            traces.push({event: "setpoint", outcome: "changed", reason: manualHeat ? "manual-heat" : null, details: {setpointC: control.comfort}});
+            ask = manualHeat ? {mode: "heat", setpointC: control.comfort} : null;
+          }
+          if (!ask) return {state: next, request: null, traces};
+          const own = ownRequest(spec.channel, node.id, ask, restoreCommand(next.command), now.getTime(), now.toISOString());
+          next.command = own.command;
+          return {state: next, request: own.request as Record<string, unknown> | null, traces: [...traces, ...own.traces]};
         });
-        send([null, {topic: spec.name, payload: result.state.command!.request, heating: result.request}]);
+        if (result.request) send([null, {topic: spec.name, payload: result.state.command!.request, heating: result.request}]);
         settle(send, asReport(result.state));
         return true;
       }
@@ -431,6 +451,16 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       onInput(node, (msg, send) => lifecycle.input(msg, send, handle));
       // As it starts: what its saved state proves now (a report within the
       // setting is still fresh after a restart; none is unknown), and its timer.
+      // Its own setpoint as it starts: the setting if that changed since, else the value it had.
+      if (comfortC !== null) {
+        const setting = comfortC;
+        runReducer(node, trace, (state: Partial<ChannelReport> | undefined) => {
+          const comfort = restoreComfort(state?.comfort, setting);
+          const changed = state?.comfort?.setpointC !== comfort.setpointC;
+          return {state: {...(state ?? {}), comfort}, traces: changed ? [{event: "setpoint", outcome: "from-setting", reason: null, details: {setpointC: comfort.setpointC}}] : []};
+        });
+        lastShown = shownNow();
+      }
       show(lastShown);
       // A policy looks at things a second after deploy, then on its own times.
       stale.at(hygienePolicy || frostBelowC !== null ? Date.now() + 1000 : shownRecheckAt(asReport(saved()), staleMs, frozenAfterMs));

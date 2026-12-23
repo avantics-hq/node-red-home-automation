@@ -10,7 +10,7 @@
 import type {TraceEntry} from "./bounded-trace";
 import {discoveryEntry, type PublishingDevice, type RetainedText} from "./publishing-node";
 import {homeTopic} from "./topic-names";
-import {describeRequest, type HeatingAsk, type HeatingChannel, type HeatingResult} from "./heating-requests";
+import {describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingResult} from "./heating-requests";
 
 // The Boost buttons, in minutes.
 export const BOOST_BUTTONS = [30, 60] as const;
@@ -89,18 +89,25 @@ export function restoreCommand(saved: unknown): CommandRecord | null {
 }
 
 // A control's set message as a request, or why it can't be one.
-export function controlAsk(config: ControlsConfig, setTopic: string, payload: unknown): {ask: HeatingAsk} | {refused: string} | null {
+// comfortC: the heating node's own setpoint, which Heat and a heating
+// Boost heat to; the Setpoint control changes it ({comfort}), and sends
+// nothing itself. Hot water has no setpoint (its receiver's is fixed).
+export function controlAsk(config: ControlsConfig, setTopic: string, payload: unknown, comfortC: number | null = null):
+  {ask: HeatingAsk} | {comfort: number} | {refused: string} | null {
   const text = typeof payload === "string" ? payload.trim() : typeof payload === "number" ? String(payload) : "";
+  const heating = config.name === "heating" && comfortC !== null;
   if (setTopic === modeSetTopic(config)) {
+    if (text === "heat" && heating) return {ask: {mode: "heat", setpointC: comfortC!}};
     return text === "auto" || text === "heat" || text === "off" ? {ask: {mode: text}} : {refused: `a mode is auto, heat or off, not ${JSON.stringify(text)}`};
   }
   if (config.name === "heating" && setTopic === setpointSetTopic(config)) {
     const value = Number(text);
-    return text !== "" && Number.isFinite(value) ? {ask: {setpointC: value}} : {refused: `a setpoint is a number of °C, not ${JSON.stringify(text)}`};
+    return text !== "" && halfDegrees(value) ? {comfort: value} : {refused: `a setpoint is 5 to 32 °C in half degrees, not ${JSON.stringify(text)}`};
   }
   if (setTopic === boostSetTopic(config)) {
     const minutes = Number(text);
-    return text !== "" && Number.isInteger(minutes) ? {ask: {boost: {minutes}}} : {refused: `a boost is a whole number of minutes, not ${JSON.stringify(text)}`};
+    if (text === "" || !Number.isInteger(minutes)) return {refused: `a boost is a whole number of minutes, not ${JSON.stringify(text)}`};
+    return {ask: {boost: heating ? {minutes, setpointC: comfortC!} : {minutes}}};
   }
   if (setTopic === endBoostSetTopic(config)) return {ask: {endBoost: true}};
   return null;
@@ -128,4 +135,33 @@ export function commandStatus(command: CommandRecord | null): string {
   const said = command.outcome === "requested" ? "requested" : command.outcome === "sent" ? "sending" : command.outcome === "retry" ? "sending again"
     : command.outcome === "failed" || command.outcome === "refused" ? `${command.outcome}${command.reason ? ` (${command.reason})` : ""}` : command.outcome;
   return `${command.request}: ${said}`;
+}
+
+// The heating node's own setpoint: what its controls heat to. It starts
+// from its Setpoint setting, Home Assistant's Setpoint changes it, and a
+// deploy with a changed setting takes the setting (fromSetting: the setting
+// it was last set from); an unchanged one keeps the value it has.
+export interface ComfortSetpoint {
+  setpointC: number;
+  fromSetting: number;
+}
+
+export function restoreComfort(saved: unknown, settingC: number): ComfortSetpoint {
+  const value = saved && typeof saved === "object" ? saved as Partial<ComfortSetpoint> : null;
+  if (!value || value.fromSetting !== settingC || !halfDegrees(value.setpointC)) return {setpointC: settingC, fromSetting: settingC};
+  return {setpointC: value.setpointC!, fromSetting: settingC};
+}
+
+// The person's chosen default, an exception to no assumed defaults: a
+// comfortable setpoint to start from, changed in the editor or Home Assistant.
+export const COMFORT_DEFAULT_C = 20.5;
+
+// compat: lasting-defaults
+// Setpoint, °C: missing or empty (a node saved before it existed) reads as
+// the default, and stays so; 5 to 32 in half degrees.
+export function comfortSetting(value: unknown): number {
+  if (value === undefined || value === null || (typeof value === "string" && value.trim() === "")) return COMFORT_DEFAULT_C;
+  const celsius = Number(value);
+  if (!halfDegrees(celsius)) throw new Error("Setpoint must be 5 to 32 °C in half degrees");
+  return celsius;
 }

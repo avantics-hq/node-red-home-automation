@@ -35,7 +35,7 @@
 <section id="v7"><h2>Version 7</h2>
 <h3>7.10.1: in progress</h3>
 <ul>
-<li><strong>Fixed:</strong> the heating node’s Setpoint control in Home Assistant no longer shows unknown, with a logged error, during the receiver’s schedule off period: the zigbee2mqtt heating node now says a setpoint below what the receiver can be set to (it reports 1 °C for off) as a neutral target off, <code>targetOff: true</code> with no setpoint, in its readings and its schedule. The Setpoint is blank then, the status says <code>off by schedule</code>, Scheduled setpoint is blank in an off period, and the Setpoint control only ever shows a value it could set. A setpoint of 1 °C still can’t be asked for.</li>
+<li><strong>The setpoint is Node-RED’s:</strong> the heating node has a <strong>Setpoint</strong> setting (20.5 °C unless changed) that Home Assistant’s Setpoint control changes and shows, kept across restarts, and that Heat and Boost heat to; changed while the receiver is in manual heat, it’s sent so the heat follows. The control no longer mirrors the receiver, so it no longer showed unknown, with a logged error, in the receiver’s schedule off period. The zigbee2mqtt heating node now says that off period (the receiver reports 1 °C) as a neutral target off, <code>targetOff: true</code> with no setpoint, in its readings and schedule: Scheduled setpoint is blank then, and the status says <code>off by schedule</code>.</li>
 </ul>
 <h3>7.10: hygiene and frost policies</h3>
 <p>Nothing to migrate from 7.9. The new policies are off until their settings are filled in, and in dry run until that is turned off.</p>

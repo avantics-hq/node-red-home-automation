@@ -28,7 +28,7 @@ import {endLearning, learnFromReading, readyEstimate, readyRecheckAt, restoreLea
 import {convertUnit, parseReading} from "./readings";
 import {homeTopic} from "./topic-names";
 import type {HeatingChannel} from "./heating-requests";
-import {controlEntries, restoreCommand, setpointStateTopic, type CommandRecord} from "./heating-controls";
+import {controlEntries, restoreCommand, setpointStateTopic, type CommandRecord, type ComfortSetpoint} from "./heating-controls";
 import {halfDegrees} from "./heating-requests";
 import {restorePolicy, type FrostState, type HygieneState, type PolicyShown, type PolicyState} from "./heating-policies";
 
@@ -74,6 +74,8 @@ export interface ChannelReport {
   cylinderDay?: CylinderDay | null;
   // The last request it knows of, and what became of it (lib/heating-controls.ts).
   command?: CommandRecord | null;
+  // The heating node's own setpoint (lib/heating-controls.ts): its Setpoint control's.
+  comfort?: ComfortSetpoint;
   // The hygiene (hot water) and frost (heating) policies: what each keeps,
   // and what it last said (lib/heating-policies.ts).
   hygienePolicy?: {state: PolicyState; shown: PolicyShown<HygieneState>};
@@ -168,6 +170,7 @@ function restoreReport(saved: Partial<ChannelReport> | undefined): ChannelReport
     ...(saved?.cooling !== undefined ? {cooling: restoreCooling(saved.cooling)} : {}),
     ...(saved?.cylinderDay !== undefined ? {cylinderDay: restoreCylinderDay(saved.cylinderDay)} : {}),
     ...(saved?.command !== undefined ? {command: restoreCommand(saved.command)} : {}),
+    ...(saved?.comfort && typeof saved.comfort.setpointC === "number" && typeof saved.comfort.fromSetting === "number" ? {comfort: {...saved.comfort}} : {}),
     ...(saved?.hygienePolicy ? {hygienePolicy: {state: restorePolicy(saved.hygienePolicy.state), shown: restoreShown(saved.hygienePolicy.shown)}} : {}),
     ...(saved?.frostPolicy ? {frostPolicy: {state: restorePolicy(saved.frostPolicy.state), shown: restoreShown(saved.frostPolicy.shown)}} : {})
   };
@@ -469,10 +472,9 @@ export function heatingStateOutputs(config: HeatingPublishingConfig, report: Sho
     retainedText(heatingReportingTopic(config), report.problem === true ? "ON" : report.problem === false ? "OFF" : "None"),
     // "None" for what it hasn't said: Home Assistant's unknown, for sensors and binary sensors alike.
     ...modeOutputs(config, report.reading),
-    // The receiver's setpoint, for the Setpoint control (the heating node):
-    // only a value the control could set (5 to 32 °C in half degrees), else
-    // None (such as while its target is off), never another value.
-    ...(config.name === "heating" ? [retainedText(setpointStateTopic(config), halfDegrees(report.reading?.setpointC) ? String(report.reading!.setpointC) : "None")] : []),
+    // The Setpoint control: the heating node's own setpoint, never the
+    // receiver's; still only a value the control could set.
+    ...(config.name === "heating" ? [retainedText(setpointStateTopic(config), halfDegrees(report.comfort?.setpointC) ? String(report.comfort!.setpointC) : "None")] : []),
     ...(config.cylinder ? [retainedText(cylinderTemperatureTopic(config), cylinderFields(report).cylinderTemperatureC === null ? "None" : String(report.cylinder!.temperatureC)),
       retainedText(readyAtTopic(config), report.readiness?.state === "heating" ? report.readiness.readyAt : "None"),
       retainedText(readyTopic(config), readyShown(report.readiness))] : []),
@@ -547,6 +549,7 @@ export function heatingShownChanged(before: ShownReport, after: ShownReport): bo
   if (JSON.stringify([before.rates, before.hygieneLastAt ?? null]) !== JSON.stringify([after.rates, after.hygieneLastAt ?? null])) return true;
   if (JSON.stringify([before.hygienePolicy?.shown ?? null, before.frostPolicy?.shown ?? null]) !==
     JSON.stringify([after.hygienePolicy?.shown ?? null, after.frostPolicy?.shown ?? null])) return true;
+  if ((before.comfort?.setpointC ?? null) !== (after.comfort?.setpointC ?? null)) return true;
   return [...MODE_FIELDS, "setpointC"].some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
 }
 

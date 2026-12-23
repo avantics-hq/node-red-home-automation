@@ -1010,13 +1010,14 @@ test("the heating write path: a Home Assistant control on the heating node becom
   await settle();
   const requests = (heating.sent.slice(sentBefore) as Array<Array<Record<string, unknown> | null>>).map((envelope) => envelope[1]).filter(Boolean) as Array<{heating: Record<string, unknown>}>;
   assert.equal(requests.length, 1);
-  assert.deepEqual({...requests[0]!.heating, id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", boost: {minutes: 30}});
-  assert.match((heating.statuses.at(-1) as {text: string}).text, /boost 30 min: requested/);
+  assert.deepEqual({...requests[0]!.heating, id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", boost: {minutes: 30, setpointC: 20.5}});
+  assert.match((heating.statuses.at(-1) as {text: string}).text, /boost 30 min at 20.5°C: requested/);
   // Wired into the device node: one set, as Zigbee2MQTT documents it.
   const answered = await receive<Array<Array<Record<string, unknown>> | null>>(device, requests[0]!);
   for (const msg of answered.flatMap((envelope) => envelope[0] ?? [])) await receive(heating, msg);
-  assert.deepEqual(sets(), [{system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: 1, temperature_setpoint_hold_duration_heat: 30}]);
-  assert.match((heating.statuses.at(-1) as {text: string}).text, /boost 30 min: sending/);
+  // Its own setpoint, 20.5 by default, with the boost.
+  assert.deepEqual(sets(), [{system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: 1, temperature_setpoint_hold_duration_heat: 30, occupied_heating_setpoint_heat: 20.5}]);
+  assert.match((heating.statuses.at(-1) as {text: string}).text, /boost 30 min at 20.5°C: sending/);
   // Its read-back 5 s later, the receiver's answer, and the judgement a poll after.
   seen = device.sent.length;
   t.mock.timers.tick(5000);
@@ -1024,7 +1025,7 @@ test("the heating write path: a Home Assistant control on the heating node becom
   broker.deliver("z2m/boiler/receiver", JSON.stringify({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: 30}));
   t.mock.timers.tick(5000);
   await forward(seen);
-  assert.match((heating.statuses.at(-1) as {text: string}).text, /\(heat\) · boost 30m.*boost 30 min: confirmed/);
+  assert.match((heating.statuses.at(-1) as {text: string}).text, /\(heat\) · boost 30m.*boost 30 min at 20.5°C: confirmed/);
   // Home Assistant's boost entity follows the reading.
   assert.equal(broker.published.filter(({topic}) => topic === "home/house/heating/boost/state").at(-1)?.payload, "ON");
   // A control that can't be a request: refused, said once, nothing sent.
@@ -1139,11 +1140,59 @@ test("a receiver's 1 °C off never reaches the heating node's Home Assistant ent
     weekly_schedule_heat: {days: ["Sunday"], transitions: [{heating_setpoint: 1, time: 0}, {heating_setpoint: 20, time: 1020}, {heating_setpoint: 1, time: 1320}]}}));
   await forward(seen);
   const state = (path: string) => broker.published.filter(({topic}) => topic === `home/house/heating/${path}/state`).at(-1)?.payload;
-  assert.deepEqual([state("setpoint"), state("scheduled-setpoint"), state("mode")], ["None", "None", "auto"]);
+  // The Setpoint is the node's own (20.5 by default), never the receiver's off.
+  assert.deepEqual([state("setpoint"), state("scheduled-setpoint"), state("mode")], ["20.5", "None", "auto"]);
   assert.equal(state("next-schedule-change"), "2026-12-20T17:00:00.000Z", "when still said");
   // No device value anywhere in what it publishes for Home Assistant: no 1 °C setpoint, no Zigbee2MQTT words.
   const published = broker.published.filter(({topic}) => topic.startsWith("home/house/heating/"));
   assert.ok(!published.some(({topic, payload}) => /setpoint/.test(topic) && payload === "1"), "no 1 °C");
+  assert.ok(published.filter(({topic}) => topic.endsWith("/setpoint/state")).every(({payload}) => payload === "20.5"), "never the receiver's");
   assert.ok(!published.some(({payload}) => /emergency_heating|occupied_heating|system_mode/.test(payload)));
   assert.match((heating.statuses.at(-1) as {text: string}).text, /^off 18\.4°C \(auto\) · off by schedule · scheduled off, 20°C at 17:00/);
+});
+
+test("the heating node owns its setpoint: 20.5 by default, changed by Home Assistant and kept across a restart, sent only in manual heat; an editor change wins on deploy", async (t) => {
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: Date.parse("2026-12-23T08:00:00.000Z")});
+  const broker = fakeBroker();
+  builtNodes.set("broker-comfort", broker);
+  const {Constructor} = runtime(registerHeating, {}, STORE);
+  const config = {id: "heating-comfort", area: "House", homeAssistant: "discovery", broker: "broker-comfort"};
+  let heating = new Constructor(config);
+  assert.deepEqual(heating.errors, []);
+  broker.connect();
+  await settle();
+  const state = () => broker.published.filter(({topic}) => topic === "home/house/heating/setpoint/state").at(-1)?.payload;
+  const requests = () => (heating.sent as Array<Array<{heating: Record<string, unknown>} | null>>).map((envelope) => Array.isArray(envelope) ? envelope[1] : null)
+    .filter(Boolean).map((msg) => msg!.heating);
+  assert.equal(state(), "20.5");
+  const reading = (mode: string, hold: boolean, displayMode: string) => receive(heating, {heating: {kind: "observed", channel: "heat", temperatureC: 19, setpointC: 18,
+    targetOff: false, mode, running: false, hold, displayMode, boost: false, observedAt: new Date().toISOString(), lastSeenAt: null}});
+  // On auto: kept, nothing sent (the schedule owns the target); never the receiver's 18.
+  await reading("heat", false, "auto");
+  assert.equal(state(), "20.5");
+  broker.deliver("home/house/heating/setpoint/set", "21.5");
+  await settle();
+  assert.deepEqual([state(), requests().length], ["21.5", 0]);
+  // In manual heat: the new setpoint sent as a heat request.
+  await reading("heat", true, "heat");
+  broker.deliver("home/house/heating/setpoint/set", "22");
+  await settle();
+  assert.deepEqual(requests().map((request) => ({...request, id: "?", generation: "?"})), [{kind: "request", channel: "heat", id: "?", generation: "?", mode: "heat", setpointC: 22}]);
+  // Heat from the Mode control carries it too.
+  broker.deliver("home/house/heating/mode/set", "heat");
+  await settle();
+  assert.equal(requests().at(-1)!.setpointC, 22);
+  // A restart with the setting unchanged: the live value kept.
+  await close(heating);
+  heating = new Constructor(config);
+  broker.connect();
+  await settle();
+  assert.equal(state(), "22");
+  // A deploy with the setting changed in the editor: the setting.
+  await close(heating);
+  heating = new Constructor({...config, setpointC: "19"});
+  t.after(() => close(heating));
+  broker.connect();
+  await settle();
+  assert.equal(state(), "19");
 });

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {parseRequest} from "../lib/heating-requests";
-import {commandStatus, controlAsk, controlSetTopics, ownRequest} from "../lib/heating-controls";
+import {comfortSetting, commandStatus, controlAsk, controlSetTopics, ownRequest, restoreComfort} from "../lib/heating-controls";
 import {cylinderInput, heatingDiscovery, heatingStateOutputs, modeStatus, shownReport, staleAt, transitionCylinder, reportingProblem, transitionChannelReport, type ChannelReport} from "../lib/heating-reporting";
 
 const fields = ["temperatureC", "setpointC", "mode", "running"];
@@ -186,10 +186,16 @@ test("the controls: hot water has Mode, Boost and End boost, no Setpoint; a cont
   assert.deepEqual(controlSetTopics(water), ["home/house/hot-water/mode/set", "home/house/hot-water/boost/set", "home/house/hot-water/end-boost/set"]);
   const heat = {topicRoot: "home", area: "House", name: "heating" as const};
   assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", "off"), {ask: {mode: "off"}});
-  assert.deepEqual(controlAsk(heat, "home/house/heating/setpoint/set", "20.5"), {ask: {setpointC: 20.5}});
+  // The Setpoint changes the node's own setpoint; Heat and a heating Boost carry it; hot water's Boost only minutes.
+  assert.deepEqual(controlAsk(heat, "home/house/heating/setpoint/set", "20.5"), {comfort: 20.5});
+  assert.match(String((controlAsk(heat, "home/house/heating/setpoint/set", "1") as {refused: string}).refused), /5 to 32 °C in half degrees/);
+  assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", "heat", 21), {ask: {mode: "heat", setpointC: 21}});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/boost/set", "30", 21), {ask: {boost: {minutes: 30, setpointC: 21}}});
+  assert.deepEqual(controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/boost/set", "30", 21), {ask: {boost: {minutes: 30}}});
+  assert.deepEqual(controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/mode/set", "heat", 21), {ask: {mode: "heat"}});
   assert.deepEqual(controlAsk(heat, "home/house/heating/boost/set", "60"), {ask: {boost: {minutes: 60}}});
   assert.deepEqual(controlAsk(heat, "home/house/heating/end-boost/set", "PRESS"), {ask: {endBoost: true}});
-  assert.match(String((controlAsk(heat, "home/house/heating/setpoint/set", "warm") as {refused: string}).refused), /a setpoint is a number/);
+  assert.match(String((controlAsk(heat, "home/house/heating/setpoint/set", "warm") as {refused: string}).refused), /a setpoint is 5 to 32 °C in half degrees, not "warm"/);
   assert.match(String((controlAsk(heat, "home/house/heating/boost/set", "") as {refused: string}).refused), /whole number of minutes/);
   // Hot water takes no setpoint: its topic isn't one of its controls.
   assert.equal(controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/setpoint/set", "20"), null);
@@ -200,25 +206,38 @@ test("the controls: hot water has Mode, Boost and End boost, no Setpoint; a cont
   assert.equal(commandStatus({...first.command, outcome: "failed", reason: "no-read-back"}), "mode auto: failed (no-read-back)");
 });
 
-test("the Setpoint control's state is only a value it could set; no raw device value reaches Home Assistant (#392, #393)", () => {
+test("the Setpoint control's state is the node's own setpoint, never the receiver's; still only a value it could set (#392, #393)", () => {
   const config = {topicRoot: "home", area: "House", name: "heating" as const, label: "Heating", publishState: true, discovery: true, frozen: true,
     discoveryPrefix: "homeassistant", nodeId: "h1", idScheme: "node" as const};
   assert.ok(!heatingDiscovery(config).some(({payload}) => /reported.setpoint/i.test(payload)), "no Reported setpoint entity");
-  const states = (reading: Record<string, unknown> | null) => {
-    const published = Object.fromEntries(heatingStateOutputs(config, shownReport({reading, online: true, lastReportedAt: t(0)}, Date.parse(t(0)), 0))
+  const states = (reading: Record<string, unknown> | null, comfort?: number) => {
+    const published = Object.fromEntries(heatingStateOutputs(config, shownReport({reading, online: true, lastReportedAt: t(0),
+      ...(comfort === undefined ? {} : {comfort: {setpointC: comfort, fromSetting: 20.5}})}, Date.parse(t(0)), 0))
       .map(({topic, payload}) => [topic.replace("home/house/heating/", ""), payload]));
     return [published["setpoint/state"], published["mode/state"]];
   };
-  // The target off (the device node's reading of a receiver's 1 °C): blank.
-  assert.deepEqual(states({setpointC: null, targetOff: true, displayMode: "auto"}), ["None", "auto"]);
-  assert.deepEqual(states({setpointC: 20.5, targetOff: false, displayMode: "heat"}), ["20.5", "heat"]);
-  // The guard stays: a value the control couldn't set is blank, never rounded, whoever sent it.
-  assert.deepEqual(states({setpointC: 1}), ["None", "None"]);
-  assert.deepEqual(states({setpointC: 20.3, displayMode: "heat"}), ["None", "heat"]);
-  assert.deepEqual(states({setpointC: 32.5}), ["None", "None"]);
+  // Whatever the receiver says (off, 1 °C, another setpoint), the Setpoint is the node's own.
+  assert.deepEqual(states({setpointC: null, targetOff: true, displayMode: "auto"}, 20.5), ["20.5", "auto"]);
+  assert.deepEqual(states({setpointC: 1}, 21), ["21", "None"]);
+  assert.deepEqual(states({setpointC: 18, displayMode: "heat"}, 21), ["21", "heat"]);
+  // The guard stays: a value the control couldn't set is never published.
+  assert.deepEqual(states({setpointC: 20}, 20.3), ["None", "None"]);
   assert.deepEqual(states(null), ["None", "None"]);
   // The Mode select likewise: only a mode it lists.
-  assert.deepEqual(states({setpointC: 20, displayMode: "emergency_heating"}), ["20", "None"]);
+  assert.deepEqual(states({displayMode: "emergency_heating"}, 20.5), ["20.5", "None"]);
   // The command range is unchanged: 1 °C is never asked for.
   assert.match(String((parseRequest({channel: "heat", id: "r", generation: 1, setpointC: 1}) as {refused: string}).refused), /5 to 32/);
+});
+
+test("the node's own setpoint: the setting to start; a changed setting wins on deploy, an unchanged one keeps the live value; 20.5 by default", () => {
+  assert.equal(comfortSetting(undefined), 20.5);
+  assert.equal(comfortSetting(""), 20.5);
+  assert.equal(comfortSetting("19"), 19);
+  assert.throws(() => comfortSetting("20.3"), /half degrees/);
+  assert.throws(() => comfortSetting("1"), /5 to 32/);
+  assert.deepEqual(restoreComfort(undefined, 20.5), {setpointC: 20.5, fromSetting: 20.5});
+  // Changed in Home Assistant, the setting unchanged: kept.
+  assert.deepEqual(restoreComfort({setpointC: 22, fromSetting: 20.5}, 20.5), {setpointC: 22, fromSetting: 20.5});
+  // The setting changed in the editor: the setting.
+  assert.deepEqual(restoreComfort({setpointC: 22, fromSetting: 20.5}, 19), {setpointC: 19, fromSetting: 19});
 });

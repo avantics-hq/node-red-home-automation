@@ -75,7 +75,8 @@
     ],
     "frozenAfterHours": "6",
     "frostBelowC": "7",
-    "dryRun": true
+    "dryRun": true,
+    "setpointC": "20.5"
   },
   {
     "id": "example-heating-hot-water",
