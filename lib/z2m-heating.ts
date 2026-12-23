@@ -30,7 +30,7 @@ import type {TraceEntry} from "./bounded-trace";
 import {isObject, parsedPayload, type MqttPublication} from "./mqtt-message";
 import {mergeSchedule, restoreSchedule, scheduledNow, type ScheduleByDay, type ScheduleNow} from "./weekly-schedule";
 import {CHANNELS, parseRequest, type HeatingChannel, type HeatingResult, type HeatingTarget} from "./heating-requests";
-import {heardChannel, restoreRequestState, takeRequest, tickRequests, type RequestState} from "./z2m-heating-requests";
+import {dropOverdue, heardChannel, restoreRequestState, takeRequest, tickRequests, type RequestState} from "./z2m-heating-requests";
 
 // Its channels, as the heating request contract names them.
 export {CHANNELS, type HeatingChannel};
@@ -236,6 +236,11 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
   if (event.kind === "start") {
     // Intervals are measured from this start; each channel's first reading is passed on.
     Object.assign(state, {readSent: false, lastReportAt: null, intervals: [], longestMs: 0, reports: 0, sentSinceStart: [], scheduleSent: {}});
+    // A request whose deadline passed while it was stopped isn't sent again late.
+    for (const dropped of dropOverdue(state, now.getTime(), now.toISOString())) {
+      results.push(dropped);
+      trace("request", "failed", "node-red-was-down", {channel: dropped.channel, id: dropped.id});
+    }
     trace("start", "reset");
     return {state, publications, readings, results, refused, traces};
   }

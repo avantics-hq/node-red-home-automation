@@ -91,7 +91,7 @@
     <li><code>setpointC</code>: 5 to 32 °C in half degrees (the heat channel only);</li>
     <li><code>boost: {minutes, setpointC}</code>: 1 to 360 minutes, the setpoint optional and on the heat channel only;</li>
     <li><code>hold: {setpointC, until}</code> (heat only): set as a boost to <code>until</code>, its minutes rounded up, at most
-      360; refused when <code>until</code> has passed or is further off;</li>
+      360; refused when <code>until</code> has passed or is further off; confirmed only once its setpoint reads back too;</li>
     <li><code>endBoost: true</code>: back to the mode it had before the boost, which clears the hold.</li>
   </ul>
   <p>Each is one <code>&lt;base&gt;/&lt;name&gt;/set</code> of the channel's properties as Zigbee2MQTT documents them for the
@@ -104,7 +104,9 @@
     confirmed in 30 s, 3 times in all, then failed. A boost is confirmed by its mode and hold; its minutes left and setpoint
     are reported as read back, which a receiver may give as <code>null</code>.</p>
   <p><code>generation</code> is a whole number: a newer one supersedes a request in hand; an older one, or another with the
-    same generation, is refused; the same request again is ignored. A request in hand is kept across a restart and carries on.
+    same generation, is refused; the same request again is ignored. A request in hand is kept across a restart and carries on,
+    unless its deadline passed while Node-RED was down: then it's dropped with a failed result, never sent late. A hold or
+    boost sent again has its minutes worked out from its end.
     What becomes of each goes out on the channel's output: <code>msg.heating = {kind: "result", channel, id, generation,
     request, outcome, reason, attempt, observed, observedAt}</code>, <code>outcome</code> one of <code>sent</code>,
     <code>retry</code>, <code>confirmed</code>, <code>failed</code> (<code>reason</code> <code>read-back-differs</code> or
