@@ -287,13 +287,6 @@ test("release uses the lights actually applied, even after profiles change on a 
   const edited = {...config, profiles: {...config.profiles, tv: {targets: ["wall"], values: {brightnessPct: 25}}}};
   result = transitionActivityLighting(applied, {activityLighting: {kind: "intent", requestId: "off-2", generation: 2, profile: "off"}}, edited, at(10));
   assert.deepEqual(releases(result), [{kind: "release", owner: "lounge-activity", targets: ["wall", "lamp"], source: "activity"}]);
-
-  // State saved before applied existed, with its profile no longer configured:
-  // release every light held under this owner.
-  const legacy = {...applied, applied: undefined, desired: {...applied.desired!, profile: "retired"}};
-  result = transitionActivityLighting(legacy, {activityLighting: {kind: "intent", requestId: "off-2", generation: 2, profile: "off"}}, config, at(10));
-  assert.deepEqual(releases(result), [{kind: "release", owner: "lounge-activity", source: "activity"}]);
-  assert.equal(result.commands[0]?.profile, "retired");
 });
 
 test("a restart's observe has a deadline and ends as a live request would", () => {
@@ -362,9 +355,7 @@ test("a profile in percent and kelvin matches the light's report in its own unit
 test("a profile's brightnessPct and colorTempKelvin are checked when deployed", () => {
   const profile = (values: Record<string, unknown>) => normaliseLightingProfiles({tv: {targets: ["wall"], values}});
   assert.doesNotThrow(() => profile({brightnessPct: 0, colorTempKelvin: 2700}));
-  // Zigbee2MQTT's own units were removed in 6.0: an invalid configuration, naming the fields to use.
-  assert.throws(() => profile({brightness: 64, color_temp: 400}), /tv uses brightness and color_temp, removed in 6\.0: use brightnessPct \(0-100\) and colorTempKelvin/);
-  assert.throws(() => profile({brightnessPct: 25, color_temp: 400}), /uses color_temp, removed in 6\.0/);
+  // Zigbee2MQTT's own units aren't the contract's: the room leaves them out, saying so (nodes-lighting).
   for (const [values, message] of [[{brightnessPct: 101}, /brightnessPct must be a number from 0 to 100/], [{brightnessPct: "50"}, /brightnessPct/],
     [{brightnessPct: -1}, /brightnessPct/], [{colorTempKelvin: 0}, /colorTempKelvin must be a number above 0/], [{colorTempKelvin: null}, /colorTempKelvin/]] as const) {
     assert.throws(() => profile(values as Record<string, unknown>), message, JSON.stringify(values));

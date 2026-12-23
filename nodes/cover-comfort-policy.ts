@@ -131,7 +131,7 @@ const registerCoverComfortPolicy: NodeInitializer = (RED) => {
       house = referenced.schedule;
       const own = resolveSchedule(config.wakeTime, config.bedTime);
       settings = comfortSettings(config, source, location.place(), house ? house.schedule() : own);
-      const publish = publishingChoice(config, {publishState: false, discovery: false});
+      const publish = publishingChoice(config);
       // Needed only to publish (below).
       const name = typeof config.coverName === "string" ? config.coverName.trim() : "";
       if (publish.needsArea) {

@@ -1,10 +1,8 @@
 "use strict";
 
-// compat: display-own-devices
 // Powering a projector lamp judged from a power reading (behind a power
 // meter), through its device node's set_power (which presses its toggle,
-// and the confirming press, itself; this node's own toggles were removed in
-// 7.0):
+// and the confirming press, itself):
 // - start: wait for "on", and not before the minimum warm-up even if the
 //   meter already reads on;
 // - shutdown: the cool-down, until it reads standby;
@@ -12,9 +10,8 @@
 //   settle.
 // These functions decide each step from the pending step, the reading and
 // the time; the display reducer sends the commands and traces them. The
-// operation names are kept as the display has always saved and reported
-// them, the shutdown's two toggle steps included, so a step saved before
-// 7.0 still ends on its reading.
+// operation names are the display's own, the shutdown's two toggle steps
+// included.
 
 import type {PowerReading} from "./power-reading";
 

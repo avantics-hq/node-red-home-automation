@@ -2,7 +2,7 @@
 
 import {topicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
-import {DEVICE_OCCUPANCY_PAYLOAD, 
+import {NOT_TRUE_OR_FALSE_PAYLOAD, 
   transitionOccupancy,
   type OccupancyConfig,
   type OccupancyInput,
@@ -23,7 +23,6 @@ import {inputNotice} from "./input-notice";
 import {publishesState} from "../lib/publishing-node";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
-import {registerRenamed} from "./renamed";
 import {publishingChoice} from "../lib/home-assistant-setting";
 
 interface OccupancyFusionConfig extends NodeDef {
@@ -60,7 +59,7 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
       fusionConfig = {area, presenceMode: presence === "hold" ? "hold" : "ignore"};
       // Off unless switched on, as occupancy published nothing before; there
       // are no older entities to keep, so not set names them after the node.
-      const publish = publishingChoice(config, {publishState: false, discovery: false});
+      const publish = publishingChoice(config);
       if (publish.needsArea) publishingArea(area, true);
       broker = brokerSetting(RED, config.broker, publish.publishState);
       publishing = {
@@ -77,9 +76,7 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
       return;
     }
 
-    // compat: device-report-inputs
-    // A device's own report as the payload was removed in 7.0: refused,
-    // told once per deploy, and on the status.
+    // A payload that isn't true or false: refused, told once per deploy, and on the status.
     const tell = inputNotice(node, {area: fusionConfig.area, component: "occupancy-fusion"});
 
     function updateStatus(status: OccupancyStatus) {
@@ -134,11 +131,10 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
         lifecycle.publish(send, occupancyStateOutputs(publishing, output.payload.occupied));
       }
       updateStatus(result.status);
-      if (result.traces.some(({reason}) => reason === DEVICE_OCCUPANCY_PAYLOAD)) {
-        tell(DEVICE_OCCUPANCY_PAYLOAD, "a device's own report as msg.payload (an object, such as {occupancy: true}) was " +
-          // compat: device-report-inputs
-          "removed in 7.0 and isn't acted on: send true or false, as the sensor nodes do (zigbee2mqtt sensor, Everything " +
-          "Presence One, Apollo R PRO-1), or a change node to a boolean", "device payload not used: send true or false", {}, false);
+      if (result.traces.some(({reason}) => reason === NOT_TRUE_OR_FALSE_PAYLOAD)) {
+        tell(NOT_TRUE_OR_FALSE_PAYLOAD, "a motion or presence msg.payload must be true or false, so this one isn't acted on (such as an " +
+          "object like {occupancy: true}): send true or false, as the sensor nodes do (zigbee2mqtt sensor, Everything Presence One, " +
+          "Apollo R PRO-1), or a change node to a boolean", "payload not used: send true or false", {}, false);
       }
     }
     onInput(node, (msg, send) => {
@@ -149,9 +145,6 @@ const registerOccupancyFusion: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-lighting-occupancy", HomeOccupancyFusion);
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x.
-  registerRenamed(RED, {oldType: "home-occupancy-fusion", newType: "home-lighting-occupancy"}, HomeOccupancyFusion as never);
 };
 
 export = registerOccupancyFusion;

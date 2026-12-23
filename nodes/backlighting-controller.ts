@@ -17,7 +17,6 @@ import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, 
 import {numberSetting} from "../lib/settings";
 import {backlightingEventFor, lightCommandFor} from "../lib/backlight-light";
 import {isLightReading} from "../lib/light-contract";
-import {registerRenamed} from "./renamed";
 import {inputNotice} from "./input-notice";
 
 interface BacklightingNodeConfig extends NodeDef {
@@ -25,13 +24,7 @@ interface BacklightingNodeConfig extends NodeDef {
   pollMs?: number | string;
   confirmationTimeoutMs?: number | string;
   maxAttempts?: number | string;
-  // compat: backlighting-device-messages
-  // What it drives: "light", a light through the light contract (a new
-  // node's). "backlighting", its own device messages, or none (a node saved
-  // before 6.8): removed in 7.0, so it sends the backlight nothing until
-  // switched.
-  drives?: string;
-  // With a light, the light contract's id for it.
+  // The light it drives: the light contract's id for it.
   target?: string;
 }
 
@@ -46,16 +39,9 @@ const registerBacklightingController: NodeInitializer = (RED) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let controllerConfig: BacklightingConfig;
     let target: string | null = null;
-    // compat: backlighting-device-messages
-    let legacy: boolean;
     try {
-      const drives = config.drives === undefined || config.drives === null || config.drives === "" ? "backlighting" : config.drives;
-      if (drives !== "light" && drives !== "backlighting") throw new Error("Drives must be a light or backlighting messages");
-      legacy = drives === "backlighting";
-      if (!legacy) {
-        target = String(config.target ?? "").trim();
-        if (!target) throw new Error("the light's Target is required when it drives a light");
-      }
+      target = String(config.target ?? "").trim();
+      if (!target) throw new Error("the light's Target is required: the id its light's node (such as wled) has as its Target");
       controllerConfig = {
         pollMs: numberSetting(config.pollMs, "poll interval", 2000),
         confirmationTimeoutMs: numberSetting(config.confirmationTimeoutMs, "confirmation timeout", 15000),
@@ -67,17 +53,6 @@ const registerBacklightingController: NodeInitializer = (RED) => {
     }
 
     const tell = inputNotice(node, {area: optionalArea(config), component: "backlighting-controller"});
-    // compat: backlighting-device-messages
-    // Its own device messages (msg.backlightingCommand out, msg.backlighting
-    // readings in) were removed in 7.0. A node saved on them (Drives
-    // "backlighting", or none, which meant it) still has a device on output
-    // 1 that can't use light commands: it sends the backlight nothing until
-    // switched, says so, and runs the rest of its job (its theatre side).
-    if (legacy) {
-      tell("backlighting-messages", "driving the backlight through backlighting device messages was removed in 7.0, so this " +
-        "node sends the backlight nothing: give the backlight's node (such as wled) a Target, wire it to output 1 and back, then " +
-        "set Drives to a light with that Target", "backlight: wire a light to output 1, then set Drives to a light", {}, false, true);
-    }
     // The generation of its last command, which a light's reading that
     // answers no command of its own (a change made elsewhere, an observe's
     // answer) belongs to.
@@ -156,10 +131,10 @@ const registerBacklightingController: NodeInitializer = (RED) => {
         return;
       }
       const backlighting = objectField<BacklightingMessage["backlighting"]>(msg, "backlighting");
-      // A device's reading on the removed contract: said, not acted on.
+      // A device's own reading as msg.backlighting: not one it takes, said, not acted on.
       if (backlighting && (backlighting.kind === "observed" || backlighting.kind === "command_result")) {
-        tell("backlighting-readings", "backlighting device readings (msg.backlighting observed or command_result) were removed " +
-          "in 7.0 and aren't read: wire the light's node, with a Target, back into this node, and set Drives to a light",
+        tell("backlighting-readings", "msg.backlighting observed or command_result isn't a reading this node takes, so it isn't read: " +
+          "wire the light's node (such as wled), with this node's Target, back into this node, and its msg.light readings are read",
           "backlighting readings not used: wire the light back", {kind: backlighting.kind});
         return;
       }
@@ -173,9 +148,6 @@ const registerBacklightingController: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-theatre-backlighting-controller", HomeBacklightingController);
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x.
-  registerRenamed(RED, {oldType: "home-backlighting-controller", newType: "home-theatre-backlighting-controller"}, HomeBacklightingController as never);
 };
 
 export = registerBacklightingController;

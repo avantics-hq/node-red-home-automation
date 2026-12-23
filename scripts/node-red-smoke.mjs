@@ -65,7 +65,11 @@ try {
     errors,
     deepImport
   }, null, 2));
-  const missing = expected.filter((type) => !registered.includes(type));
+  // Every node set in the manifest loads, and registers a type the runtime can construct.
+  const missing = expected.filter((name) => {
+    const set = sets.find((entry) => entry.name === name);
+    return !set || !set.enabled || set.err || !set.types.some((type) => typeof RED.nodes.getType(type) === "function");
+  });
   if (errors.length || missing.length) failure = `missing: ${missing.join(", ") || "none"}; errors: ${errors.length}`;
   if (!failure && deepImport !== "ERR_PACKAGE_PATH_NOT_EXPORTED") failure = `a deep import into dist/ gave ${deepImport}, not ERR_PACKAGE_PATH_NOT_EXPORTED`;
   if (!failure) failure = await checkExamples();
@@ -221,5 +225,5 @@ if (failure) {
   console.error(`Node-RED smoke failed: ${failure}`);
   process.exit(1);
 }
-console.log(`Node-RED smoke passed: ${expected.length} node types registered, example flows deployed, a Broker required for device nodes and noted on a room, the broker link pinned.`);
+console.log(`Node-RED smoke passed: ${expected.length} node sets loaded, example flows deployed, a Broker required for device nodes and noted on a room, the broker link pinned.`);
 process.exit(0);

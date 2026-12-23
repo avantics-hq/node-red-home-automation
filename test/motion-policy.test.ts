@@ -128,13 +128,13 @@ test("a vacancy while motion is disabled schedules no off-timer", () => {
   assert.equal(suppressed?.reason, "disabled");
 });
 
-test("7.0: global-enabled and a device's light report are ignored, traced as removed, and change nothing (D6, D7)", () => {
+test("a source it doesn't take (such as global-enabled, or source light) is ignored, traced, and changes nothing (D6, D7)", () => {
   const vacant = transitionMotion(undefined, {source: "occupancy", payload: {occupied: false}}, config, 1000);
   for (const input of [{source: "global-enabled", payload: false}, {source: "light", payload: "{\"state\":\"OFF\"}"}]) {
     const result = transitionMotion(vacant.state, input, config, 2000);
     assert.deepEqual(result.state, vacant.state, input.source);
     assert.deepEqual(result.effects, [], input.source);
-    assert.deepEqual(result.traces.map(({reason}) => reason), ["removed-in-7.0"], input.source);
+    assert.deepEqual(result.traces.map(({reason}) => reason), ["unsupported-source"], input.source);
   }
 });
 

@@ -1,97 +1,10 @@
 <script type="text/javascript">
   (function () {
-    // A setting is on unless it was explicitly switched off; null ("not set")
-    // shows as ticked.
-    function on(value) { return value !== false && value !== "false"; }
-    // compat: publish-old-settings
-    // Its Home Assistant choice, from the open dialog or its saved settings: a
-    // room saved before the choice reads its two old settings, where not set
-    // means on (lib/home-assistant-setting.ts).
+    // Its Home Assistant choice, from the open dialog or its saved setting; not set: off.
     function choiceOf(node) {
       var select = $("#node-input-homeAssistant");
       if (select.length) return select.val();
-      if (node.homeAssistant === "off" || node.homeAssistant === "state" || node.homeAssistant === "discovery") return node.homeAssistant;
-      return !on(node.publishState) ? "off" : on(node.discovery) ? "discovery" : "state";
-    }
-    // compat: publish-through-output
-    // Whether it published through its output before 7.0: a room saved
-    // before the Publish choice that published, or one opened and saved since
-    // without a broker (publishesThroughOutput). Only its tip, saying what to
-    // delete, reads it; from saved values only.
-    function throughOutput(node) {
-      if (node.publishesThroughOutput === true) return true;
-      var saved = node.homeAssistant === null || node.homeAssistant === undefined;
-      return saved && on(node.publishState);
-    }
-    // Each old setting, and the circadian lighting policy field it goes into.
-    var MOVED = {
-      houseSchedule: "Schedule", wakeTime: "Wake time", bedTime: "Bed time",
-      maxBrightnessPct: "Daytime brightness %", maxColorTempKelvin: "Daytime kelvin",
-      sleepBrightnessPct: "Sleep brightness %", sleepColorTempKelvin: "Sleep kelvin",
-      refreshTransitionSeconds: "Restyle transition (s)", refreshSeconds: "Restyle interval (s)", initialSleep: "Start in sleep mode"
-    };
-    function given(value) { return value !== undefined && value !== null && value !== ""; }
-    function moved(value) { return !given(value); }
-    function parsedTargets(json) {
-      try { var targets = JSON.parse(json || "[]"); return Array.isArray(targets) ? targets : []; } catch (e) { return []; }
-    }
-    // compat: room-pre-6
-    // A room saved before 6.0 named each light's Zigbee2MQTT topics. Each
-    // target with topics, and the zigbee2mqtt light that replaces them; null
-    // when they aren't <base>/<name> and <base>/<name>/set, to set up by hand.
-    function lightPlan(targets) {
-      return targets.filter(function (target) {
-        return target && (target.stateTopic !== undefined || target.commandTopic !== undefined);
-      }).map(function (target) {
-        var state = typeof target.stateTopic === "string" ? target.stateTopic : "";
-        var slash = state.indexOf("/");
-        var z2m = target.commandTopic === state + "/set" && slash > 0 && slash < state.length - 1
-          ? {baseTopic: state.slice(0, slash), friendlyName: state.slice(slash + 1)}
-          : null;
-        return {id: String(target.id), stateTopic: target.stateTopic, commandTopic: target.commandTopic, z2m: z2m};
-      });
-    }
-    // The targets as 6.0 has them: ids, and onOffOnly, for every light whose
-    // topics were Zigbee2MQTT's. A light whose topics weren't keeps them: the
-    // room stays refused, naming it, until its adapter is set up by hand and
-    // its topics removed, so it can't be lost silently.
-    function neutralTargets(targets) {
-      var flagged = lightPlan(targets).filter(function (entry) { return !entry.z2m; }).map(function (entry) { return entry.id; });
-      return targets.map(function (target) {
-        if (target && flagged.indexOf(String(target.id)) >= 0) return target;
-        return target && target.onOffOnly === true ? {id: target.id, onOffOnly: true} : {id: target && target.id};
-      });
-    }
-    // compat: publish-through-output
-    // Adds a zigbee2mqtt light for each light the plan can, on the room's
-    // Broker (or the broker of an MQTT out the room fed before 7.0), wired to
-    // the room: its light commands in, readings back. One undo step.
-    function createLights(roomId, plan) {
-      var room = RED.nodes.node(roomId);
-      if (!room) return 0;
-      // The room's light commands: output 1 since 7.0, output 2 on its 6.x type.
-      var commandsPort = room.type === "home-lighting-room-controller" ? 0 : 1;
-      var broker = room.broker || "";
-      RED.nodes.eachLink(function (link) {
-        if (!broker && link.source === room && link.sourcePort === 0 && link.target.type === "mqtt out") broker = link.target.broker;
-      });
-      var add = [];
-      plan.filter(function (entry) { return entry.z2m; }).forEach(function (entry, index) {
-        add.push({id: RED.nodes.id(), type: "home-device-z2m-light", z: room.z, x: room.x + 260, y: room.y + 80 * (index + 1), name: "",
-          target: entry.id, baseTopic: entry.z2m.baseTopic, friendlyName: entry.z2m.friendlyName, group: false, broker: broker, wires: [[]]});
-      });
-      if (!add.length) return 0;
-      var wasDirty = RED.nodes.dirty();
-      var imported = RED.nodes.import(add, {generateIds: false});
-      var links = imported.links.slice();
-      imported.nodes.forEach(function (light) {
-        [{source: room, sourcePort: commandsPort, target: light}, {source: light, sourcePort: 0, target: room}]
-          .forEach(function (link) { RED.nodes.addLink(link); links.push(link); });
-      });
-      RED.history.push({t: "add", nodes: imported.nodes.map(function (n) { return n.id; }), links: links, dirty: wasDirty});
-      RED.nodes.dirty(true);
-      RED.view.redraw(true);
-      return imported.nodes.length;
+      return node.homeAssistant === "state" || node.homeAssistant === "discovery" ? node.homeAssistant : "off";
     }
     RED.nodes.registerType("home-lighting-room-controller", {
       category: "home lighting",
@@ -103,34 +16,15 @@
         name: {value: "_DEFAULT_"},
         // Required only when the room publishes something named after it, and
         // then with a letter or digit, from which its topics and IDs are made.
-        area: {value: "", validate: function (v) {
-          // compat: publish-old-settings
-          // A room saved before the choice needed one whenever either old
-          // setting was on, as the runtime still checks.
-          var legacy = !$("#node-input-homeAssistant").length && (this.homeAssistant === null || this.homeAssistant === undefined) &&
-            (on(this.publishState) || on(this.discovery));
-          return (choiceOf(this) === "off" && !legacy) || /[a-z0-9]/i.test(String(v || ""));
-        }},
-        // compat: publish-old-settings
-        // off, state or discovery. null means "not set": a room saved before
-        // this setting, read from the two below. New nodes start off (onadd).
-        homeAssistant: {value: null},
+        area: {value: "", validate: function (v) { return choiceOf(this) === "off" || /[a-z0-9]/i.test(String(v || "")); }},
+        // Publish: off, state or discovery; off until chosen.
+        homeAssistant: {value: "off"},
         // Node-RED's MQTT broker node, through which it publishes itself.
         // Without one, with Publish on, it runs without
         // publishing (7.0, E1), with no red triangle: its tip and status say so.
         // The editor offers the first broker when the dialog is opened and
         // saved, not when the node is dropped.
         broker: {value: "", type: "mqtt-broker", required: false},
-        // The two settings the choice replaced, kept with no form rows so the
-        // editor carries a saved room's: null means "not set", which kept
-        // publishing (on) before the choice.
-        publishState: {value: null},
-        discovery: {value: null},
-        // compat: publish-through-output
-        // true for a room that published through its output before 7.0
-        // and was saved without a broker: kept so the editor keeps the key and
-        // its tip says what to delete. No form row.
-        publishesThroughOutput: {value: false},
         // How Home Assistant IDs are named. null means "not set": a node saved
         // before this setting, which keeps its area-named entities. New nodes
         // name them after the node (onadd), so renaming the area keeps them.
@@ -138,33 +32,13 @@
         displayName: {value: ""},
         /* include: discovery-prefix-setting */,
         targets: {value: "[]", required: true, validate: function (v) { try { JSON.parse(v); return true; } catch (e) { return false; } }},
-        initialTransitionSeconds: {value: 1, required: true, validate: RED.validators.number()},
-        // compat: room-pre-6
-        // The circadian settings of a room saved before 6.0, which moved to
-        // the circadian lighting policy. Kept here, with no form rows, so the
-        // editor carries them: without them, a deploy from the editor would
-        // make an unmigrated room valid and quietly unstyled. Each shows the
-        // room as invalid until the dialog is saved, which clears them.
-        maxBrightnessPct: {value: "", validate: moved},
-        maxColorTempKelvin: {value: "", validate: moved},
-        sleepBrightnessPct: {value: "", validate: moved},
-        sleepColorTempKelvin: {value: "", validate: moved},
-        refreshTransitionSeconds: {value: "", validate: moved},
-        refreshSeconds: {value: "", validate: moved},
-        initialSleep: {value: "", validate: moved},
-        wakeTime: {value: "", validate: moved},
-        bedTime: {value: "", validate: moved},
-        // The house schedule it followed, kept the same way (not as a
-        // config-node reference, as the room no longer uses one).
-        houseSchedule: {value: "", validate: moved}
+        initialTransitionSeconds: {value: 1, required: true, validate: RED.validators.number()}
       },
       onadd: function () {
         if (this.name !== "_DEFAULT_") return;
         this.name = "";
         this.idScheme = "node";
         this.homeAssistant = "off";
-        this.publishState = false;
-        this.discovery = false;
       },
       oneditprepare: function () {
         var node = this;
@@ -185,54 +59,7 @@
         }
         $("#node-input-homeAssistant, #node-input-broker").on("change", follow);
         follow();
-        // compat: room-pre-6
-        // A room saved before 6.0: its circadian settings, to copy into a
-        // circadian lighting policy.
-        var old = Object.keys(MOVED).filter(function (key) { return given(node[key]); });
-        $("#room-moved-circadian").toggle(old.length > 0);
-        $("#room-moved-circadian-values").text(old.map(function (key) {
-          var value = node[key];
-          if (key === "houseSchedule") {
-            var schedule = RED.nodes.node(value);
-            value = schedule ? (schedule.name || schedule.id) : value + " (no longer in the flows)";
-          }
-          return MOVED[key] + " " + value;
-        }).join(", "));
-        // Its lights' topics, which move to a zigbee2mqtt light each.
-        var plan = lightPlan(parsedTargets(node.targets));
-        $("#room-moved-lights").toggle(plan.length > 0);
-        $("#room-moved-lights-list").empty();
-        plan.forEach(function (entry) {
-          $("<li>").text(entry.id + ": " + (entry.z2m
-            ? "zigbee2mqtt light, base topic " + entry.z2m.baseTopic + ", friendly name " + entry.z2m.friendlyName
-            : "topics " + entry.stateTopic + " and " + entry.commandTopic + " aren't Zigbee2MQTT's: set it up by hand on the neutral light contract")).appendTo("#room-moved-lights-list");
-        });
-        $("#room-create-lights").toggle(plan.some(function (entry) { return entry.z2m; })).off("click").on("click", function (event) {
-          event.preventDefault();
-          var made = createLights(node.id, plan);
-          $(this).prop("disabled", true).text(made + " zigbee2mqtt light node" + (made === 1 ? "" : "s") + " added");
-        });
       },
-      // Saving the dialog migrates the room: its old circadian settings go.
-      oneditsave: function () {
-        var node = this;
-        // The two settings it replaced, kept in step.
-        var choice = $("#node-input-homeAssistant").val();
-        // Published through its output until a broker is chosen (read before the
-        // dialog's values are applied).
-        var broker = $("#node-input-broker").val();
-        node.publishesThroughOutput = throughOutput(node) && (!broker || broker === "_ADD_");
-        node.publishState = choice !== "off";
-        node.discovery = choice === "discovery";
-        Object.keys(MOVED).forEach(function (key) { node[key] = ""; });
-        // Its targets become ids: their topics are the lights' adapters' now.
-        var targets = parsedTargets($("#node-input-targets").val());
-        if (lightPlan(targets).length) $("#node-input-targets").val(JSON.stringify(neutralTargets(targets)));
-      },
-      // For the editor's tests.
-      lightPlan: lightPlan,
-      neutralTargets: neutralTargets,
-      createLights: createLights,
       inputs: 1,
       outputs: 2,
       outputLabels: ["light commands (to each light's adapter)", "light readings (to activity lighting)"],
@@ -243,27 +70,12 @@
 </script>
 
 <script type="text/html" data-template-name="home-lighting-room-controller">
-  <div class="form-tips" id="room-moved-circadian" style="display:none; margin-bottom:12px;">
-    <b>Circadian lighting moved to its own node in 6.0.</b> Add a <i>circadian lighting policy</i>, wire its first
-    output to this room, and set its fields to this room's settings from before: <span id="room-moved-circadian-values"></span>.
-    A room that should stay unstyled needs no policy. Saving this dialog then clears them here, and the room runs again.
-  </div>
-  <div class="form-tips" id="room-moved-lights" style="display:none; margin-bottom:12px;">
-    <b>Lights are reached through light adapters in 6.0.</b> Each light below needs a <i>zigbee2mqtt light</i> node:
-    <ul id="room-moved-lights-list"></ul>
-    <button type="button" class="red-ui-button" id="room-create-lights">Create Zigbee2MQTT light nodes</button>
-    It adds and wires one per light, on the room's Broker (or the broker of the MQTT out the room fed). Delete the old
-    MQTT in and out nodes on the lights' topics. Saving this dialog keeps only each
-    Zigbee2MQTT light's id in Targets JSON. A light whose topics aren't Zigbee2MQTT's keeps them, and the room stays
-    an invalid configuration naming it: set up its adapter by hand on the neutral light contract, then remove its
-    topics from Targets JSON.
-  </div>
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area" placeholder="needed when publishing"></div>
   <!-- include: publish-select -->
   <!-- include: broker-row -->
-  <div class="form-tips publish-broker">It publishes only through its broker (7.0).</div>
-  <div class="form-tips room-through-output">Without a Broker this room publishes nothing (7.0), but keeps controlling its lights: its status says so. Choose its Broker, or set Publish to Don't publish. Saved before 7.0, it may still have an MQTT out on its unused first output (until replaced: Replace this node) or a Status node wired to it: delete them.</div>
+  <div class="form-tips publish-broker">It publishes only through its broker.</div>
+  <div class="form-tips room-through-output">Without a Broker this room publishes nothing, but keeps controlling its lights: its status says so. Choose its Broker, or set Publish to Don't publish.</div>
   <div class="form-row"><label for="node-input-displayName">Display name</label><input type="text" id="node-input-displayName"></div>
   <!-- include: discovery-prefix-row -->
   <div class="form-row"><label for="node-input-targets">Targets JSON</label><input type="text" id="node-input-targets"></div>
@@ -280,10 +92,8 @@
     owner releases a light the room was running. A style never switches a light on or off and never reaches a light that an owner holds or a
     person set. With no style, or once a style has run out, the lights just go on and off. Any node may send a style:
     <code>msg.lighting = {kind: "style", values: {brightnessPct, colorTempKelvin} | null, transitionSeconds, until}</code>.</p>
-  <p><b>From 5.x:</b> circadian lighting, sleep, the wake and bed times and the house schedule moved to the circadian
-    lighting policy in 6.0. A room saved before 6.0 is an invalid configuration until it is migrated: add a circadian
-    lighting policy wired to the room, with the room's old settings (the dialog lists them), then open and save the
-    room. Circadian, sleep and schedule messages sent to the room are ignored, with a warning.</p>
+  <p>Circadian lighting, sleep, the wake and bed times and the house schedule belong to the circadian lighting
+    policy. Circadian, sleep and schedule messages sent to the room are ignored, with a warning.</p>
   <h3>Lights and their adapters</h3>
   <p>The room reaches each light through an adapter, such as a <i>zigbee2mqtt light</i> node per light: wire the
     room's light commands output (<code>msg.light</code>) into every adapter, and each adapter's readings
@@ -292,7 +102,9 @@
     seconds, so it never answers itself in a loop. At its startup message the room asks each light for a reading. A
     light's availability, as its adapter reports it, is shown on its control state and in the status, and changes
     nothing. For a light that isn't Zigbee2MQTT's, any flow that answers <code>msg.light</code> commands with
-    <code>msg.light</code> readings works in the adapter's place (see the README's neutral light contract).</p>
+    <code>msg.light</code> readings works in the adapter's place (see the README's neutral light contract).
+    A target that gives a light's topics (<code>stateTopic</code>, <code>commandTopic</code>) in place of an adapter
+    is an invalid configuration.</p>
   <h3>Publishing</h3>
   <p><b>Publish</b> adds what it publishes for other systems to see, named after the <b>Area</b>, which is
     needed unless it is <i>Don't publish</i>. Topics and IDs use it in lowercase, with spaces and other characters (anything but
@@ -302,18 +114,17 @@
     <dt>Publish</dt><dd><i>Don't publish</i>; <i>MQTT state</i>, plain MQTT for any system to read: each light's control state on
       <code>home/&lt;area&gt;/lighting/&lt;target&gt;/control</code>, and the room's availability on
       <code>home/&lt;area&gt;/lighting/availability</code>; <i>MQTT state and Home Assistant discovery</i>: that, and
-      a control sensor for each light announced to Home Assistant, which reads that state. At every start the room also clears the circadian, sleep, wake and bed entities it published before 6.0.
-      A room saved before this setting reads its two old ones (Publish state over MQTT, Home Assistant discovery):
-      off/off is Don't publish, on/off MQTT state, on/on MQTT state and Home Assistant discovery, and not set at all
-      keeps publishing both.</dd>
+      a control sensor for each light announced to Home Assistant, which reads that state.
+      Not set reads as Don't publish. A room with the older Publish state over MQTT or Home Assistant discovery
+      setting switched on and no Publish is an invalid configuration: open it, choose Publish, and deploy.</dd>
     <dt>Broker</dt><dd>Node-RED's MQTT broker node. With one, the room publishes itself: each time the broker connects,
       reconnects included, and each time Home Assistant comes back (<code>online</code> on
       <code>&lt;prefix&gt;/status</code>), it clears what it no longer publishes and announces its entities,
       availability and every light's control state, so they come back by themselves. Each connect also runs its
       startup: each light is asked for a reading. <code>offline</code> as it stops; deleted, everything it published
-      is cleared. Since 7.0 a room set to publish without a Broker keeps controlling its lights but publishes nothing: it warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status. With
+      is cleared. A room set to publish without a Broker keeps controlling its lights but publishes nothing: it warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status. With
       Publish set to <i>Don't publish</i> it talks no MQTT and needs none. Opening and saving the room offers the
-      first broker in your flows. A room saved before 7.0 that published through its first output needs its Broker chosen; then delete the MQTT out on that output and any Status node wired to it, and replace the node (open it: Replace this node), which drops that output.</dd>
+      first broker in your flows.</dd>
     <dt>Discovery prefix</dt><dd>the topic prefix Home Assistant listens on for discovery: <code>homeassistant</code>
       unless you changed it in Home Assistant's MQTT settings. Shown with Home Assistant discovery.</dd>
   </dl>
@@ -357,8 +168,9 @@
     <dt>lighting.kind = "intent"</dt>
     <dd><code>state</code> ON, OFF or TOGGLE for <code>targets</code> (default: all), with optional
       <code>values</code> (<code>brightnessPct</code> 0-100, <code>colorTempKelvin</code>, <code>colour</code>
-      <code>{hue, saturation}</code> and <code>transitionSeconds</code>). Any other field, such as an effect or
-      Zigbee2MQTT's <code>transition</code>, was removed in 7.0: it is left out, the rest is acted on, and the node
+      <code>{hue, saturation}</code> and <code>transitionSeconds</code>). Any other field the light contract doesn't name, such as an
+      effect or Zigbee2MQTT's own <code>brightness</code>, <code>color_temp</code> or <code>transition</code>, is left
+      out, the rest is acted on, and the node
       warns once per deploy and notes <code>unnamed light fields left out</code> on its status.</dd>
     <dt>lighting.kind = "style"</dt>
     <dd>how lights should look, usually from a circadian lighting policy (see Style).</dd>
@@ -387,7 +199,6 @@
     <li>Each light's reading, <code>msg.light</code>, passed on with <code>control</code> and <code>manual</code>, for
       activity lighting.</li>
   </ol>
-  <p>A node saved before 7.0 keeps an unused first output until replaced (open it: Replace this node).</p>
   <h3>What it publishes</h3>
   <p>Unless <b>Publish</b> is <i>Don't publish</i>, it publishes through its Broker, on startup and whenever a
     target's control state or availability changes, a retained message on
@@ -395,11 +206,6 @@
     "overridden" | "manual", "owner": string | null, "available"?: boolean}</code> (<code>available</code> once its
     adapter has reported it), and the room's availability and discovery.</p>
   <h3>By wire</h3>
-  <p>A flow sends it this package's own messages (above). A Status node's message isn't acted on: since 7.0 the node runs its startup as its Broker connects. It warns once per deploy and shows <code>Status node not used</code> on its status. Remove the Status node.</p>
+  <p>A flow sends it this package's own messages (above). A Status node's message isn't acted on: the node runs its startup as its Broker connects. It warns once per deploy and shows <code>Status node not used</code> on its status. Remove the Status node.</p>
 </script>
 
-<script type="text/javascript">
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x (resources/renamed.js).
-  HomeRenamed.register("home-room-lighting-controller", "home-lighting-room-controller", {dropped: {outputs: 3, outputLabels: ["unused since 7.0: MQTT goes through the Broker", "light commands (to each light's adapter)", "light readings (to activity lighting)"]}});
-</script>

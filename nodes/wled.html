@@ -55,7 +55,7 @@
   <p>A WLED light strip as a light on the light contract, on/off only, for a <b>home backlighting controller</b>, over
     WLED's own MQTT messages: no function nodes, and never Home Assistant.</p>
   <p>The device: <a href="https://kno.wled.ge/" target="_blank">WLED</a>.</p>
-  <p>Its <b>Target</b>, required since 7.0, is the light's id, as the backlighting controller (Drives a light) names it.
+  <p>Its <b>Target</b>, required, is the light's id, as the backlighting controller's <b>Target</b> names it.
     <code>msg.light</code> commands for that target publish ON or OFF and are answered <code>command_result</code> (not sent, <code>unavailable</code>,
     while WLED is offline); its reports come out as <code>msg.light</code> <code>observed</code> readings naming the
     command they show, and its availability as an <code>availability</code> reading. A TV backlight belongs to the backlighting controller, not a room. Any other WLED light, such as a Christmas tree,
@@ -86,16 +86,10 @@
     brightness <code>bri</code> is 0. MQTT reports stay the main path; the read is only for nothing reported yet. If
     the read fails (no answer, refused, not WLED's JSON), the observe goes unanswered, as without a Host, the status
     says why, and a warning is logged once per deploy. Left empty, nothing is read over HTTP.</p>
-  <p>A <code>msg.backlightingCommand</code>, the backlighting device messages removed in 7.0, isn't acted on: the node
-    warns once per deploy and shows <code>backlighting command not used: send msg.light</code>. It no longer sends
-    <code>msg.backlighting</code> readings: set the backlighting controller's <b>Drives</b> to a light with this node's
-    Target.</p>
+  <p>By wire it takes <code>msg.light</code> only: any other message, such as a <code>msg.backlighting</code> or
+    <code>msg.backlightingCommand</code>, isn't acted on. The node warns once per deploy and shows <code>input not used:
+    send msg.light</code>. It sends no <code>msg.backlighting</code> readings.</p>
   <h3>By wire</h3>
-  <p>A flow sends it this package's own messages (above). It reads its device's topics itself, through its Broker: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node's message is refused the same way, with <code>Status node not used</code> on its status: since 7.0 the node runs its startup as its Broker connects. Remove the Status node.</p>
+  <p>A flow sends it this package's own messages (above). It reads its device's topics itself, through its Broker: a device topic sent by wire (an MQTT in node left wired in) isn't acted on, as a device's messages aren't all safe to act on twice, and the node says so, on its status and in a warning once per deploy: remove the MQTT in node. A Status node's message is refused the same way, with <code>Status node not used</code> on its status: the node runs its startup as its Broker connects. Remove the Status node.</p>
 </script>
 
-<script type="text/javascript">
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x (resources/renamed.js).
-  HomeRenamed.register("home-wled", "home-device-wled");
-</script>

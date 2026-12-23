@@ -60,7 +60,7 @@ test("unknown and unavailable sensor states do not clear occupancy", () => {
 
   assert.equal(unknown.state.occupied, true);
   assert.equal(occupancy(unknown).length, 0);
-  assert.equal(unknown.traces[0]!.reason, "unknown-state");
+  assert.equal(unknown.traces[0]!.reason, "payload-not-true-or-false");
 });
 
 test("the fused state changes only with an emit", () => {
@@ -97,11 +97,11 @@ test("a baseline: someone there as Node-RED starts is occupied with nothing sent
   assert.deepEqual(occupancy(gone).map(({occupied}) => occupied), [false]);
 });
 
-test("7.0: a device's own report as the payload is ignored, traced as such; true or false is read (D8)", () => {
+test("a payload that isn't true or false, such as a device's own report, is ignored, traced as such; true or false is read (D8)", () => {
   let result = transitionOccupancy(undefined, {source: "motion", payload: {occupancy: true}}, pirOnly);
   assert.equal(result.state.occupied, false);
   assert.deepEqual(result.outputs, []);
-  assert.deepEqual(result.traces.map(({outcome, reason}) => [outcome, reason]), [["ignored", "device-occupancy-payload"]]);
+  assert.deepEqual(result.traces.map(({outcome, reason}) => [outcome, reason]), [["ignored", "payload-not-true-or-false"]]);
   result = transitionOccupancy(undefined, {source: "motion", payload: true}, pirOnly);
-  assert.equal(result.traces.some(({reason}) => reason === "device-occupancy-payload"), false);
+  assert.equal(result.traces.some(({reason}) => reason === "payload-not-true-or-false"), false);
 });

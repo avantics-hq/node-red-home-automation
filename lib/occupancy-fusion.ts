@@ -43,11 +43,11 @@ export type OccupancyTrace = TraceEntry<{
   sources: {motion: boolean | null; presence: boolean | null};
 }>;
 
-// A device's own report as the payload ({occupancy: true}, a Zigbee2MQTT
-// state, say), rather than true or false: refused since 7.0 (the node says
-// so). The sensor nodes (zigbee2mqtt sensor, Everything Presence One,
-// Apollo R PRO-1) send true or false.
-export const DEVICE_OCCUPANCY_PAYLOAD = "device-occupancy-payload";
+// A motion or presence payload that isn't true or false (an object such as
+// a device's own report, say): not acted on, and the node says so. The
+// sensor nodes (zigbee2mqtt sensor, Everything Presence One, Apollo R
+// PRO-1) send true or false.
+export const NOT_TRUE_OR_FALSE_PAYLOAD = "payload-not-true-or-false";
 
 export function booleanState(value: unknown): boolean | null {
   if (value && typeof value === "object") return null;
@@ -81,7 +81,6 @@ export function transitionOccupancy(
   const active = source === "motion" || source === "presence"
     ? booleanState(input.payload)
     : null;
-  const deviceShaped = (source === "motion" || source === "presence") && Boolean(input.payload) && typeof input.payload === "object";
 
   function sources() {
     return {
@@ -113,10 +112,8 @@ export function transitionOccupancy(
     trace("input", "ignored", "unsupported-source");
   } else if (source === "presence" && !usesPresence) {
     trace("presence", "ignored", "presence-disabled");
-  } else if (deviceShaped) {
-    trace(source, "ignored", DEVICE_OCCUPANCY_PAYLOAD);
   } else if (active === null) {
-    trace(source, "ignored", "unknown-state");
+    trace(source, "ignored", NOT_TRUE_OR_FALSE_PAYLOAD);
   } else if (source === "motion") {
     const wasKnown = state.motionKnown;
     const wasActive = state.motionActive;

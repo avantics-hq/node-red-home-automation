@@ -11,7 +11,6 @@ import {
 } from "../lib/switch-policy";
 import {guarded, invalidConfig, onInput, optionalArea, runReducer, type Send} from "./adapter";
 import {inputNotice} from "./input-notice";
-import {registerRenamed} from "./renamed";
 import {jsonSetting, numberSetting} from "../lib/settings";
 
 interface SwitchLightingPolicyConfig extends NodeDef {
@@ -116,10 +115,11 @@ const registerSwitchPolicy: NodeInitializer = (RED) => {
           "same button to your own flow if you want it to do something", "unused presses ignored", {action}, false);
       }
       if (result.traces.some((entry) => entry.reason === DEVICE_ACTION_PAYLOAD)) {
-        tell(DEVICE_ACTION_PAYLOAD, "a device's own report as a switch-action payload (an object beside its action, such as " +
-          // compat: device-report-inputs
-          "a Zigbee2MQTT state) was removed in 7.0 and isn't acted on: wire a zigbee2mqtt button node, which sends {action} " +
-          "alone, or a change node keeping only the action", "device report not used: send {action}", {}, false);
+        // An object with more than its action (a device's whole state, which
+        // repeats its last action): never acted on, or a press would fire again.
+        tell(DEVICE_ACTION_PAYLOAD, "a switch-action payload is the action, or {action} alone; an object with other fields (such as " +
+          "a Zigbee2MQTT state) isn't acted on: wire a zigbee2mqtt button node, which sends {action} alone, or a change node " +
+          "keeping only the action", "device report not used: send {action}", {}, false);
       }
       return result;
     }
@@ -151,9 +151,6 @@ const registerSwitchPolicy: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-lighting-switch-policy", HomeSwitchLightingPolicy);
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x.
-  registerRenamed(RED, {oldType: "home-switch-lighting-policy", newType: "home-lighting-switch-policy"}, HomeSwitchLightingPolicy as never);
 };
 
 export = registerSwitchPolicy;

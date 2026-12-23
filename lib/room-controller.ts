@@ -4,10 +4,8 @@ import type {TraceEntry} from "./bounded-trace";
 import type {LightStyle} from "./light-styling";
 import {backlightIdGeneration} from "./backlight-light";
 import {isLightReading, type LightCommandMessage, type LightField, type LightRoomMessage} from "./light-contract";
-import {REMOVED_LIGHT_FIELDS} from "./z2m-light";
 import {areaId} from "./topic-names";
-// compat: saved-state
-import {addOwner, heldOff as holdHeldOff, legacyHold, newHold, releaseOwner, savedHolds, setOwnerSpec, type LightHold} from "./room-holds";
+import {addOwner, heldOff as holdHeldOff, ownerOnlyHold, newHold, releaseOwner, savedHolds, setOwnerSpec, type LightHold} from "./room-holds";
 import {ECHO_WINDOW_MS, checkStateReport, commandSent, commandSkipped, rememberCommand, type ExpectedCommand} from "./command-echo";
 
 export {fingerprint, parsePayload, type ExpectedCommand} from "./command-echo";
@@ -59,17 +57,12 @@ export type TargetControl = {state: "manual"} | {state: "overridden"; owner: str
 
 export type {HeldSpec, LightHold} from "./room-holds";
 
-// compat: light-units-6
-// Traced when an intent gives brightness or color_temp, Zigbee2MQTT's own
-// units, removed in 6.0: left out of the command, and the node warns.
-export const REMOVED_LIGHT_UNITS = "removed-light-units";
-
 // Traced when an intent's brightnessPct or colorTempKelvin is unusable (not
 // a number, or a kelvin of 0 or less): it is left out of the command, and
 // the node warns.
 export const INVALID_LIGHT_VALUES = "invalid-light-values";
 // Intent values the light contract doesn't name (a device's own vocabulary,
-// an effect): left out since 7.0, and the node says so.
+// an effect): left out, and the node says so.
 export const UNKNOWN_LIGHT_FIELDS = "unknown-light-fields";
 // An intent with both the contract's colour and a colour temperature: a
 // light can't show both, and devices don't say which wins, so both are
@@ -80,26 +73,9 @@ export const COLOUR_AND_TEMPERATURE = "colour-and-temperature";
 // off: they are left out, and the node warns.
 export const ON_OFF_ONLY = "on-off-only";
 
-// compat: room-pre-6
-// The settings a room had for circadian lighting before 6.0, now the
-// circadian lighting policy's. A room whose saved settings still have any of
-// them hasn't been migrated: it is an invalid configuration, so it can't
-// quietly run unstyled. Empty, as a new 6.0 room has them, means absent.
-export const MOVED_CIRCADIAN_SETTINGS = [
-  "houseSchedule", "wakeTime", "bedTime", "maxBrightnessPct", "maxColorTempKelvin", "sleepBrightnessPct",
-  "sleepColorTempKelvin", "refreshTransitionSeconds", "refreshSeconds", "initialSleep",
-  // A room saved by 2.x and never re-saved has only these, ignored since 3.0.
-  "latitude", "longitude", "minBrightnessPct", "minColorTempKelvin"
-] as const;
-
-export function movedCircadianSettings(config: Record<string, unknown>): string[] {
-  return MOVED_CIRCADIAN_SETTINGS.filter((key) => config[key] !== undefined && config[key] !== null && config[key] !== "");
-}
-
-// compat: room-pre-6
-// The targets of a room saved before 6.0, which named each light's
-// Zigbee2MQTT topics (stateTopic, commandTopic): they move to a light
-// adapter each, so such a room hasn't been migrated either. Their ids.
+// Targets that name a light's topics (stateTopic, commandTopic) rather
+// than reaching it through its light adapter: their ids. A room with any
+// is an invalid configuration, so a light is never left out unsaid.
 export function targetsWithTopics(targets: unknown): string[] {
   let parsed: unknown = targets;
   if (typeof targets === "string") {
@@ -112,7 +88,7 @@ export function targetsWithTopics(targets: unknown): string[] {
 }
 
 // Traced when the room is sent circadian, sleep or schedule messages, which
-// the circadian lighting policy takes since 6.0: ignored, and the node warns.
+// the circadian lighting policy takes: ignored, and the node warns.
 export const MOVED_TO_CIRCADIAN = "moved-to-circadian";
 // An observe for a light this room doesn't have.
 export const UNKNOWN_OBSERVE_TARGET = "unknown-observe-target";
@@ -195,20 +171,16 @@ export interface RoomOutput {
   retain: boolean;
 }
 
-function savedControl(saved: Partial<RoomState> & {manual?: Record<string, boolean>}): Record<string, TargetControl> {
+function savedControl(saved: Partial<RoomState>): Record<string, TargetControl> {
   if (saved.control) {
     return Object.fromEntries(Object.entries(saved.control).map(([target, entry]) => [target, {...entry}]));
   }
-  // compat: saved-state
-  // State saved before control states existed: manual: true means manual.
-  return Object.fromEntries(Object.entries(saved.manual || {})
-    .filter(([, manual]) => manual === true)
-    .map(([target]) => [target, {state: "manual" as const}]));
+  return {};
 }
 
 export function createRoomState(
   config: RoomConfig,
-  saved: Partial<RoomState> & {manual?: Record<string, boolean>} = {}
+  saved: Partial<RoomState> = {}
 ): RoomState {
   const control = savedControl(saved);
   return {
@@ -239,16 +211,13 @@ function numberValue(value: unknown): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
-// compat: light-units-6
 // An intent's values for a light: brightnessPct and colorTempKelvin as
-// numbers, colour as {hue, saturation} and transitionSeconds. brightness
-// and color_temp, Zigbee2MQTT's own units removed in 6.0, are `removed`;
-// an unusable brightnessPct or colorTempKelvin is `invalid`; anything else
-// the contract doesn't name (an effect, say) is `unknown`, which 7.0
-// stopped passing on. None of them reaches the light.
+// numbers, colour as {hue, saturation} and transitionSeconds. An unusable
+// brightnessPct or colorTempKelvin is `invalid`; anything else the contract
+// doesn't name (an effect, or Zigbee2MQTT's own brightness, say) is
+// `unknown`. Neither reaches the light.
 export function intentValues(values: Record<string, unknown>) {
   const unknown: string[] = [];
-  const removed: string[] = [];
   const invalid: string[] = [];
   let brightnessPct: number | undefined;
   let colorTempKelvin: number | undefined;
@@ -270,8 +239,6 @@ export function intentValues(values: Record<string, unknown>) {
       if (number === null || (key === "colorTempKelvin" && number <= 0)) invalid.push(key);
       else if (key === "brightnessPct") brightnessPct = number;
       else colorTempKelvin = number;
-    } else if ((REMOVED_LIGHT_FIELDS as readonly string[]).includes(key)) {
-      removed.push(key);
     } else {
       unknown.push(key);
     }
@@ -281,12 +248,10 @@ export function intentValues(values: Record<string, unknown>) {
     colour = undefined;
     colorTempKelvin = undefined;
   }
-  return {brightnessPct, colorTempKelvin, colour, transitionSeconds, unknown, removed, invalid, conflict};
+  return {brightnessPct, colorTempKelvin, colour, transitionSeconds, unknown, invalid, conflict};
 }
 
-// compat: saved-state
-// A style as received or saved, or null if it isn't one. State saved before
-// 6.0 has none.
+// A style as received or saved, or null if it isn't one.
 function savedStyle(style: unknown): RoomStyle | null {
   if (!style || typeof style !== "object") return null;
   const entry = style as Partial<RoomStyle>;
@@ -347,12 +312,11 @@ export function transitionRoom(
     });
   }
 
-  // compat: saved-state
-  // An overridden light's owners. A light held under state saved before 6.1
-  // has its one owner, with nothing known of what it was before.
+  // An overridden light's owners. One with no hold kept has its one owner,
+  // with nothing known of what it was before.
   function holdOf(targetId: string): LightHold {
     const entry = state.control[targetId];
-    state.holds[targetId] ??= entry?.state === "overridden" ? legacyHold(entry.owner) : {owners: [], before: null};
+    state.holds[targetId] ??= entry?.state === "overridden" ? ownerOnlyHold(entry.owner) : {owners: [], before: null};
     return state.holds[targetId];
   }
 
@@ -518,7 +482,7 @@ export function transitionRoom(
         // An off light has no style to protect: it returns to the room controller.
         setControl(targetId, null, "off");
       } else if (event.manual === true) {
-        // Only a person's change makes a light manual: since 6.0, an intent's
+        // Only a person's change makes a light manual: an intent's
         // values alone don't.
         setControl(targetId, {state: "manual"}, "manual-intent");
       } else if (person && resolvedState === "ON" && heldOff(targetId)) {
@@ -536,7 +500,6 @@ export function transitionRoom(
         spec = {state: "ON"};
       } else if (manualValues) {
         const values = intentValues(manualValues);
-        if (values.removed.length) trace("intent", "accepted", REMOVED_LIGHT_UNITS, {target: targetId, dropped: values.removed, values: manualValues});
         if (values.invalid.length) trace("intent", "accepted", INVALID_LIGHT_VALUES, {target: targetId, dropped: values.invalid, values: manualValues});
         if (values.unknown.length) trace("intent", "accepted", UNKNOWN_LIGHT_FIELDS, {target: targetId, dropped: values.unknown});
         if (values.conflict) trace("intent", "accepted", COLOUR_AND_TEMPERATURE, {target: targetId, dropped: ["colour", "colorTempKelvin"]});
@@ -678,7 +641,7 @@ export function transitionRoom(
       }
     }
   } else if (event.kind === "circadian" || event.kind === "sleep" || event.kind === "schedule") {
-    // The circadian lighting policy's since 6.0: the node warns.
+    // The circadian lighting policy's: the node warns.
     trace(event.kind, "ignored", MOVED_TO_CIRCADIAN);
   } else if (event.kind === "style") {
     const previous = state.style;

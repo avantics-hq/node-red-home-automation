@@ -468,10 +468,8 @@ export function transitionDisplay(
   }
 
   function issueProjectorStart() {
-    // compat: display-own-devices
     // The projector's neutral set_power, for its device node (broadlink
-    // ir), which owns its button presses, the confirm press included. Its
-    // own power toggles were removed in 7.0.
+    // ir), which owns its button presses, the confirm press included.
     issue(
       "projector",
       TOGGLE_START,

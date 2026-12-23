@@ -35,8 +35,7 @@
     MQTT).</p>
   <h3>Wiring</h3>
   <p>The display controller's device output into this node, and this node's output back into the controller. The TV's
-    pre-shared key is set here. The controller's own <b>TV host</b> and its pre-shared key were removed in 7.0: a
-    saved one is ignored, with a warning once per deploy; clear it.</p>
+    pre-shared key is set here.</p>
   <h3>Inputs</h3>
   <dl class="message-properties">
     <dt>display_command <span class="property-type">object</span></dt>
@@ -58,8 +57,3 @@
     request; keep it below the controller's <b>Query timeout milliseconds</b>.</p>
 </script>
 
-<script type="text/javascript">
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x (resources/renamed.js).
-  HomeRenamed.register("home-sony-bravia", "home-device-sony-bravia");
-</script>

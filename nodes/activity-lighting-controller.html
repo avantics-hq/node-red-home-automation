@@ -42,8 +42,8 @@
     <code>brightnessPct</code> runs from 0 (the dimmest the light goes, not off) to 100, and
     <code>colorTempKelvin</code> must be above 0; anything else is an invalid configuration. The room
     controller converts them for the light, and a light's report (in its own units) is compared after the same
-    conversion. Zigbee2MQTT's own <code>brightness</code> and <code>color_temp</code> were removed in 6.0: a profile
-    using them is an invalid configuration.</p>
+    conversion. A value the light contract doesn't name, such as Zigbee2MQTT's own <code>brightness</code> or
+    <code>color_temp</code>, goes to the room, which leaves it out with a warning.</p>
   <p>Each light is judged by what it reports. A light that has reported none of a profile's fields since the node
     started (no brightness, no colour temperature), as one that only switches on and off, is confirmed by being on;
     once it has reported one, it is held to the profile's values: it confirms when its adapter says it shows the last
@@ -60,8 +60,3 @@
     Give each activity-lighting node that feeds the same room controller its own owner.</p>
 </script>
 
-<script type="text/javascript">
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x (resources/renamed.js).
-  HomeRenamed.register("home-activity-lighting-controller", "home-theatre-lighting-controller");
-</script>

@@ -8,8 +8,7 @@ import {
   transitionMotion,
   type MotionConfig,
   type MotionInput,
-  type MotionState
-} from "../lib/motion-policy";
+  type MotionState, UNSUPPORTED_SOURCE} from "../lib/motion-policy";
 import {
   motionDelayTopic,
   motionEnabledTopic,
@@ -30,7 +29,6 @@ import {publishesState} from "../lib/publishing-node";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
 import {publishingChoice} from "../lib/home-assistant-setting";
-import {registerRenamed} from "./renamed";
 import {refusedEnables} from "./refused-enable";
 
 interface MotionPolicyConfig extends NodeDef {
@@ -75,7 +73,7 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
       policyConfig = {area, ...normaliseMotionConfig(config)};
       // Off unless switched on, as motion published nothing before; there are
       // no older entities to keep, so not set names them after the node.
-      const publish = publishingChoice(config, {publishState: false, discovery: false});
+      const publish = publishingChoice(config);
       if (publish.needsArea) publishingArea(area, true);
       broker = brokerSetting(RED, config.broker, publish.publishState);
       publishing = {
@@ -153,16 +151,11 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
           const decided = transitionMotion(saved, input, policyConfig, now.getTime());
           return {...decided, traces: [...(inboundTraces?.traces ?? []), ...decided.traces]};
         });
-      // compat: motion-removed-inputs
-      // Inputs removed in 7.0: not acted on (the reducer ignores them), and
-      // said, naming what to send instead.
-      if (input.source === "global-enabled") {
-        tell("global-enabled", "global-enabled was removed in 7.0 and isn't acted on: send area-enabled (true or false) to " +
-          "each motion lighting policy instead", "global-enabled not used: send area-enabled", {}, false);
-      } else if (input.source === "light") {
-        tell("device-light", "source \"light\" with a device's own state report was removed in 7.0 and isn't acted on: wire " +
-          "the light's msg.light reading in instead (from its light node, or the room controller's light readings output)",
-          "light payload not used: wire msg.light", {}, false);
+      // A msg.source it doesn't take: not acted on, and said once per deploy.
+      if (result.traces.some(({reason}) => reason === UNSUPPORTED_SOURCE)) {
+        tell(UNSUPPORTED_SOURCE, `msg.source "${String(input.source)}" isn't one a motion lighting policy takes, so it isn't acted on: ` +
+          "send occupancy, illuminance, area-enabled, pause or delay, or wire a light's msg.light reading", "unsupported input not used",
+          {source: String(input.source)}, false);
       }
 
       for (const effect of result.effects) {
@@ -188,14 +181,6 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
     }
     const showRefused = refusedEnables(node);
     const tell = inputNotice(node, {area: policyConfig.area, component: "motion-policy"});
-    // compat: motion-removed-inputs
-    // A false left in global context by global-enabled (removed in 7.0) is
-    // ignored: said once, as the node starts.
-    if (context.global.get("MOTION_ENABLED_STATE") === false) {
-      tell("global-disabled", "A false left in global context by global-enabled (MOTION_ENABLED_STATE) is ignored since 7.0: " +
-        "send area-enabled false to each motion lighting policy to keep it off, then delete MOTION_ENABLED_STATE in the " +
-        "Context sidebar", "global-enabled false ignored: send area-enabled", {}, false, true);
-    }
 
     // With a configured context store (see the README) the node's state
     // survives a redeploy or restart, but timers never do: a pending
@@ -237,9 +222,6 @@ const registerMotionPolicy: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-lighting-motion-policy", HomeMotionLightingPolicy);
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x.
-  registerRenamed(RED, {oldType: "home-motion-lighting-policy", newType: "home-lighting-motion-policy"}, HomeMotionLightingPolicy as never);
 };
 
 export = registerMotionPolicy;

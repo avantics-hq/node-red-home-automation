@@ -58,10 +58,8 @@
     supported for now. The protocol is this package's own implementation, written from its public description; the
     RM4 mini's framing, which that description doesn't cover, is still to be confirmed on a real blaster.</p>
   <h3>Wiring</h3>
-  <p>The display controller's device output (with its <b>Projector power</b> set to set_power) into this node. Its
-    output carries the result; leave it unwired, or send it to a Debug node. Since 7.0 the display controller sends
-    no power toggles: one saved with <b>Projector power</b> on toggles, or saved before 6.7 without the setting, sends
-    the projector nothing until it is set to set_power, and its first output, which fed this node on a node saved before 7.0, sends nothing: delete that wire.</p>
+  <p>The display controller's device output into this node. Its output carries the result; leave it unwired, or
+    send it to a Debug node.</p>
   <h3>Inputs</h3>
   <dl class="message-properties">
     <dt>display_command <span class="property-type">object</span></dt>

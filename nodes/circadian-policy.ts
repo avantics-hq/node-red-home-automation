@@ -25,7 +25,6 @@ import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
 import {publishingChoice} from "../lib/home-assistant-setting";
 import {refusedEnables} from "./refused-enable";
-import {registerRenamed} from "./renamed";
 import {referencedSchedule} from "./shared-schedule";
 
 interface CircadianPolicyConfig extends NodeDef {
@@ -87,7 +86,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       };
       // Off unless switched on; a new node, so its entities are named after
       // it.
-      const publish = publishingChoice(config, {publishState: false, discovery: false});
+      const publish = publishingChoice(config);
       if (publish.needsArea) publishingArea(area, true);
       broker = brokerSetting(RED, config.broker, publish.publishState);
       publishing = {
@@ -97,8 +96,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
         discovery: publish.discovery,
         discoveryPrefix: discoveryPrefixSetting(config.discoveryPrefix),
         nodeId: node.id,
-        // Always named after the node, so its entries never share a topic
-        // with the area-named ones older rooms published, which it clears.
+        // Always named after the node.
         idScheme: "node",
         timesFrom: policyConfig.timesFrom
       };
@@ -111,18 +109,6 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       return createCircadianState(policyConfig, context.get("state") as Partial<CircadianState> | undefined);
     }
 
-    // The room controllers in the flows with this area, migrated or not:
-    // their old circadian entries named after them are cleared with this
-    // node's own (see circadianStartingOutputs).
-    function roomsInArea(): string[] {
-      const ids: string[] = [];
-      RED.nodes.eachNode((entry) => {
-        const room = entry as {id: string; type: string; area?: unknown};
-        if ((room.type === "home-lighting-room-controller" || room.type === "home-room-lighting-controller") && typeof room.area === "string" && publishing.area !== "" &&
-          areaId(room.area) === areaId(publishing.area)) ids.push(room.id);
-      });
-      return ids;
-    }
 
     // Styles go to rooms on the first output; MQTT publications on the
     // second.
@@ -130,7 +116,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
     const lifecycle = publishingSide(RED, node, broker, {
       retainedTopics: () => circadianRetainedTopics(publishing),
       possible: {owner: publishing, topics: () => publishesState(publishing) ? circadianRetainedTopics({...publishing, publishState: true, discovery: true}) : []},
-      starting: () => circadianStartingOutputs(publishing, savedState(), roomsInArea()),
+      starting: () => circadianStartingOutputs(publishing, savedState()),
       stopping: () => circadianStoppingOutputs(publishing),
       startupMessage: {lighting: {kind: "startup"}},
       statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
@@ -193,7 +179,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
     function handle(msg: InputMessage, send: Send) {
       const lighting = objectField<CircadianEvent>(msg, "lighting");
       if (lighting?.kind === "startup") {
-        lifecycle.startup(send, circadianStartingOutputs(publishing, savedState(), roomsInArea()));
+        lifecycle.startup(send, circadianStartingOutputs(publishing, savedState()));
         process({kind: "tick"}, send);
         return;
       }
@@ -228,9 +214,6 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-lighting-circadian-policy", HomeCircadianLightingPolicy);
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x.
-  registerRenamed(RED, {oldType: "home-circadian-lighting-policy", newType: "home-lighting-circadian-policy"}, HomeCircadianLightingPolicy as never);
 };
 
 export = registerCircadianPolicy;

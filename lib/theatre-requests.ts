@@ -30,8 +30,7 @@ export interface TheatreRequestState {
 export type TheatreStateSnapshot =
   Omit<TheatreSnapshot, "availability" | "targets" | "failure" | "degraded" | "metrics" | "recovered"> & {
     availability: string;
-    // compat: saved-state
-    // Absent from a controller saved before it existed: not recovered.
+    // Absent: not recovered.
     recovered?: boolean;
     targets: Partial<Record<TheatreTarget, Record<string, unknown> | null>>;
     failure: Record<string, unknown> | null;

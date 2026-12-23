@@ -18,7 +18,7 @@ test("a number setting is a number, or its default only when absent from an olde
 });
 
 test("the receiver's settings are read from editor strings with its deployed defaults", () => {
-  // Saved with Denon codes (Receiver commands "denon", removed in 7.0): a map, whose keys are the names.
+  // A map of names to the device's codes: its keys are the names.
   const sources = {shield: "SAT/CBL"};
   const names = {shield: "shield"};
   assert.deepEqual(normaliseAvrConfig({sources}), {area: "", sources: names, retryMs: 2000, maxAttempts: 3, minVolumeDb: -80, maxVolumeDb: -20});
@@ -26,10 +26,9 @@ test("the receiver's settings are read from editor strings with its deployed def
   assert.deepEqual(normaliseAvrConfig({sources: ["shield", "tv"]}).sources, {shield: "shield", tv: "tv"});
   assert.deepEqual(normaliseAvrConfig({area: "area-a", sources, retryMs: "100", maxAttempts: "2.7", minVolumeDb: "-70", maxVolumeDb: "-39.5"}),
     {area: "area-a", sources: names, retryMs: 250, maxAttempts: 2, minVolumeDb: -70, maxVolumeDb: -39.5});
-  // A flow saved before 5.0 has its bounds only in the receiver's own 0-98,
-  // removed in 6.0: an invalid configuration naming the setting to set,
+  // Bounds only in the receiver's own 0-98: an invalid configuration naming the setting to set,
   // never the default bounds; beside the dB ones, they are ignored.
-  assert.throws(() => normaliseAvrConfig({sources, minVolume: "10", maxVolume: 40.5}), /0-98 were removed in 6\.0: set Minimum volume \(dB\)/);
+  assert.throws(() => normaliseAvrConfig({sources, minVolume: "10", maxVolume: 40.5}), /0-98 \(minVolume, maxVolume\) aren't read: set Minimum volume \(dB\)/);
   assert.throws(() => normaliseAvrConfig({sources, minVolumeDb: -70, maxVolume: 50}), /set Maximum volume \(dB\)/);
   assert.deepEqual(normaliseAvrConfig({sources, minVolume: 10, minVolumeDb: -60, maxVolumeDb: -30}), normaliseAvrConfig({sources, minVolumeDb: -60, maxVolumeDb: -30}));
   assert.throws(() => normaliseAvrConfig({sources, maxVolumeDb: 18.5}), /between -80 and 18 dB/);

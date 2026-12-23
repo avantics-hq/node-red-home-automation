@@ -9,7 +9,6 @@ import {
   circadianRetainedTopics,
   circadianStartingOutputs,
   circadianStateTopics,
-  roomCircadianDiscoveryTopics,
   type CircadianPublishingConfig
 } from "../lib/circadian-publishing";
 import {resolveSchedule} from "../lib/circadian-schedule";
@@ -106,22 +105,12 @@ const publishing: CircadianPublishingConfig = {
   topicRoot: "home", area: "Living Room", publishState: true, discovery: true, discoveryPrefix: "homeassistant", nodeId: "c1", idScheme: "node", timesFrom: "own"
 };
 
-test("its entities keep the room's topics, are named after the node, and come after the old room entries are cleared, in one batch", () => {
+test("its entities keep the room's topics and are named after the node, in one batch", () => {
   const state = createCircadianState(config, {});
-  // Two rooms in the flows with this area, named after their nodes.
-  const starting = circadianStartingOutputs(publishing, state, ["r1", "r2"]);
+  const starting = circadianStartingOutputs(publishing, state);
+  // Nothing cleared: its own times aren't a house's.
   const clears = starting.filter(({payload}) => payload === "").map(({topic}) => topic);
-  const old = roomCircadianDiscoveryTopics(publishing);
-  assert.deepEqual(old, [
-    "homeassistant/switch/living_room_circadian_lighting/config",
-    "homeassistant/switch/living_room_sleep/config",
-    "homeassistant/time/living_room_wake_time/config",
-    "homeassistant/time/living_room_bed_time/config"
-  ]);
-  assert.deepEqual(clears, [...old, ...roomCircadianDiscoveryTopics(publishing, "node", "r1"), ...roomCircadianDiscoveryTopics(publishing, "node", "r2")]);
-  assert.ok(clears.includes("homeassistant/switch/nrha_r2_circadian_lighting/config"));
-  // Every clear comes before anything it publishes.
-  assert.equal(starting.findIndex(({payload}) => payload !== ""), clears.length, "the old entries first");
+  assert.deepEqual(clears, []);
   const own = starting.slice(clears.length).filter(({topic}) => topic.endsWith("/config")).map(({topic, payload}) => [topic, JSON.parse(payload) as Record<string, unknown>] as const);
   assert.deepEqual(own.map(([topic]) => topic), [
     "homeassistant/switch/nrha_c1_circadian_lighting/config",
@@ -129,7 +118,7 @@ test("its entities keep the room's topics, are named after the node, and come af
     "homeassistant/time/nrha_c1_wake_time/config",
     "homeassistant/time/nrha_c1_bed_time/config"
   ]);
-  // The same entity IDs as the room's, once the old entries are gone.
+  // The same entity IDs as the room's had.
   const entityIds = [["switch", "circadian_lighting"], ["switch", "sleep"], ["time", "wake_time"], ["time", "bed_time"]]
     .map(([component, entity]) => `${component}.${"living_room"}_${entity}`);
   assert.deepEqual(own.map(([, entry]) => entry.default_entity_id), entityIds);
@@ -144,7 +133,7 @@ test("its entities keep the room's topics, are named after the node, and come af
   ]);
 
   // Discovery off: nothing cleared, nothing announced.
-  assert.ok(!circadianStartingOutputs({...publishing, discovery: false}, state, ["r1"]).some(({topic}) => topic.endsWith("/config")));
+  assert.ok(!circadianStartingOutputs({...publishing, discovery: false}, state).some(({topic}) => topic.endsWith("/config")));
   assert.deepEqual(circadianStartingOutputs({...publishing, publishState: false, discovery: false}, state), []);
 });
 
@@ -152,7 +141,7 @@ test("following a house, it has no time entities or time state, and clears its o
   const house = {...publishing, timesFrom: "house" as const};
   const starting = circadianStartingOutputs(house, createCircadianState({...config, timesFrom: "house"}, {}));
   const cleared = starting.filter(({payload}) => payload === "").map(({topic}) => topic);
-  assert.deepEqual(cleared.slice(4), ["homeassistant/time/nrha_c1_wake_time/config", "homeassistant/time/nrha_c1_bed_time/config"]);
+  assert.deepEqual(cleared, ["homeassistant/time/nrha_c1_wake_time/config", "homeassistant/time/nrha_c1_bed_time/config"]);
   assert.ok(!starting.some(({topic, payload}) => /time/.test(topic) && payload !== ""));
   assert.ok(!circadianRetainedTopics(house).some((topic) => /(wake|bed)-time/.test(topic)));
   assert.deepEqual(circadianStateTopics({topicRoot: "home", area: "den"}), ["home/den/circadian/state", "home/den/sleep/state", "home/den/wake-time/state", "home/den/bed-time/state"]);

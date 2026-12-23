@@ -1,12 +1,11 @@
 "use strict";
 
 import type {Node, NodeDef, NodeInitializer} from "node-red";
-import {BACKLIGHTING_COMMAND_REMOVED, normaliseWledConfig, readWledState, transitionWled, wledTopics, type WledConfig, type WledState} from "../lib/wled";
+import {normaliseWledConfig, readWledState, transitionWled, wledTopics, type WledConfig, type WledState} from "../lib/wled";
 import {safeReason} from "../lib/transports/http-json";
 import {invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
 import {inputNotice} from "./input-notice";
-import {registerRenamed} from "./renamed";
 import type {BrokerNode} from "./mqtt-broker-link";
 
 interface WledNodeConfig extends NodeDef {
@@ -76,12 +75,6 @@ const registerWled: NodeInitializer = (RED) => {
       // output, together as [[...]].
       side.publish(result.publications);
       if (result.lights.length) send([result.lights.map((light) => ({payload: undefined, light}))]);
-      if (result.traces.some(({reason}) => reason === BACKLIGHTING_COMMAND_REMOVED)) {
-        // compat: backlighting-device-messages
-        tell(BACKLIGHTING_COMMAND_REMOVED, "a backlighting command (msg.backlightingCommand) was removed in 7.0 and isn't acted " +
-          "on: set the backlighting controller's Drives to a light, with this node's Target, and wire it to this node and back",
-          "backlighting command not used: send msg.light", {}, false);
-      }
       const state = result.state;
       if (state.online === false) node.status({fill: "grey", shape: "ring", text: "offline"});
       else if (state.power) {
@@ -93,15 +86,18 @@ const registerWled: NodeInitializer = (RED) => {
     }
     onInput(node, (msg, send) => {
       // WLED's messages come from the broker: an MQTT in node wired in
-      // changes nothing.
-      if (!side.fromBroker(msg)) handle(msg, send);
+      // changes nothing. By wire it takes msg.light; anything else is said.
+      if (side.fromBroker(msg)) return;
+      if (!msg.light || typeof msg.light !== "object") {
+        tell("input-not-used", "a wled node takes msg.light on its input (from a room or the backlighting controller, with its Target): " +
+          "this message isn't one, so it isn't acted on", "input not used: send msg.light", {}, false);
+        return;
+      }
+      handle(msg, send);
     });
   }
 
   RED.nodes.registerType("home-device-wled", HomeWled);
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x.
-  registerRenamed(RED, {oldType: "home-wled", newType: "home-device-wled"}, HomeWled as never);
 };
 
 export = registerWled;

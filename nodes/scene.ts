@@ -21,7 +21,6 @@ import {invalidConfig, objectField, onInput, optionalArea, runReducer, wasDelete
 import {deadlineTimer} from "./deadline-timer";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
-import {registerRenamed} from "./renamed";
 import {publishingChoice} from "../lib/home-assistant-setting";
 
 interface SceneNodeConfig extends NodeDef {
@@ -63,7 +62,7 @@ const registerScene: NodeInitializer = (RED) => {
       scene = normaliseSceneConfig({owner: "scene:" + name, lights: config.lights, safetyHours: config.safetyHours,
         endBelowWatts: config.endBelowWatts, endBelowSeconds: config.endBelowSeconds});
       area = optionalArea(config);
-      const publish = publishingChoice(config, {publishState: false, discovery: false});
+      const publish = publishingChoice(config);
       if (publish.needsArea) publishingArea(area, true);
       broker = brokerSetting(RED, config.broker, publish.publishState);
       publishing = {
@@ -161,9 +160,6 @@ const registerScene: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-lighting-scene", HomeScene);
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x.
-  registerRenamed(RED, {oldType: "home-scene", newType: "home-lighting-scene"}, HomeScene as never);
 };
 
 export = registerScene;

@@ -35,13 +35,13 @@ test("enable inputs: a value other than true or false is refused visibly, once i
   assert.match(String((motion.statuses.at(-1) as {text: string}).text), /^disabled/);
 
   const targets = "[{\"id\":\"main\"}]";
-  const room = new (runtime(registerRoom).Constructor)({targets, area: "", publishState: false, discovery: false});
+  const room = new (runtime(registerRoom).Constructor)({targets, area: "", homeAssistant: "off"});
   t.after(() => close(room));
   // Circadian switches are the circadian lighting policy's since 6.0: a room ignores them, with one warning.
   await receive(room, {lighting: {kind: "circadian", enabled: false}});
   await receive(room, {lighting: {kind: "sleep", enabled: true}});
   assert.equal(room.warnings.length, 1);
-  assert.match(String(room.warnings[0]), /circadian, sleep and schedule messages go to the circadian lighting policy since 6\.0/);
+  assert.match(String(room.warnings[0]), /circadian, sleep and schedule messages go to the circadian lighting policy/);
 });
 
 test("motion adapter emits intents and persists standard traces", async (t) => {
@@ -72,7 +72,7 @@ test("motion adapter emits intents and persists standard traces", async (t) => {
   assert.equal(node.errors.length, 0);
 });
 
-test("7.0: the switch policy refuses a device's own report as an action visibly: not acted on, a warning once and a status note (D9)", async (t) => {
+test("the switch policy refuses a device's own report as an action visibly: not acted on, a warning once and a status note (D9)", async (t) => {
   const node = new (runtime(registerSwitch).Constructor)({id: "switch-device-report", area: "room", targets: "[\"main\"]", switchWindowMs: 500});
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
@@ -84,7 +84,7 @@ test("7.0: the switch policy refuses a device's own report as an action visibly:
     const sent = await receive<WireMessage>(node, {source: "switch-action", payload: {action: "single", battery: 90, linkquality: 120}});
     assert.deepEqual(sent, []);
   }
-  assert.equal(node.warnings.filter((warning) => /^a device's own report as a switch-action payload .* was removed in 7\.0 and isn't acted on: wire a zigbee2mqtt button node/.test(String(warning))).length, 1);
+  assert.equal(node.warnings.filter((warning) => /^a switch-action payload is the action, or \{action\} alone; an object with other fields .* isn't acted on: wire a zigbee2mqtt button node/.test(String(warning))).length, 1);
   assert.match((node.statuses.at(-1) as {text: string}).text, / · device report not used: send \{action\}$/);
 });
 
@@ -158,6 +158,7 @@ test("room adapter publishes startup messages and standard traces", async (t) =>
   const {Constructor} = runtime(registerRoom);
   const {config, broker} = withBroker({
     area: "kitchen",
+    homeAssistant: "discovery",
     displayName: "Kitchen",
     targets: "[{\"id\":\"cooking\"}]",
     initialTransitionSeconds: 1
@@ -165,11 +166,10 @@ test("room adapter publishes startup messages and standard traces", async (t) =>
   const node = new Constructor(config);
   t.after(() => close(node));
 
-  // Its startup, as its Broker connects. First, the circadian entry it
-  // published before 6.0, cleared.
+  // Its startup, as its Broker connects: its own entry first.
   broker.connect();
   const first = mqttOut(broker)[0];
-  assert.deepEqual([first?.topic, first?.payload], ["homeassistant/switch/kitchen_circadian_lighting/config", ""]);
+  assert.equal(first?.topic, "homeassistant/sensor/kitchen_cooking_control/config");
   const commanded = await receive<SendEnvelope>(node, {
     lighting: {kind: "intent", targets: ["cooking"], state: "OFF", source: "test"}
   });
@@ -192,29 +192,16 @@ test("room adapter publishes startup messages and standard traces", async (t) =>
   assert.equal(node.errors.length, 0);
 });
 
-test("room adapter: a room saved before 6.0 is an invalid configuration until migrated to a circadian lighting policy and light adapters", () => {
-  const targets = "[{\"id\":\"main\"}]";
+test("room adapter: a target with a light's topics is an invalid configuration, naming the light and what to do", () => {
   const oldTargets = "[{\"id\":\"main\",\"stateTopic\":\"z2m/main\",\"commandTopic\":\"z2m/main/set\"}]";
   const {Constructor} = runtime(registerRoom);
-  // As saved by 5.x (the editor wrote every circadian setting), and by 2.2.x (coordinates, no times).
-  for (const saved of [
-    {wakeTime: "07:00", bedTime: "23:00", maxBrightnessPct: 100, refreshSeconds: 60, initialSleep: false, houseSchedule: ""},
-    {latitude: 51.5074, longitude: -0.1278, minBrightnessPct: 1, minColorTempKelvin: 2000}
-  ]) {
-    // Not closed: an invalid node registers no close handler.
-    const node = new Constructor({area: "room", displayName: "Room", targets, homeAssistant: "off", ...saved});
-    assert.equal((node.statuses.at(-1) as {text?: string}).text, "invalid configuration");
-    assert.match(String(node.errors[0]), /saved before 6\.0: circadian lighting moved to its own node \(add a circadian lighting policy wired to this room/);
-  }
-  // Its lights' topics alone, or with the circadian settings: both moves named.
+  // Not closed: an invalid node registers no close handler.
   const lights = new Constructor({area: "room", displayName: "Room", targets: oldTargets, homeAssistant: "off"});
-  assert.match(String(lights.errors[0]), /saved before 6\.0: its lights are reached through light adapters \(add one for main: a zigbee2mqtt light, or your own on the neutral light contract, and remove their topics from Targets JSON\); then open and save this room/);
-  const both = new Constructor({area: "room", displayName: "Room", targets: oldTargets, wakeTime: "07:00", homeAssistant: "off"});
-  assert.match(String(both.errors[0]), /circadian lighting moved .*, and its lights are reached through light adapters/);
-  // Migrated (the old settings cleared, as saving the dialog does), it runs.
-  const migrated = new Constructor({area: "room", displayName: "Room", targets, wakeTime: "", bedTime: "", maxBrightnessPct: "", initialSleep: "", homeAssistant: "off"});
-  assert.deepEqual(migrated.errors, []);
-  assert.notEqual((migrated.statuses.at(-1) as {text?: string} | undefined)?.text, "invalid configuration");
+  assert.equal((lights.statuses.at(-1) as {text?: string}).text, "invalid configuration");
+  assert.match(String(lights.errors[0]), /Targets JSON gives topics \(stateTopic, commandTopic\) for main: a room reaches its lights through light adapters/);
+  // Ids alone: it runs.
+  const fine = new Constructor({area: "room", displayName: "Room", targets: "[{\"id\":\"main\"}]", homeAssistant: "off"});
+  assert.deepEqual(fine.errors, []);
 });
 
 test("motion adapter re-arms a pending off-timer after a redeploy", async (t) => {
@@ -317,7 +304,7 @@ test("the circadian lighting policy rejects an unusable wake and bed schedule at
   }
 });
 
-test("the motion policy reads a light's msg.light reading; a device's own report on source light warns once (L4)", async (t) => {
+test("the motion policy reads a light's msg.light reading; a device's own report on source light is refused, said once (L4)", async (t) => {
   const motionRuntime = runtime(registerMotion);
   const motion = new motionRuntime.Constructor({id: "motion-light", area: "", onTargets: "[\"main\"]", offTargets: "[\"main\"]"});
   t.after(() => close(motion));
@@ -332,16 +319,16 @@ test("the motion policy reads a light's msg.light reading; a device's own report
   await receive(motion, {light: {kind: "observed", target: "main", on: false, fields: [], showsLast: true, observedAt: new Date().toISOString()}});
   assert.equal((motion.context().get("state") as {offTimerDueAt: number | null}).offTimerDueAt, null);
   assert.deepEqual(motion.warnings, [], "the neutral reading: no warning");
-  // 7.0 (D7): a device's own report on source "light" is refused visibly, and changes nothing.
+  // A device's own report on source "light" (D7): refused visibly, and changes nothing.
   await receive(motion, {source: "occupancy", payload: {occupied: true}});
   await receive(motion, {source: "occupancy", payload: {occupied: false}});
   for (let i = 0; i < 2; i += 1) await receive(motion, {source: "light", payload: {state: "OFF"}});
   assert.ok((motion.context().get("state") as {offTimerDueAt: number | null}).offTimerDueAt !== null, "the timer stands");
-  assert.equal(motion.warnings.filter((warning) => /^source "light" with a device's own state report was removed in 7\.0 and isn't acted on: wire the light's msg\.light/.test(String(warning))).length, 1);
-  assert.match((motion.statuses.at(-1) as {text: string}).text, / · light payload not used: wire msg\.light$/);
+  assert.equal(motion.warnings.filter((warning) => /^msg\.source "light" isn't one a motion lighting policy takes, so it isn't acted on: .*wire a light's msg\.light reading/.test(String(warning))).length, 1);
+  assert.match((motion.statuses.at(-1) as {text: string}).text, / · unsupported input not used$/);
 });
 
-test("7.0: occupancy fusion refuses a device's own report as the payload visibly: not acted on, a warning once, a note (D8)", async (t) => {
+test("occupancy fusion refuses a payload that isn't true or false, such as a device's own report, visibly: not acted on, a warning once, a note (D8)", async (t) => {
   const fusion = new (runtime(registerOccupancy).Constructor)({id: "fusion-device", area: "", presenceMode: "none"});
   t.after(() => close(fusion));
   assert.deepEqual(fusion.errors, []);
@@ -350,8 +337,8 @@ test("7.0: occupancy fusion refuses a device's own report as the payload visibly
   await receive(fusion, {source: "motion", payload: false});
   for (let i = 0; i < 2; i += 1) assert.deepEqual(await receive(fusion, {source: "motion", payload: {occupancy: true}}), [], "not acted on");
   assert.equal((fusion.context().get("state") as {occupied: boolean}).occupied, false);
-  assert.equal(fusion.warnings.filter((warning) => /^a device's own report as msg\.payload .* was removed in 7\.0 and isn't acted on: send true or false/.test(String(warning))).length, 1);
-  assert.match((fusion.statuses.at(-1) as {text: string}).text, / · device payload not used: send true or false$/);
+  assert.equal(fusion.warnings.filter((warning) => /^a motion or presence msg\.payload must be true or false, so this one isn't acted on .*: send true or false/.test(String(warning))).length, 1);
+  assert.match((fusion.statuses.at(-1) as {text: string}).text, / · payload not used: send true or false$/);
 });
 
 test("a room passes an activity's observe to its named lights, and says once when one isn't its own (#262, #272)", async (t) => {
@@ -368,16 +355,16 @@ test("a room passes an activity's observe to its named lights, and says once whe
   assert.match((node.statuses.at(-1) as {text: string}).text, / · unknown light observed$/);
 });
 
-test("7.0: a room leaves out a light field the contract doesn't name, effects included, visibly: a warning once and a note (L3, D10)", async (t) => {
+test("a room leaves out a light field the contract doesn't name, effects included, visibly: a warning once and a note (L3, D10)", async (t) => {
   const node = new (runtime(registerRoom).Constructor)({id: "room-extras", area: "test", targets: "[{\"id\":\"main\"}]", homeAssistant: "off"});
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
   for (const effect of ["blink", "okay"]) {
     const sent = await receive<SendEnvelope>(node, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "scene", values: {effect, brightnessPct: 30}}});
     const light = (sent.flatMap((envelope) => (envelope as unknown as Array<Array<{light?: Record<string, unknown>}> | null>)[0] ?? []))[0]?.light;
-    assert.deepEqual([light?.state, light?.brightnessPct, light?.extra], ["ON", 30, undefined], "the intent acted on, without the effect");
+    assert.deepEqual([light?.state, light?.brightnessPct, Object.hasOwn(light ?? {}, "effect")], ["ON", 30, false], "the intent acted on, without the effect");
   }
-  const warnings = node.warnings.filter((warning) => /doesn't name \(such as effect, .*\) were removed in 7\.0 and are left out/.test(String(warning)));
+  const warnings = node.warnings.filter((warning) => /doesn't name \(such as effect, .*\) are left out/.test(String(warning)));
   assert.equal(warnings.length, 1);
   assert.match(String(warnings[0]), /colour \{hue, saturation\} and transitionSeconds\. An effect has no named field yet$/);
   assert.match((node.statuses.at(-1) as {text: string}).text, / · unnamed light fields left out$/);
@@ -405,10 +392,10 @@ test("occupancy publishing: off unless switched on; then its state, availability
   assert.equal(quietMotion.length, 1, "only the occupancy event");
   assert.deepEqual(quiet.sent, [], "nothing at start either");
 
-  const noArea = new occupancyRuntime.Constructor(withBroker({id: "o2", publishState: true}).config);
+  const noArea = new occupancyRuntime.Constructor(withBroker({id: "o2", homeAssistant: "state"}).config);
   assert.deepEqual(noArea.errors.map(String), ["invalid configuration: area is required"]);
 
-  const {config, broker} = withBroker({id: "o3", area: "Den", publishState: true, discovery: true});
+  const {config, broker} = withBroker({id: "o3", area: "Den", homeAssistant: "discovery"});
   const node = new occupancyRuntime.Constructor(config);
   t.after(() => close(node));
   broker.connect();
@@ -437,7 +424,7 @@ test("occupancy publishing: off unless switched on; then its state, availability
   // Discovery switched off and redeployed: the entry is cleared at the next start.
   await close(node);
   from = broker.published.length;
-  const stateOnly = new occupancyRuntime.Constructor({...config, discovery: false});
+  const stateOnly = new occupancyRuntime.Constructor({...config, homeAssistant: "state"});
   t.after(() => close(stateOnly));
   await settle();
   assert.deepEqual(mqttOut(broker, from)[0], {topic: "homeassistant/binary_sensor/nrha_o3_occupancy/config", payload: "", retain: true});
@@ -445,7 +432,7 @@ test("occupancy publishing: off unless switched on; then its state, availability
 
 test("occupancy publishing: deleting the node clears its entity; disabling it only goes offline", async () => {
   const occupancyRuntime = runtime(registerOccupancy);
-  const {config, broker} = withBroker({id: "o9", area: "den", publishState: true, discovery: true});
+  const {config, broker} = withBroker({id: "o9", area: "den", homeAssistant: "discovery"});
   broker.connect();
   const disabled = new occupancyRuntime.Constructor(config);
   assert.deepEqual(await stopped(disabled, broker, true), [{topic: "home/den/occupancy/availability", payload: "offline", retain: true}]);
@@ -465,7 +452,7 @@ test("motion publishing: an enable switch and a vacancy delay, set from MQTT; of
   motionRuntime.events.emit("flows:started");
   assert.deepEqual(quiet.sent, [], "nothing published");
 
-  const {config, broker} = withBroker({id: "m1", area: "den", onTargets: "[\"main\"]", defaultDelaySeconds: 120, publishState: true, discovery: true});
+  const {config, broker} = withBroker({id: "m1", area: "den", onTargets: "[\"main\"]", defaultDelaySeconds: 120, homeAssistant: "discovery"});
   const node = new motionRuntime.Constructor(config);
   t.after(() => close(node));
   broker.connect();
@@ -508,7 +495,7 @@ test("motion publishing: an enable switch and a vacancy delay, set from MQTT; of
 
 test("motion publishing: after a redeploy with a new vacancy setting, the delay in use is published", async (t) => {
   const motionRuntime = runtime(registerMotion, {}, STORE);
-  const {config: base, broker} = withBroker({id: "m5", area: "hall", onTargets: "[\"main\"]", publishState: true, discovery: true});
+  const {config: base, broker} = withBroker({id: "m5", area: "hall", onTargets: "[\"main\"]", homeAssistant: "discovery"});
   const delays = (from: number) => mqttOut(broker, from).filter(({topic}) => topic === "home/hall/motion/delay/state").map(({payload}) => payload);
   const first = new motionRuntime.Constructor({...base, defaultDelaySeconds: 120});
   broker.connect();
@@ -549,7 +536,7 @@ test("motion node: a pause names its owner and shows as paused", async (t) => {
 
 test("room node: lighting values in Zigbee2MQTT's units (removed in 6.0) are left out, with one warning", async (t) => {
   const targets = "[{\"id\":\"main\"}]";
-  const node = new (runtime(registerRoom).Constructor)({id: "removed-units", targets, area: "", publishState: false, discovery: false});
+  const node = new (runtime(registerRoom).Constructor)({id: "removed-units", targets, area: "", homeAssistant: "off"});
   t.after(() => close(node));
   // The neutral command on output 2, for the light's adapter.
   const send = async (values: Record<string, unknown>) => (((await receive<SendEnvelope>(node, {lighting: {kind: "intent", state: "ON", manual: true, values}}))[0] as unknown as
@@ -560,11 +547,11 @@ test("room node: lighting values in Zigbee2MQTT's units (removed in 6.0) are lef
   // The package's own units, as they are: the light's adapter converts them.
   assert.deepEqual(await send({brightnessPct: 50, colorTempKelvin: 2500}), [{state: "ON", brightnessPct: 50, colorTempKelvin: 2500, transitionSeconds: 1}]);
   assert.deepEqual(node.warnings, []);
-  // Zigbee2MQTT's own units never reach the light, and one warning however often.
+  // Zigbee2MQTT's own units never reach the light: fields the contract doesn't name, one warning however often.
   assert.deepEqual(await send({brightness: 64, color_temp: 400}), [{state: "ON", transitionSeconds: 1}]);
   await send({brightness: 64});
   assert.equal(node.warnings.length, 1);
-  assert.match(String(node.warnings[0]), /removed in 6\.0.*brightnessPct .* colorTempKelvin/);
+  assert.match(String(node.warnings[0]), /doesn't name .*brightness.* use brightnessPct, colorTempKelvin/);
   // Beside the new fields: the new ones apply, the old ones are left out.
   assert.deepEqual(await send({brightness: 10, brightnessPct: 50}), [{state: "ON", brightnessPct: 50, transitionSeconds: 1}]);
   // An unusable new value is left out with its own warning.
@@ -597,7 +584,7 @@ test("a room and a zigbee2mqtt light node, wired as in the examples: commands, r
   type Envelope = Array<Array<Record<string, unknown>> | Record<string, unknown> | null>;
   // One Broker for both, as in the examples.
   const {config: shared, broker} = withBroker({});
-  const room = new (runtime(registerRoom).Constructor)({...shared, id: "room-l", targets: "[{\"id\":\"main\"}]", area: "hall", publishState: true, discovery: false});
+  const room = new (runtime(registerRoom).Constructor)({...shared, id: "room-l", targets: "[{\"id\":\"main\"}]", area: "hall", homeAssistant: "state"});
   const light = new (runtime(registerZ2mLight).Constructor)({...shared, id: "light-l", target: "main", baseTopic: "z2m", friendlyName: "hall-main"});
   t.after(() => close(room));
   t.after(() => close(light));
@@ -642,7 +629,7 @@ test("a room and a zigbee2mqtt light node, wired as in the examples: commands, r
 test("two zigbee2mqtt light nodes fed one room's light output: each acts on its own light and ignores the other's silently", async (t) => {
   type Envelope = Array<Array<Record<string, unknown>> | Record<string, unknown> | null>;
   const {config: shared, broker} = withBroker({});
-  const room = new (runtime(registerRoom).Constructor)({id: "room-2", targets: "[{\"id\":\"main\"},{\"id\":\"side\"}]", area: "hall", publishState: false, discovery: false});
+  const room = new (runtime(registerRoom).Constructor)({id: "room-2", targets: "[{\"id\":\"main\"},{\"id\":\"side\"}]", area: "hall", homeAssistant: "off"});
   const main = new (runtime(registerZ2mLight).Constructor)({...shared, id: "light-main", target: "main", baseTopic: "z2m", friendlyName: "hall-main"});
   const side = new (runtime(registerZ2mLight).Constructor)({...shared, id: "light-side", target: "side", baseTopic: "z2m", friendlyName: "hall-side"});
   for (const node of [room, main, side]) t.after(() => close(node));
@@ -668,7 +655,7 @@ test("two zigbee2mqtt light nodes fed one room's light output: each acts on its 
 test("scene node: on and off from a flow and from Home Assistant, its switch, its status, and a deleted scene lets go", async (t) => {
   type Envelope = Array<Array<Record<string, unknown>> | Record<string, unknown> | null>;
   const sceneRuntime = runtime(registerScene, {}, STORE);
-  const {config, broker} = withBroker({id: "scene-ex", name: "Exercise mode", area: "lounge", safetyHours: 4, publishState: true, discovery: true, idScheme: "node",
+  const {config, broker} = withBroker({id: "scene-ex", name: "Exercise mode", area: "lounge", safetyHours: 4, homeAssistant: "discovery", idScheme: "node",
     lights: JSON.stringify([{area: "lounge", target: "main", state: "OFF"}, {area: "lounge", target: "tv", state: "ON"}])});
   const node = new sceneRuntime.Constructor(config);
   t.after(() => close(node));
@@ -740,7 +727,7 @@ test("scene node: settings it can't use are an invalid configuration naming them
     [{name: "Bath", lights: "[{\"area\":\"bathroom\",\"target\":\"main\"}]"}, /state must be ON or OFF/],
     [{name: "Bath", lights: "[{\"target\":\"main\",\"state\":\"ON\"}]"}, /needs an area/],
     [{name: "Bath", safetyHours: -2}, /safety timer/],
-    [{name: "Bath", publishState: true}, /area/]
+    [{name: "Bath", homeAssistant: "state"}, /area/]
   ] as const) {
     const node = new Scene({id: "bad-scene", ...settings});
     assert.match(String(node.errors[0]), message, JSON.stringify(settings));

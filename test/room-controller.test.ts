@@ -194,19 +194,12 @@ test("off-only intents preserve active lights while applying a bedtime level to 
 
 test("startup publishes stable discovery and state messages", () => {
   const result = publishRoom(undefined, {lighting: {kind: "startup"}}, config, now);
-  // The circadian entities it published before 6.0, cleared: the circadian lighting policy has its own.
-  assert.deepEqual(result.outputs.slice(0, 4).map(({topic, payload}) => [topic, payload]), [
-    ["homeassistant/switch/kitchen_circadian_lighting/config", ""],
-    ["homeassistant/switch/kitchen_sleep/config", ""],
-    ["homeassistant/time/kitchen_wake_time/config", ""],
-    ["homeassistant/time/kitchen_bed_time/config", ""]
-  ]);
-  assert.deepEqual(result.outputs.slice(4, 6).map(({topic}) => topic), [
+  assert.deepEqual(result.outputs.slice(0, 2).map(({topic}) => topic), [
     "homeassistant/sensor/kitchen_cooking_control/config",
     "homeassistant/sensor/kitchen_dining_control/config"
   ]);
-  assert.ok(result.outputs.slice(0, 6).every(({retain}) => retain));
-  assert.deepEqual(result.outputs.slice(6), [
+  assert.ok(result.outputs.slice(0, 2).every(({retain}) => retain));
+  assert.deepEqual(result.outputs.slice(2), [
     {topic: "home/kitchen/lighting/availability", payload: "online", retain: true},
     {topic: "home/kitchen/lighting/cooking/control", payload: {state: "in-control", owner: null}, retain: true},
     {topic: "home/kitchen/lighting/dining/control", payload: {state: "in-control", owner: null}, retain: true}
@@ -413,14 +406,6 @@ test("a person's change on an overridden light makes it manual; switching circad
   result = publishRoom(result.state, style(later2(4000), {takeBack: true}), config, later2(4000));
   assert.equal(result.status.control.cooking, "overridden");
   assert.equal(result.status.control.dining, "in-control");
-});
-
-test("state saved before control states existed loads as manual or in-control", () => {
-  const saved = {desired: {cooking: true, dining: true}, manual: {cooking: true, dining: false}};
-  const result = publishRoom(saved as Parameters<typeof publishRoom>[0], style(now), config, now);
-  assert.deepEqual(result.status.control, {cooking: "manual", dining: "in-control"});
-  assert.deepEqual(result.outputs.map((entry) => entry.lighting_command?.target), ["dining"]);
-  assert.equal(Object.hasOwn(result.state, "manual"), false);
 });
 
 // The held-light rule: lamp held by "film".
@@ -1114,7 +1099,7 @@ test("an intent's colour and transitionSeconds are named light fields; since 7.0
   };
   let result = intent({colour: {hue: 210, saturation: 80}, brightnessPct: 40, transitionSeconds: 3});
   const command = commandOf(result);
-  assert.deepEqual([command.colour, command.brightnessPct, command.transitionSeconds, command.extra], [{hue: 210, saturation: 80}, 40, 3, undefined]);
+  assert.deepEqual([command.colour, command.brightnessPct, command.transitionSeconds], [{hue: 210, saturation: 80}, 40, 3]);
   // An out-of-range colour, or a negative fade, is left out (and the node warns).
   result = intent({colour: {hue: 400, saturation: 50}, transitionSeconds: -1});
   assert.deepEqual([commandOf(result).colour, commandOf(result).transitionSeconds], [undefined, config.initialTransitionSeconds]);
@@ -1122,7 +1107,7 @@ test("an intent's colour and transitionSeconds are named light fields; since 7.0
     values: {colour: {hue: 400, saturation: 50}, transitionSeconds: -1}});
   // A field the contract doesn't name never reaches the light, traced so the node says so.
   result = intent({effect: "blink", brightnessPct: 40});
-  assert.deepEqual([commandOf(result).extra, commandOf(result).brightnessPct], [undefined, 40]);
+  assert.deepEqual([Object.hasOwn(commandOf(result), "effect"), commandOf(result).brightnessPct], [false, 40]);
   assert.deepEqual(result.traces.find(({reason}) => reason === "unknown-light-fields")?.details, {target: "cooking", dropped: ["effect"]});
 });
 
@@ -1136,7 +1121,7 @@ test("the contract's colour with a colour temperature is refused, both left out;
   // Zigbee2MQTT's own color beside a temperature: the color is left out, as a field the contract doesn't name.
   result = intent({color: {hue: 120, saturation: 80}, colorTempKelvin: 3000});
   const legacy = result.commands[0] as LightCommandMessage;
-  assert.deepEqual([legacy.extra, legacy.colorTempKelvin], [undefined, 3000]);
+  assert.deepEqual([Object.hasOwn(legacy, "color"), legacy.colorTempKelvin], [false, 3000]);
   assert.equal(result.traces.some(({reason}) => reason === "colour-and-temperature"), false);
   assert.deepEqual(result.traces.find(({reason}) => reason === "unknown-light-fields")?.details, {target: "cooking", dropped: ["color"]});
 });

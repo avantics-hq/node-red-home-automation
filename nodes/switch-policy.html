@@ -37,7 +37,7 @@
       <code>"switch-action"</code>: a press already classified, <code>msg.payload.action</code> <code>"single"</code>
       or <code>"double"</code> (as the shelly switch and zigbee2mqtt button nodes send); <code>"long"</code> (or any other
       action) does nothing, and is said once per deploy, in a warning and a status note. A device's own report as the payload (an object with other fields beside <code>action</code>, such as
-      a Zigbee2MQTT state) was removed in 7.0 and isn't acted on: the node warns once per deploy and notes
+      a Zigbee2MQTT state) isn't acted on: the node warns once per deploy and notes
       <code>device report not used: send {action}</code> on its status. Wire a zigbee2mqtt button node, which sends
       <code>{action}</code> alone, or a change node keeping only the action.<br>
       <code>"switch-availability"</code>: the switch's availability, <code>"online"</code> or <code>"offline"</code> (or <code>true</code> or <code>false</code>).</dd>
@@ -66,8 +66,3 @@
   </ul>
 </script>
 
-<script type="text/javascript">
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x (resources/renamed.js).
-  HomeRenamed.register("home-switch-lighting-policy", "home-lighting-switch-policy");
-</script>

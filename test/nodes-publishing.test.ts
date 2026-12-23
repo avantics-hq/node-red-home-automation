@@ -89,7 +89,7 @@ test("a flow startup after the construction startup changes nothing but repeats 
   }, {mode: "projector"});
 });
 
-test("7.0: global-enabled is refused visibly, and a false it left in global context is ignored and said (D6)", async (t) => {
+test("a source the motion policy doesn't take, such as global-enabled, is refused visibly: not acted on, a warning once, a note (D6)", async (t) => {
   const motionRuntime = runtime(registerMotion);
   const motion = new motionRuntime.Constructor({id: "motion-global", area: "", onTargets: "[\"main\"]", offTargets: "[\"main\"]"});
   t.after(() => close(motion));
@@ -98,20 +98,9 @@ test("7.0: global-enabled is refused visibly, and a false it left in global cont
   await receive(motion, {source: "global-enabled", payload: false});
   await receive(motion, {source: "global-enabled", payload: true});
   assert.equal(motion.warnings.length, 1, "once per deploy");
-  assert.match(String(motion.warnings[0]), /^global-enabled was removed in 7\.0 and isn't acted on: send area-enabled/);
-  assert.match((motion.statuses.at(-1) as {text: string}).text, / · global-enabled not used: send area-enabled$/);
+  assert.match(String(motion.warnings[0]), /^msg\.source "global-enabled" isn't one a motion lighting policy takes, so it isn't acted on: send occupancy, illuminance, area-enabled/);
+  assert.match((motion.statuses.at(-1) as {text: string}).text, / · unsupported input not used$/);
   assert.equal((motion.context().get("state") as {areaEnabled: boolean}).areaEnabled, true, "nothing changed");
-  assert.equal(motion.context().global.get("MOTION_ENABLED_STATE"), true, "and nothing written");
-  // A false left by 6.x: ignored, and said as the node starts.
-  motion.context().global.set("MOTION_ENABLED_STATE", false);
-  const leftover = new motionRuntime.Constructor({id: "motion-leftover", area: "", onTargets: "[\"main\"]", offTargets: "[\"main\"]"});
-  t.after(() => close(leftover));
-  assert.equal(leftover.warnings.filter((warning) => /^A false left in global context by global-enabled \(MOTION_ENABLED_STATE\) is ignored since 7\.0/.test(String(warning))).length, 1);
-  await receive(leftover, {source: "illuminance", payload: 10});
-  const sent = await receive<SendEnvelope>(leftover, {source: "occupancy", payload: {occupied: true}});
-  assert.ok(sent.some((envelope) => envelope[0]), "motion still lights the room");
-  assert.match((leftover.statuses.at(-1) as {text: string}).text, / · global-enabled false ignored: send area-enabled$/);
-  motion.context().global.set("MOTION_ENABLED_STATE", true);
 });
 
 test("7.0: a device node with no Broker is an invalid configuration; a logic node set to publish without one keeps running, publishing nothing, and says so (E1)", async (t) => {
@@ -119,8 +108,8 @@ test("7.0: a device node with no Broker is an invalid configuration; a logic nod
   const cover = new (runtime(registerZ2mCover).Constructor)({id: "cover-no-broker", baseTopic: "z2m", friendlyName: "test-cover"});
   assert.match(String(cover.errors[0]), /^invalid configuration: choose its MQTT broker: 7\.0 requires one for nodes that talk MQTT/);
   const notPublishing = (warning: unknown) => /Publish is on but this node has no Broker, so it publishes nothing/.test(String(warning));
-  // A room saved by 6.x that published through its output: no Publish choice saved, which reads as on, and no Broker.
-  const room = new (runtime(registerRoom).Constructor)({id: "room-no-broker", area: "test", targets: "[{\"id\":\"main\"}]"});
+  // A room set to publish, and no Broker.
+  const room = new (runtime(registerRoom).Constructor)({id: "room-no-broker", area: "test", targets: "[{\"id\":\"main\"}]", homeAssistant: "state"});
   t.after(() => close(room));
   assert.deepEqual(room.errors, [], "still valid");
   assert.equal(room.warnings.filter(notPublishing).length, 1, "said once");
@@ -148,7 +137,7 @@ test("7.0: a device node with no Broker is an invalid configuration; a logic nod
 
 test("7.0: a Status node's message is never a node's startup: refused visibly, with a Broker or without (D14)", async (t) => {
   const connected = {status: {fill: "green", shape: "dot", text: "node-red:common.status.connected", source: {id: "mqtt-out", type: "mqtt out", name: ""}}};
-  const refusedWarning = (warning: unknown) => /a Status node's message isn't used: since 7\.0 a node runs its startup as its Broker connects/.test(String(warning));
+  const refusedWarning = (warning: unknown) => /a Status node's message isn't used: a node runs its startup as its Broker connects/.test(String(warning));
   const quiet = new (runtime(registerRoom).Constructor)({id: "room-status-quiet", area: "test", targets: "[{\"id\":\"main\"}]", homeAssistant: "off"});
   const motion = new (runtime(registerMotion).Constructor)({id: "motion-status-quiet", ...motionConfig, homeAssistant: "off"});
   for (const node of [quiet, motion]) {
@@ -188,7 +177,7 @@ test("an emptied or non-numeric number setting is an invalid configuration that 
     ["receiver", registerAvr, {area: "a", sources: "{}", retryMs: ""}, "retry interval"],
     ["display", registerDisplay, {area: "a", tvTimeoutMs: "  "}, "TV timeout"],
     ["source", registerSource, {area: "a", sources: "{\"streamer\":{\"activation\":\"command\",\"deactivation\":\"command\",\"confirmation\":\"active\"}}", pollMs: "abc"}, "poll interval"],
-    ["backlighting", registerBacklighting, {area: "a", maxAttempts: ""}, "max attempts"],
+    ["backlighting", registerBacklighting, {area: "a", target: "backlight", maxAttempts: ""}, "max attempts"],
     ["activity lighting", registerActivityLighting, {area: "a", profiles: "{\"off\":{\"targets\":[],\"values\":{}}}", confirmationTimeoutMs: ""}, "confirmation timeout"],
     ["room", registerRoom, {area: "a", targets: "[]", initialTransitionSeconds: "", homeAssistant: "off"}, "initial transition"],
     ["circadian", registerCircadian, {refreshSeconds: ""}, "restyle interval"],
@@ -217,7 +206,7 @@ test("a number setting absent from an older saved flow takes its default; a type
 });
 
 test("every other node runs with no area, and reports none instead of a made-up one", async (t) => {
-  const backlighting = new (runtime(registerBacklighting).Constructor)({});
+  const backlighting = new (runtime(registerBacklighting).Constructor)({target: "backlight"});
   t.after(() => close(backlighting));
   assert.deepEqual(backlighting.errors, []);
   await receive(backlighting, {backlighting: {kind: "intent", requestId: "r1", generation: 1, power: "on"}});
@@ -252,7 +241,7 @@ test("every other node runs with no area, and reports none instead of a made-up 
 
 test("a room controller with publishing off and no area still commands its lights, and publishes nothing else", async (t) => {
   const node = new (runtime(registerRoom).Constructor)({
-    publishState: false,
+    homeAssistant: "off",
     discovery: false,
     targets: "[{\"id\":\"main\"}]"
   });
@@ -274,20 +263,16 @@ test("a room controller with publishing off and no area still commands its light
 test("publish settings: the area is required only when something named after it is published", async (t) => {
   const room = runtime(registerRoom).Constructor;
   const targets = "[{\"id\":\"main\"}]";
-  // A saved flow from before the settings: both count as on, so it needs an area.
-  for (const settings of [{}, {publishState: true, discovery: false}, {publishState: false, discovery: true}]) {
+  for (const settings of [{homeAssistant: "state"}, {homeAssistant: "discovery"}]) {
     const node = new room({targets, ...settings});
     assert.deepEqual(node.errors.map(String), ["invalid configuration: area is required"], JSON.stringify(settings));
   }
-  const quiet = new room({targets, publishState: false, discovery: false});
-  t.after(() => close(quiet));
-  assert.deepEqual(quiet.errors, []);
-  const legacyBroker = withBroker({targets, area: "hall"});
-  const legacy = new room(legacyBroker.config);
-  t.after(() => close(legacy));
-  legacyBroker.broker.connect();
-  assert.ok(mqttOut(legacyBroker.broker).some((message) => message.topic === "homeassistant/switch/hall_circadian_lighting/config"),
-    "an older saved flow keeps publishing discovery");
+  // Off, or not set (which is off): no area needed.
+  for (const settings of [{homeAssistant: "off"}, {}]) {
+    const quiet = new room({targets, ...settings});
+    t.after(() => close(quiet));
+    assert.deepEqual(quiet.errors, [], JSON.stringify(settings));
+  }
 
   const contract = runtime(registerTheatreStateContract).Constructor;
   const base = {activities: "[\"off\"]"};
@@ -306,7 +291,7 @@ test("publish settings: the area is required only when something named after it 
   assert.ok(discoveryMessages.length > 0 && discoveryMessages.every((message) => message.payload === ""), "discovery off clears its entries");
 });
 
-test("publish settings: null and a missing field mean on; only false means off", async (t) => {
+test("publish settings: not set is off; an old publishState or discovery switched on, with no Publish, is an invalid configuration naming what to do", async (t) => {
   const room = runtime(registerRoom).Constructor;
   const targets = "[{\"id\":\"main\"}]";
   const discoveryOf = async (settings: Record<string, unknown>) => {
@@ -318,13 +303,15 @@ test("publish settings: null and a missing field mean on; only false means off",
     const entry = mqttOut(broker).find((message) => message.topic === "homeassistant/sensor/hall_main_control/config");
     return entry ? (typeof entry.payload === "object" ? "published" : "cleared") : "none";
   };
-  assert.equal(await discoveryOf({publishState: null, discovery: null}), "published", "null (the editor's not-set) is on");
-  assert.equal(await discoveryOf({}), "published", "an old flow without the fields is on");
-  assert.equal(await discoveryOf({publishState: true, discovery: false}), "cleared", "false (what onadd sets) is off");
-  assert.equal(await discoveryOf({publishState: true, discovery: "false"}), "cleared");
-  // An empty string is not "not set": it's an invalid configuration.
-  const emptied = new room(withBroker({targets, area: "hall", publishState: "", discovery: ""}).config);
-  assert.deepEqual(emptied.errors.map(String), ["invalid configuration: publish state must be on or off"]);
+  assert.equal(await discoveryOf({homeAssistant: "discovery"}), "published");
+  assert.equal(await discoveryOf({homeAssistant: "state"}), "cleared");
+  assert.equal(await discoveryOf({}), "none", "not set: off");
+  // Both old settings off mean off, as not set does.
+  assert.equal(await discoveryOf({publishState: false, discovery: false}), "none");
+  for (const old of [{publishState: true, discovery: true}, {publishState: true}, {discovery: true}, {publishState: "true"}]) {
+    const node = new room(withBroker({targets, area: "hall", ...old}).config);
+    assert.match(String(node.errors[0]), /^invalid configuration: re-save this node: it has the older publishState and discovery settings in place of Publish/, JSON.stringify(old));
+  }
 });
 
 test("an emptied JSON or text setting is an invalid configuration that names the setting", () => {
@@ -332,7 +319,7 @@ test("an emptied JSON or text setting is an invalid configuration that names the
     ["receiver", registerAvr, {sources: ""}, "sources must be valid JSON"],
     ["source", registerSource, {sources: "{broken"}, "sources must be valid JSON"],
     ["activity lighting", registerActivityLighting, {profiles: "{\"off\":{\"targets\":[],\"values\":{}}}", owner: ""}, "owner is required"],
-    ["room", registerRoom, {targets: "", publishState: false, discovery: false}, "targets must be valid JSON"],
+    ["room", registerRoom, {targets: "", homeAssistant: "off"}, "targets must be valid JSON"],
     ["motion", registerMotion, {onTargets: "[\"main\"]", offTargets: ""}, "off targets must be valid JSON"],
     ["switch", registerSwitch, {targets: ""}, "targets must be valid JSON"],
     ["occupancy", registerOccupancy, {presenceMode: "always"}, "presence sensor must be none or hold"],
@@ -349,21 +336,21 @@ test("an emptied JSON or text setting is an invalid configuration that names the
 test("discovery basics: the room checks a publishing area and uses its discovery prefix", async (t) => {
   const room = runtime(registerRoom).Constructor;
   const targets = "[{\"id\":\"main\"}]";
-  for (const settings of [{publishState: true, discovery: false}, {publishState: false, discovery: true}]) {
+  for (const settings of [{homeAssistant: "state"}, {homeAssistant: "discovery"}]) {
     const node = new room({targets, area: "!!!", ...settings});
     assert.deepEqual(node.errors.map(String), ["invalid configuration: area must contain a letter or digit"], JSON.stringify(settings));
   }
   const contract = new (runtime(registerTheatreStateContract).Constructor)({area: "!!!", activities: "[\"off\"]"});
   assert.deepEqual(contract.errors.map(String), ["invalid configuration: area must contain a letter or digit"]);
-  const emptiedPrefix = new room(withBroker({targets, area: "hall", discoveryPrefix: " "}).config);
+  const emptiedPrefix = new room(withBroker({targets, area: "hall", discoveryPrefix: " ", homeAssistant: "discovery"}).config);
   assert.deepEqual(emptiedPrefix.errors.map(String), ["invalid configuration: discovery prefix is required"]);
 
   // A room that publishes nothing may use any label.
-  const quiet = new room({targets, area: "Living Room", publishState: false, discovery: false});
+  const quiet = new room({targets, area: "Living Room", homeAssistant: "off"});
   t.after(() => close(quiet));
   assert.deepEqual(quiet.errors, []);
 
-  const {config, broker} = withBroker({targets, area: "hall", discoveryPrefix: "ha", publishState: true, discovery: true});
+  const {config, broker} = withBroker({targets, area: "hall", discoveryPrefix: "ha", homeAssistant: "discovery"});
   const prefixed = new room(config);
   t.after(() => close(prefixed));
   broker.connect();
@@ -384,11 +371,11 @@ test("availability: publishing nodes publish a retained offline as they stop", a
     assert.deepEqual(node.sent.slice(sentBefore), [], "nothing on its outputs");
     return mqttOut(broker, before);
   };
-  assert.deepEqual(await publishedOnClose(registerRoom, {targets, area: "hall", publishState: true, discovery: true}),
+  assert.deepEqual(await publishedOnClose(registerRoom, {targets, area: "hall", homeAssistant: "discovery"}),
     [{topic: "home/hall/lighting/availability", payload: "offline", retain: true}]);
   assert.deepEqual(await publishedOnClose(registerTheatreStateContract, {area: "den", activities: "[\"off\"]", discovery: false}),
     [{topic: "home/den/theatre/availability", payload: "offline", retain: true}]);
-  const quiet = new (runtime(registerRoom).Constructor)({targets, area: "hall", publishState: false, discovery: false});
+  const quiet = new (runtime(registerRoom).Constructor)({targets, area: "hall", homeAssistant: "off"});
   const sentBefore = quiet.sent.length;
   await close(quiet);
   assert.deepEqual(quiet.sent.slice(sentBefore), [], "a room that publishes nothing sends nothing");
@@ -399,7 +386,7 @@ test("availability: a node redeployed on its own is available again without a st
     mqttOut(broker, from).filter(({topic, payload}) => topic.endsWith("/availability") && payload === "online");
   const targets = "[{\"id\":\"main\"}]";
   for (const [register, settings, topic] of [
-    [registerRoom, {targets, area: "hall", publishState: true, discovery: true}, "home/hall/lighting/availability"],
+    [registerRoom, {targets, area: "hall", homeAssistant: "discovery"}, "home/hall/lighting/availability"],
     [registerTheatreStateContract, {area: "lounge", activities: "[\"off\"]"}, "home/lounge/theatre/availability"]
   ] as const) {
     const nodeRuntime = runtime(register);
@@ -432,7 +419,7 @@ test("ID schemes: a saved node keeps its area-named entities; a new node names t
   const targets = "[{\"id\":\"main\"}]";
   const room = runtime(registerRoom).Constructor;
   const discoveryOf = async (settings: Record<string, unknown>) => {
-    const {config, broker} = withBroker({targets, area: "hall", publishState: true, discovery: true, ...settings});
+    const {config, broker} = withBroker({targets, area: "hall", homeAssistant: "discovery", ...settings});
     const node = new room(config);
     t.after(() => close(node));
     assert.deepEqual(node.errors, []);
@@ -471,7 +458,7 @@ test("ID schemes: after an area change, a node clears the retained topics it no 
   const targets = "[{\"id\":\"main\"}]";
   const topicsCleared = async (idScheme: string | null) => {
     const room = runtime(registerRoom, {}, STORE).Constructor;
-    const {config, broker} = withBroker({id: "r1", targets, publishState: true, discovery: true, idScheme});
+    const {config, broker} = withBroker({id: "r1", targets, homeAssistant: "discovery", idScheme});
     const cleared = (from: number) => mqttOut(broker, from)
       .filter(({topic, payload}) => payload === "" && !PRE_6_CIRCADIAN.test(topic)).map(({topic, payload}) => [topic, payload]);
     const first = new room({...config, area: "hall"});
@@ -511,7 +498,7 @@ test("discovery: a room announces its Home Assistant entries as its Broker conne
     .map(({topic}) => topic);
   // Its control sensor; its circadian entities are the circadian lighting policy's since 6.0.
   const announced = ["homeassistant/sensor/hall_main_control/config"];
-  const {config, broker} = withBroker({targets, area: "hall", publishState: true, discovery: true});
+  const {config, broker} = withBroker({targets, area: "hall", homeAssistant: "discovery"});
   const first = new roomRuntime.Constructor(config);
   broker.connect();
   assert.deepEqual(entries(broker), announced);
@@ -531,7 +518,7 @@ test("discovery: a room announces its Home Assistant entries as its Broker conne
   assert.deepEqual(entries(broker, from), ["homeassistant/sensor/hall_lamp_control/config"]);
 
   // Discovery off: no entries announced.
-  const quiet = withBroker({id: "off", targets, area: "hall", publishState: true, discovery: false});
+  const quiet = withBroker({id: "off", targets, area: "hall", homeAssistant: "state"});
   const off = new roomRuntime.Constructor(quiet.config);
   t.after(() => close(off));
   quiet.broker.connect();
@@ -575,7 +562,7 @@ test("discovery: a theatre state contract announces its Home Assistant entries a
 test("ID schemes: after a redeploy that changes the area, the old topics are cleared as it starts", async (t) => {
   const targets = "[{\"id\":\"main\"}]";
   const roomRuntime = runtime(registerRoom, {}, STORE);
-  const {config, broker} = withBroker({id: "r5", idScheme: "node", targets, publishState: true, discovery: true});
+  const {config, broker} = withBroker({id: "r5", idScheme: "node", targets, homeAssistant: "discovery"});
   const first = new roomRuntime.Constructor({...config, area: "hall"});
   broker.connect();
   await close(first);
@@ -588,11 +575,6 @@ test("ID schemes: after a redeploy that changes the area, the old topics are cle
   assert.deepEqual(started.map(({topic, payload}) => [topic, typeof payload === "object" ? "entry" : payload]), [
     ["home/hall/lighting/availability", ""],
     ["home/hall/lighting/main/control", ""],
-    // The circadian entries it published before 6.0, cleared at every start.
-    ["homeassistant/switch/nrha_r5_circadian_lighting/config", ""],
-    ["homeassistant/switch/nrha_r5_sleep/config", ""],
-    ["homeassistant/time/nrha_r5_wake_time/config", ""],
-    ["homeassistant/time/nrha_r5_bed_time/config", ""],
     ["homeassistant/sensor/nrha_r5_main_control/config", "entry"],
     ["home/den/lighting/availability", "online"],
     ["home/den/lighting/main/control", "entry"]
@@ -619,7 +601,7 @@ test("ID schemes: after a redeploy that changes the area, the old topics are cle
 test("entity cleanup: a deleted node clears what it published; a disabled or redeployed one doesn't", async () => {
   const targets = "[{\"id\":\"main\"}]";
   const roomRuntime = runtime(registerRoom);
-  const {config: roomConfig, broker} = withBroker({id: "r1", idScheme: "node", targets, area: "hall", publishState: true, discovery: true});
+  const {config: roomConfig, broker} = withBroker({id: "r1", idScheme: "node", targets, area: "hall", homeAssistant: "discovery"});
   broker.connect();
   const offline = [{topic: "home/hall/lighting/availability", payload: "offline", retain: true}];
 
@@ -636,14 +618,6 @@ test("entity cleanup: a deleted node clears what it published; a disabled or red
     ["home/hall/lighting/availability", "", true],
     ["home/hall/lighting/main/control", "", true]
   ]);
-  // A room whose record was saved before 6.0 lists the circadian state topics as its own. The circadian lighting
-  // policy publishes them now, so deleting the room never clears them.
-  const upgraded = new roomRuntime.Constructor({...roomConfig, id: "r1b"});
-  upgraded.context().set("retainedTopics", ["home/hall/circadian/state", "home/hall/sleep/state", "home/hall/wake-time/state", "home/hall/bed-time/state"]);
-  const rebuilt = new roomRuntime.Constructor({...roomConfig, id: "r1b"});
-  roomRuntime.flowNodeIds.delete("r1b");
-  const upgradedCleared = (await stopped(rebuilt, broker, true)).map(({topic}) => topic);
-  assert.deepEqual(upgradedCleared.filter((topic) => /\/(circadian|sleep|wake-time|bed-time)\/state$/.test(topic)), []);
 
   const contractRuntime = runtime(registerTheatreStateContract);
   const {config: contractConfig, broker: contractBroker} = withBroker({id: "c1", idScheme: "node", area: "lounge", activities: "[\"off\"]"});
@@ -662,13 +636,13 @@ test("entity cleanup: switching Publish state off leaves the room's state topics
   // clear them: switching it off goes offline as it stops, then nothing.
   const targets = "[{\"id\":\"main\"}]";
   const room = runtime(registerRoom, {}, STORE).Constructor;
-  const {config, broker} = withBroker({id: "r2", targets, area: "hall", publishState: true, discovery: false});
+  const {config, broker} = withBroker({id: "r2", targets, area: "hall", homeAssistant: "state"});
   const publishing = new room(config);
   broker.connect();
   await close(publishing);
   assert.deepEqual(mqttOut(broker).at(-1), {topic: "home/hall/lighting/availability", payload: "offline", retain: true});
   const from = broker.published.length;
-  const quiet = new room({...config, publishState: false});
+  const quiet = new room({...config, homeAssistant: "off"});
   t.after(() => close(quiet));
   await receive(quiet, {lighting: {kind: "startup"}});
   assert.deepEqual(mqttOut(broker, from), []);
@@ -678,7 +652,7 @@ test("entity cleanup: switching Publish state off leaves the room's state topics
 test("a publishing node clears the discovery entries it no longer publishes, with no record of them", async (t) => {
   // No record, as after a redeploy or restart without a context store: the
   // node publishes state with discovery switched off.
-  const {config, broker} = withBroker({id: "m9", area: "den", onTargets: "[\"main\"]", publishState: true, discovery: false});
+  const {config, broker} = withBroker({id: "m9", area: "den", onTargets: "[\"main\"]", homeAssistant: "state"});
   const node = new (runtime(registerMotion).Constructor)(config);
   t.after(() => close(node));
   assert.equal(node.context().get("retainedTopics"), undefined);
@@ -695,9 +669,9 @@ test("clearing without a record never touches another node's entities: none unde
   // Two motion nodes in the same area, named after the area: A publishes
   // discovery; B publishes state with discovery off.
   const motionRuntime = runtime(registerMotion);
-  const {config, broker} = withBroker({area: "den", onTargets: "[\"main\"]", publishState: true, idScheme: "area"});
+  const {config, broker} = withBroker({area: "den", onTargets: "[\"main\"]", homeAssistant: "state", idScheme: "area"});
   broker.connect();
-  const a = new motionRuntime.Constructor({...config, id: "ma", discovery: true});
+  const a = new motionRuntime.Constructor({...config, id: "ma", homeAssistant: "discovery"});
   t.after(() => close(a));
   await settle();
   const entriesOfA = mqttOut(broker).map(({topic}) => topic).filter((topic) => topic.endsWith("/config"));
@@ -725,15 +699,15 @@ test("a new theatre contract with discovery needs only a base topic and a displa
   assert.deepEqual(saved.errors.map(String), ["invalid configuration: area is required"], "a contract saved before node IDs still needs one");
 });
 
-test("circadian node: a style once the flows start and every interval, with its discovery after the old room entries are cleared, in one batch", async (t) => {
+test("circadian node: a style once the flows start and every interval, with its discovery, in one batch", async (t) => {
   t.mock.timers.enable({apis: ["setTimeout", "setInterval", "Date"], now: new Date("2026-06-21T12:00:00").getTime()});
   type Out = Array<{lighting?: Record<string, unknown>} | Array<{topic: string; payload: string}> | null>;
-  // Two rooms in the flows: one with this area (saved before 6.0, so still invalid), one elsewhere.
+  // Two rooms in the flows, one with this area: the policy's entities are its own, whatever rooms there are.
   const circadianRuntime = runtime(registerCircadian, {}, {flows: [
     {id: "room-den", type: "home-room-lighting-controller", area: "Den", idScheme: "node", wakeTime: "07:00"},
     {id: "room-hall", type: "home-room-lighting-controller", area: "hall", idScheme: "node"}
   ]});
-  const {config: settings, broker} = withBroker({id: "c1", area: "den", publishState: true, discovery: true, refreshSeconds: 60});
+  const {config: settings, broker} = withBroker({id: "c1", area: "den", homeAssistant: "discovery", refreshSeconds: 60});
   const node = new circadianRuntime.Constructor(settings);
   t.after(() => close(node));
   assert.deepEqual(node.errors, []);
@@ -747,19 +721,10 @@ test("circadian node: a style once the flows start and every interval, with its 
   assert.equal(styles().length, 1);
   assert.deepEqual(Object.keys(styles()[0]!.values as object), ["brightnessPct", "colorTempKelvin"]);
   assert.ok(published().some(({topic, payload}) => topic === "home/den/circadian/availability" && payload === "online"));
-  // No delay: the old entries are cleared in the same batch, before its own.
   const config = published().filter(({topic}) => topic.endsWith("/config"));
-  assert.deepEqual(config.slice(0, 8).map(({topic, payload}) => [topic, payload]), [
-    ["homeassistant/switch/den_circadian_lighting/config", ""],
-    ["homeassistant/switch/den_sleep/config", ""],
-    ["homeassistant/time/den_wake_time/config", ""],
-    ["homeassistant/time/den_bed_time/config", ""],
-    ["homeassistant/switch/nrha_room-den_circadian_lighting/config", ""],
-    ["homeassistant/switch/nrha_room-den_sleep/config", ""],
-    ["homeassistant/time/nrha_room-den_wake_time/config", ""],
-    ["homeassistant/time/nrha_room-den_bed_time/config", ""]
-  ], "the room in this area, migrated or not; not the hall's");
-  assert.equal(config.slice(8).length, 4);
+  // Its own four entities only: no room's entries cleared.
+  assert.ok(config.every(({payload}) => payload !== ""));
+  assert.equal(config.length, 4);
   assert.ok(config.slice(8).every(({topic, payload}) => topic.includes("nrha_c1_") && payload !== ""));
   t.mock.timers.tick(60_000);
   assert.equal(styles().length, 2, "one per interval");
@@ -885,12 +850,8 @@ test("room with a broker: publishes itself, announcing on every connect; no publ
   roomRuntime.events.emit("flows:started");
   assert.deepEqual(node.sent, [], "nothing on output 1 as the flows start");
   broker.connect();
-  // As at the startup message: the circadian entities it published before 6.0 cleared, its own, then every control state.
+  // As at the startup message: its own entities, then every control state.
   assert.deepEqual(broker.published.map(({topic, payload}) => [topic, payload === "" ? "" : "set"]), [
-    ["homeassistant/switch/nrha_room-broker_circadian_lighting/config", ""],
-    ["homeassistant/switch/nrha_room-broker_sleep/config", ""],
-    ["homeassistant/time/nrha_room-broker_wake_time/config", ""],
-    ["homeassistant/time/nrha_room-broker_bed_time/config", ""],
     ["homeassistant/sensor/nrha_room-broker_main_control/config", "set"],
     ["home/hall/lighting/availability", "set"],
     ["home/hall/lighting/main/control", "set"]
@@ -913,7 +874,7 @@ test("room with a broker: publishes itself, announcing on every connect; no publ
   // A Status node from before, still wired: not acted on, and said.
   assert.deepEqual(await receive(node, {status: {fill: "green", shape: "dot", text: "node-red:common.status.connected", source: {id: "o", type: "mqtt out", name: ""}}}), []);
   assert.equal(traces(node).at(-1)?.reason, "status-node");
-  assert.match(String(node.warnings.at(-1)), /a Status node's message isn't used: since 7\.0 a node runs its startup as its Broker connects/);
+  assert.match(String(node.warnings.at(-1)), /a Status node's message isn't used: a node runs its startup as its Broker connects/);
 
   // Stopping: offline, then the link deregisters.
   broker.published.length = 0;
@@ -964,12 +925,12 @@ test("each publishing node with a broker publishes itself: announced on connect,
     if (setTopic) {
       assert.deepEqual(await receive(node, {topic: setTopic, payload: "ON", retain: true}), [], `${label}: retained ${setTopic}`);
       assert.equal(traces(node).at(-1)?.reason, "topic-by-wire", label);
-      assert.match(String(node.warnings.at(-1)), /sent by wire isn't acted on since 7\.0/, label);
+      assert.match(String(node.warnings.at(-1)), /sent by wire isn't acted on/, label);
     }
     const connected = {status: {fill: "green", shape: "dot", text: "node-red:common.status.connected", source: {id: "out-1", type: "mqtt out", name: ""}}};
     assert.deepEqual(await receive(node, connected), [], label);
     assert.equal(traces(node).at(-1)?.reason, "status-node", label);
-    assert.match(String(node.warnings.at(-1)), /a Status node's message isn't used: since 7\.0/, label);
+    assert.match(String(node.warnings.at(-1)), /a Status node's message isn't used: a node runs its startup/, label);
     assert.match((node.statuses.at(-1) as {text: string}).text, /Status node not used$/, label);
     assert.equal(node.sent.length, before, label);
     // Offline as it stops.
@@ -1002,7 +963,7 @@ test("7.0: a set topic sent by wire is refused visibly, naming the message to se
       assert.match((node.statuses.at(-1) as {text: string}).text, / · topic by wire not used$/, `${label}: ${topic}`);
     }
     // Warned once per deploy, naming the message to send.
-    const warnings = node.warnings.filter((warning) => /sent by wire isn't acted on since 7\.0: send .+ instead, or let its Broker read the topic/.test(String(warning)));
+    const warnings = node.warnings.filter((warning) => /sent by wire isn't acted on: send .+ instead, or let its Broker read the topic/.test(String(warning)));
     assert.equal(warnings.length, setTopics.length ? 1 : 0, label);
   }
 });
@@ -1024,7 +985,7 @@ test("a theatre request: its own message is acted on with no warning; its topic 
   // By topic, by wire: refused, naming the message to send.
   sent = await receive(contract, {topic, payload: JSON.stringify({requestId: "flow-2", activity: "off"})});
   assert.deepEqual(intents(sent), []);
-  assert.match(String(contract.warnings.at(-1)), /sent by wire isn't acted on since 7\.0: send msg\.theatre = \{kind: "request", requestId, activity\} instead/);
+  assert.match(String(contract.warnings.at(-1)), /sent by wire isn't acted on: send msg\.theatre = \{kind: "request", requestId, activity\} instead/);
   assert.match((contract.statuses.at(-1) as {text: string}).text, /^.+ · topic by wire not used$/);
   // From Home Assistant, through the broker: acted on, no warning.
   const warned = contract.warnings.length;
@@ -1294,7 +1255,7 @@ async function parity(t: {after(fn: () => unknown): void; mock: {timers: {enable
   assert.deepEqual(wire.errors, [], `${row.label}: wire`);
   assert.deepEqual(wire.state, wire.before, `${row.label}: the topic by wire changed nothing`);
   assert.ok(wire.outputs.every((out: unknown[]) => out.length === 0), `${row.label}: the topic by wire sent nothing`);
-  assert.equal(wire.node.warnings.filter((warning) => /sent by wire isn't acted on since 7\.0/.test(String(warning))).length, 1, `${row.label}: warned`);
+  assert.equal(wire.node.warnings.filter((warning) => /sent by wire isn't acted on/.test(String(warning))).length, 1, `${row.label}: warned`);
   assert.match((wire.node.statuses.at(-1) as {text: string}).text, / · topic by wire not used$/, `${row.label}: noted`);
 }
 
@@ -1410,7 +1371,7 @@ test("7.0 (C2): two topic roots in one process don't leak: each runtime's nodes 
   assert.ok(home.broker.subscriptions.has("home/living_room/motion/delay/set"));
 });
 
-// 7.0's renames: each module's new type, and its name before 7.0.
+// Each module's type, and its name before 7.0, which 8.0 no longer registers.
 const RENAMES: Array<[NodeInitializer, string, string]> = [
   [registerZ2mLight, "home-device-z2m-light", "home-z2m-light"], [registerZ2mCover, "home-device-z2m-cover", "home-z2m-cover"],
   [registerZ2mSensor, "home-device-z2m-sensor", "home-z2m-sensor"], [registerZ2mPower, "home-device-z2m-power", "home-z2m-power"],
@@ -1428,62 +1389,27 @@ const RENAMES: Array<[NodeInitializer, string, string]> = [
   [registerActivityLighting, "home-theatre-lighting-controller", "home-activity-lighting-controller"]
 ];
 
-test("7.0's renames: each of the 22 registers its new type first, then its name before 7.0, with the same credentials", () => {
+test("8.0: the 22 types renamed in 7.0 register their new name only; the old name is gone", () => {
   assert.equal(RENAMES.length, 22);
   for (const [register, newType, oldType] of RENAMES) {
-    const registered: Array<[string, unknown]> = [];
-    register({nodes: {registerType: (name: string, _ctor: unknown, options?: unknown) => registered.push([name, options])},
+    const registered: string[] = [];
+    register({nodes: {registerType: (name: string) => registered.push(name)},
       settings: {}, log: {error() {}}, events: new EventEmitter()} as unknown as Parameters<NodeInitializer>[0]);
-    assert.deepEqual(registered.map(([name]) => name), [newType, oldType], newType);
-    assert.deepEqual(registered[1]![1], registered[0]![1], `${oldType}: the same credentials`);
+    assert.deepEqual(registered, [newType], `${newType}, never ${oldType}`);
   }
 });
 
-test("7.0's renames: a node of its old type runs the same, says once it was renamed, and keeps its 6.x ports", async (t) => {
-  const timeless = (value: unknown) => JSON.parse(JSON.stringify(value).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>"));
-  // The same node twice, as its new type and its old, each with its own broker; `act` gives each the same input.
-  const both = async (register: NodeInitializer, oldType: string, config: Record<string, unknown>,
-    act: (node: RuntimeNode, broker: ReturnType<typeof fakeBroker>) => Promise<void>) => {
-    const sent: unknown[][] = [];
-    for (const type of [undefined, oldType]) {
-      const {config: withId, broker} = withBroker({...config, id: `${config.id}-${type ? "old" : "new"}`});
-      const node = new (runtime(register, {}, type ? {type} : {}).Constructor)(withId);
-      t.after(() => close(node));
-      assert.deepEqual(node.errors, [], oldType);
-      broker.connect();
-      await settle();
-      const renamed = node.warnings.filter((warning) => /^renamed in 7\.0 to /.test(String(warning))).length;
-      assert.equal(renamed, type ? 1 : 0, `${oldType}: ${type ? "the old type says once it was renamed" : "the new type says nothing"}`);
-      node.sent.length = 0;
-      await act(node, broker);
-      sent.push(timeless(node.sent));
-    }
-    return sent as [unknown[], unknown[]];
-  };
-  // The six that dropped their first port: the old type's sends are the new type's with a quiet port 1 before them.
-  const shifted = async (...args: Parameters<typeof both>) => {
-    const [now, before] = await both(...args);
-    assert.ok(now.length > 0, `${args[1]}: sends something`);
-    assert.deepEqual(before, now.map((envelope) => [null, ...(envelope as unknown[])]), args[1]);
-  };
-  const viaInput = (msg: Record<string, unknown>) => async (node: RuntimeNode) => {
-    const sent = await receive<unknown>(node, structuredClone(msg));
-    node.sent.push(...sent);
-  };
-  const viaBroker = (topic: string, payload: string) => async (_node: RuntimeNode, broker: ReturnType<typeof fakeBroker>) => broker.deliver(topic, payload);
-  await shifted(registerRoom, "home-room-lighting-controller", {id: "r8", area: "test", targets: "[{\"id\":\"main\"}]", homeAssistant: "off"},
-    viaInput({lighting: {kind: "intent", targets: ["main"], state: "ON", source: "wall"}}));
-  await shifted(registerZ2mLight, "home-z2m-light", {id: "l8", target: "main", baseTopic: "z2m", friendlyName: "hall"},
-    viaInput({light: {kind: "command", target: "main", state: "ON", source: "wall", id: "1"}}));
-  await shifted(registerZ2mCover, "home-z2m-cover", {id: "c8", baseTopic: "z2m", friendlyName: "blind"},
-    viaBroker("z2m/blind", JSON.stringify({position: 30, state: "OPEN"})));
-  await shifted(registerShellyCover, "home-shelly-cover", {id: "sc8", topicPrefix: "shellyplus2pm-test", channel: "0"},
-    viaBroker("shellyplus2pm-test/status/cover:0", JSON.stringify({id: 0, state: "stopped", current_pos: 30, pos_control: true})));
-  await shifted(registerShellySwitch, "home-shelly-switch", {id: "ss8", topicPrefix: "shellyplus1-test", channel: "0", mode: "detached", target: "main"},
-    viaInput({light: {kind: "command", target: "main", state: "ON", source: "wall", id: "1"}}));
-  await shifted(registerDisplay, "home-display-mode-controller", {id: "d8", ...displayConfig}, viaInput({display: {kind: "startup"}}));
-  // The others keep their ports: the same sends.
-  const [now, before] = await both(registerMotion, "home-motion-lighting-policy", {id: "m8", ...motionConfig},
-    viaInput({source: "occupancy", payload: {occupied: true}}));
-  assert.deepEqual(before, now);
+test("8.0 keeps the lasting defaults: a node saved without a numeric setting it has now still loads, on that setting's default", () => {
+  // Each with only what it needs, as a flow saved before those settings were added has it.
+  const nodes: Array<[string, NodeInitializer, Record<string, unknown>]> = [
+    ["receiver", registerAvr, {area: "a", sources: "{}"}],
+    ["backlighting", registerBacklighting, {area: "a", target: "backlight"}],
+    ["room", registerRoom, {targets: "[]"}],
+    ["scene", registerScene, {name: "Evening", area: "a", targets: "[]"}]
+  ];
+  for (const [label, register, config] of nodes) {
+    const node = new (runtime(register).Constructor)(config);
+    assert.deepEqual(node.errors, [], label);
+    void close(node);
+  }
 });

@@ -4,7 +4,6 @@ import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {normaliseShellyCoverConfig, transitionShellyCover, type ShellyCoverConfig, type ShellyCoverState} from "../lib/shelly-cover";
 import {invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deviceBroker, deviceSide} from "./device-side";
-import {registerRenamed} from "./renamed";
 import type {BrokerNode} from "./mqtt-broker-link";
 
 interface ShellyCoverNodeConfig extends NodeDef {
@@ -59,9 +58,6 @@ const registerShellyCover: NodeInitializer = (RED) => {
   }
 
   RED.nodes.registerType("home-device-shelly-cover", HomeShellyCover);
-  // compat: renamed-types
-  // Its name before 7.0, still working through 7.x.
-  registerRenamed(RED, {oldType: "home-shelly-cover", newType: "home-device-shelly-cover", droppedFirstOutput: true}, HomeShellyCover as never);
 };
 
 export = registerShellyCover;

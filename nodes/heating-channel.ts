@@ -149,7 +149,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         frostBelowC = spec.watchTemperature ? frostBelowSetting(config.frostBelowC) : null;
         // Heat target (the heating node only: the hot water's setpoint is fixed by the receiver).
         heatTargetC = spec.watchTemperature ? heatTargetSetting(config.heatTargetC) : null;
-        const publish = publishingChoice(config, {publishState: false, discovery: false});
+        const publish = publishingChoice(config);
         if (publish.needsArea) publishingArea(area, true);
         broker = brokerSetting(RED, config.broker, publish.publishState);
         publishing = {

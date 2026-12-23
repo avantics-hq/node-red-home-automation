@@ -1,8 +1,8 @@
 "use strict";
 
-// compat: saved-state
+// compat: lasting-defaults
 // A numeric node setting, read from the editor's value. A setting absent from
-// a flow saved before it existed takes its default. Anything else must be a
+// a flow saved before it existed takes its default, and stays so. Anything else must be a
 // number: an emptied field, null or text is an error naming the setting, so
 // the node reports it instead of running with a value nobody chose.
 export function numberSetting(value: unknown, label: string, fallback: number): number {
@@ -65,12 +65,10 @@ export function optionalChoiceSetting<Choice extends string>(value: unknown, lab
   throw new Error(`${label} must be ${choices.slice(0, -1).join(", ")}${choices.length > 1 ? " or " : ""}${choices.at(-1)}`);
 }
 
-// compat: saved-state
 // The rule for a value set at runtime (from Home Assistant, say) over a
 // setting: it lasts until the node is deployed with a different setting,
 // which then applies. `savedSetting` is the setting the saved value was
-// based on; state saved before such values were recorded has none, so the
-// setting applies.
+// based on; with none, the setting applies.
 export function keptOverride<Value extends string | number>(savedValue: unknown, savedSetting: unknown, setting: Value): Value {
   return savedSetting === setting && typeof savedValue === typeof setting ? savedValue as Value : setting;
 }

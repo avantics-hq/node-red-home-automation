@@ -1,6 +1,5 @@
 "use strict";
 
-import {REMOVED_LIGHT_FIELDS} from "./z2m-light";
 import {ADOPTED_MISMATCH, adoptableRefresh, isAdopted, readsOnly, savedAdoptedGeneration, adoptionReason, carryOn, answersRequest, savedCarried, type Carried} from "./adopted-request";
 import type {TraceEntry} from "./bounded-trace";
 import {numberSetting, textSetting} from "./settings";
@@ -57,10 +56,9 @@ export interface ActivityLightingFailure {
   occurredAt: string;
 }
 
-// compat: saved-state
 // The lights this node last overrode, kept apart from desired so a release
 // survives profiles being renamed or edited across a redeploy. targets null:
-// state saved before this was recorded, with a profile no longer configured.
+// not known.
 export interface ActivityLightingApplied {
   profile: string;
   targets: string[] | null;
@@ -191,11 +189,6 @@ export function normaliseLightingProfiles(value: unknown): ActivityLightingProfi
     }
     // The package's own units, checked when deployed so a bad profile shows
     // on the node rather than leaving lights unstyled.
-    const removed = (REMOVED_LIGHT_FIELDS as readonly string[]).filter((field) => Object.hasOwn(values, field));
-    if (removed.length) {
-      // compat: light-units-6
-      throw new Error(`lighting profile ${name} uses ${removed.join(" and ")}, removed in 6.0: use brightnessPct (0-100) and colorTempKelvin`);
-    }
     const {brightnessPct, colorTempKelvin} = values as Record<string, unknown>;
     if (brightnessPct !== undefined &&
       (typeof brightnessPct !== "number" || !Number.isFinite(brightnessPct) || brightnessPct < 0 || brightnessPct > 100)) {
@@ -231,13 +224,9 @@ function initialState(
   const desired = saved.desired && Object.hasOwn(profiles, saved.desired.profile)
     ? {...saved.desired}
     : null;
-  // compat: saved-state
-  const legacyTargets = saved.desired ? profiles[saved.desired.profile]?.targets : undefined;
   const applied = saved.applied && typeof saved.applied === "object"
     ? {profile: saved.applied.profile, targets: Array.isArray(saved.applied.targets) ? [...saved.applied.targets] : null}
-    : saved.desired
-      ? {profile: saved.desired.profile, targets: legacyTargets ? [...legacyTargets] : null}
-      : null;
+    : null;
   return {
     desired,
     applied,

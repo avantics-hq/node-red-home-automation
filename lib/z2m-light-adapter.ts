@@ -115,17 +115,16 @@ export function createZ2mLightState(saved: Partial<Z2mLightState> = {}): Z2mLigh
 
 // compat: lasting-history
 // A command as Zigbee2MQTT's /set payload, field for field and in the order
-// the room built it before 6.0: the state, any other fields the intent gave,
-// brightness and colour temperature, then the transition unless an extra
-// field already set one.
+// the room built it before 6.0: the state, brightness and colour
+// temperature, the colour, then the transition.
 export function z2mLightPayload(command: LightCommandMessage): Record<string, unknown> {
   if (command.state === "OFF") return {state: "OFF"};
-  const payload: Record<string, unknown> = {state: "ON", ...(command.extra ?? {})};
+  const payload: Record<string, unknown> = {state: "ON"};
   if (typeof command.brightnessPct === "number") payload.brightness = zigbeeBrightness(command.brightnessPct);
   if (typeof command.colorTempKelvin === "number") payload.color_temp = zigbeeColorTemp(command.colorTempKelvin);
   // Zigbee2MQTT's own colour, as hue and saturation.
   if (command.colour) payload.color = {hue: command.colour.hue, saturation: command.colour.saturation};
-  if (typeof command.transitionSeconds === "number" && !Object.hasOwn(payload, "transition")) payload.transition = command.transitionSeconds;
+  if (typeof command.transitionSeconds === "number") payload.transition = command.transitionSeconds;
   return payload;
 }
 

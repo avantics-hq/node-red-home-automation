@@ -29,9 +29,8 @@ export function boundObservedAt(reported: string, ms: number, nowMs: number): Bo
   return {ms, observedAt: reported, skewed: false};
 }
 
-// compat: saved-state
 // Whether a report is older than the stored one. A stored time beyond the skew
-// limit (saved before this rule existed) counts as now, so it releases.
+// limit counts as now, so it releases.
 export function isOutOfOrder(ms: number, previous: unknown, nowMs: number): boolean {
   const previousMs = parseObservedAt(previous);
   if (previousMs === null) return false;
