@@ -34,6 +34,11 @@
 <p>Each <a href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub Release</a> also attaches the package tarball and its SHA-256 checksum, which <strong>Manage palette → Install → Upload module</strong> accepts.</p>
 </section>
 <section id="v8"><h2>Version 8</h2>
+<h3>Next: 8.2.1 fixes</h3>
+<aside class="callout"><strong>Narrowed again in 8.2.1: hot water boosts are exactly 60 minutes.</strong><p>8.2 took any hot water boost of 60 minutes or more. Boosts of 90 and 120 minutes were then seen running for 60, while the node said 90 and 120. A hot water boost of any length but 60 is now refused, with the reason <code>this receiver boosts hot water for exactly 60 minutes</code>, shown on the hot water node’s status and its Last request. Use <strong>Boost 60 min</strong>, or send <code>60</code> to <code>home/&lt;area&gt;/hot-water/boost/set</code>. The heating’s boosts are unchanged.</p></aside>
+<ul>
+<li><strong>Fixed:</strong> a boost or hold whose minutes left read back other than those asked (more than 2 minutes off) is no longer confirmed: it fails with <code>duration-differs</code>, so a result never says a length the receiver doesn’t run.</li>
+</ul>
 <h3>8.2: each channel’s week, boosts that hold, and each request’s outcome</h3>
 <ul>
 <li><strong>Schedule:</strong> the heating and hot water nodes publish each channel’s 7-day schedule, read-only, as retained JSON on <code>home/&lt;area&gt;/heating/schedule/state</code> and <code>home/&lt;area&gt;/hot-water/schedule/state</code>: <code>{source, days, readAt}</code>, Monday first, every day from <code>00:00</code> carried over from the day before, an off period off with no setpoint. In Home Assistant, a <strong>Schedule</strong> timestamp sensor with the week as its attributes, always announced, blank until read: a card can draw the week from the node, never reading the receiver. New entities: <code>sensor.&lt;area&gt;_heating_schedule</code> and <code>sensor.&lt;area&gt;_hot_water_schedule</code>.</li>

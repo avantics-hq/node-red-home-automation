@@ -52,8 +52,16 @@ export const REQUEST_TIMING: RequestTiming = {confirmationTimeoutMs: 30_000, pol
 // nothing. 10 s is two read-backs past the first match.
 export const SETPOINT_SETTLE_MS = 10_000;
 
-// The shortest hot water boost this kind of receiver carries out.
-export const WATER_BOOST_MIN_MINUTES = 60;
+// The one hot water boost this kind of receiver carries out: 60 minutes.
+export const WATER_BOOST_MINUTES = 60;
+
+// How far a boost's or hold's minutes left may read back from those asked
+// (they count down while it's confirmed) and still be the one asked for.
+export const DURATION_TOLERANCE_MIN = 2;
+
+// Its reason when a boost's or hold's mode and hold read back, but minutes
+// left other than those asked for: the receiver runs another length.
+export const DURATION_DIFFERS = "duration-differs";
 
 
 // What a read-back must show: the mode and hold, and a setpoint where asked,
@@ -63,6 +71,8 @@ interface Expected {
   hold: boolean;
   setpointC: number | null;
   settleMs?: number;
+  // A boost's or hold's minutes: a read-back of other minutes (not null) isn't it.
+  durationMin?: number;
 }
 
 // A request being carried out: the loop's slot, what was sent and is read
@@ -158,11 +168,11 @@ export function writeFor(request: HeatingRequest, reading: ChannelReading | null
   // this kind of receiver was seen to drop a half-degree boost setpoint to its
   // base within about 5 s, never heating (2026-12-24); with the duration first
   // it holds.
-  // This kind of receiver boosts hot water for 60 minutes at least: a
-  // 30-minute boost read back 0, then 60, its echo of 30, then 59. Shorter is
-  // refused rather than reported as what it isn't.
-  if ("boost" in request && channel === "water" && request.boost.minutes < WATER_BOOST_MIN_MINUTES) {
-    return {refused: `this receiver boosts hot water for ${WATER_BOOST_MIN_MINUTES} minutes at least`};
+  // This kind of receiver boosts hot water for exactly 60 minutes: boosts of
+  // 30, 90 and 120 were echoed, then read back 59 at the first read-back.
+  // Any other length is refused rather than reported as what it isn't.
+  if ("boost" in request && channel === "water" && request.boost.minutes !== WATER_BOOST_MINUTES) {
+    return {refused: `this receiver boosts hot water for exactly ${WATER_BOOST_MINUTES} minutes`};
   }
   if ("hold" in request) {
     const minutes = Math.ceil((Date.parse(request.hold.until) - nowMs) / 60_000);
@@ -172,7 +182,7 @@ export function writeFor(request: HeatingRequest, reading: ChannelReading | null
       write: {[p("system_mode")]: "emergency_heating", [p("temperature_setpoint_hold")]: 1, [p("temperature_setpoint_hold_duration")]: minutes,
         [p("occupied_heating_setpoint")]: request.hold.setpointC},
       // A hold is a target: confirmed only once its setpoint reads back, and stays.
-      expected: {mode: "emergency_heating", hold: true, setpointC: request.hold.setpointC, settleMs: SETPOINT_SETTLE_MS}
+      expected: {mode: "emergency_heating", hold: true, setpointC: request.hold.setpointC, settleMs: SETPOINT_SETTLE_MS, durationMin: minutes}
     };
   }
   if ("boost" in request) {
@@ -181,10 +191,11 @@ export function writeFor(request: HeatingRequest, reading: ChannelReading | null
         ...(request.boost.setpointC !== undefined ? {[p("occupied_heating_setpoint")]: request.boost.setpointC} : {})},
       // The mode and hold, and a heating boost's setpoint, which must stay:
       // a boost the receiver doesn't hold the setpoint for heats nothing. Its
-      // duration isn't checked: a receiver may not read it back.
+      // duration read back must be the one asked for, near enough (it counts
+  // down), though a receiver may not read it back at all (null).
       expected: request.boost.setpointC !== undefined
-        ? {mode: "emergency_heating", hold: true, setpointC: request.boost.setpointC, settleMs: SETPOINT_SETTLE_MS}
-        : {mode: "emergency_heating", hold: true, setpointC: null}
+        ? {mode: "emergency_heating", hold: true, setpointC: request.boost.setpointC, settleMs: SETPOINT_SETTLE_MS, durationMin: request.boost.minutes}
+        : {mode: "emergency_heating", hold: true, setpointC: null, durationMin: request.boost.minutes}
     };
   }
   if (reading && reading.mode !== null && reading.mode !== "emergency_heating") return {refused: "there's no boost to end"};
@@ -203,7 +214,15 @@ export function satisfies(expected: Expected, reading: ChannelReading | null, se
   if (!reading) return false;
   const setpointOk = expected.setpointC === null || (reading.setpointC !== null && Math.abs(reading.setpointC - expected.setpointC) < 0.01);
   if (setpointOnly) return setpointOk;
-  return reading.mode === expected.mode && reading.hold === expected.hold && setpointOk;
+  return reading.mode === expected.mode && reading.hold === expected.hold && setpointOk && durationOk(expected, reading);
+}
+
+// Its minutes left, where read back, near those asked for. Unread (null),
+// or 0 (a running boost never has none left: the receiver was seen reading
+// back 0 before the boost's minutes), is no evidence either way.
+function durationOk(expected: Expected, reading: ChannelReading): boolean {
+  if (expected.durationMin === undefined || typeof reading.holdDurationMin !== "number" || reading.holdDurationMin <= 0) return true;
+  return Math.abs(reading.holdDurationMin - expected.durationMin) <= DURATION_TOLERANCE_MIN;
 }
 
 export function observedOf(reading: ChannelReading | null): HeatingResult["observed"] {
@@ -323,9 +342,13 @@ export function tickRequests(state: RequestState, readings: Record<HeatingChanne
       // Read back but not as asked: its mode and hold but not its setpoint (a
       // boost or hold the receiver didn't keep); or otherwise; or never answered at all.
       const reading = readings[channel];
-      const setpointLost = carried.expected.setpointC !== null && satisfies({...carried.expected, setpointC: null}, reading, false) &&
-        !satisfies(carried.expected, reading, false);
-      results.push(result("failed", !carried.answered ? "no-read-back" : setpointLost ? SETPOINT_NOT_KEPT : "read-back-differs", {observed: observedOf(reading)}));
+      const setpointLost = carried.expected.setpointC !== null && satisfies({...carried.expected, setpointC: null, durationMin: undefined}, reading, false) &&
+        !satisfies({...carried.expected, durationMin: undefined}, reading, false);
+      // Its mode, hold and setpoint, but other minutes left: the receiver runs another length.
+      const durationDiffers = !setpointLost && carried.expected.durationMin !== undefined &&
+        satisfies({...carried.expected, durationMin: undefined}, reading, false) && !satisfies(carried.expected, reading, false);
+      results.push(result("failed", !carried.answered ? "no-read-back" : setpointLost ? SETPOINT_NOT_KEPT : durationDiffers ? DURATION_DIFFERS : "read-back-differs",
+        {observed: observedOf(reading)}));
       traces.push({event: "request", outcome: "failed", reason: outcome.reason, details: {channel, id: carried.id}});
     }
     if (state.requests[channel]) state.requests = {...state.requests, [channel]: carried};

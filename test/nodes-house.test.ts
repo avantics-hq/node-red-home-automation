@@ -1501,9 +1501,9 @@ test("Last request: each channel's last request and its outcome, retained, for a
   t.after(() => close(water));
   await settle();
   await receive(water, {heating: {kind: "result", channel: "water", id: "w1", generation: 1, request: "boost 30 min", outcome: "refused",
-    reason: "this receiver boosts hot water for 60 minutes at least", origin: "flow", observedAt: new Date().toISOString()}});
+    reason: "this receiver boosts hot water for exactly 60 minutes", origin: "flow", observedAt: new Date().toISOString()}});
   const waterLast = JSON.parse(broker.published.filter(({topic}) => topic === "home/house/hot-water/request/state").at(-1)!.payload);
-  assert.deepEqual([waterLast.outcome, waterLast.reason, waterLast.origin], ["refused", "this receiver boosts hot water for 60 minutes at least", "flow"]);
+  assert.deepEqual([waterLast.outcome, waterLast.reason, waterLast.origin], ["refused", "this receiver boosts hot water for exactly 60 minutes", "flow"]);
   // Kept across a restart (with a store): published again as it starts.
   await close(heating);
   const before = broker.published.length;

@@ -121,8 +121,8 @@
     a request is refused, said once. Once this is wired, disable or hide the receiver's own Zigbee2MQTT climate entity in Home
     Assistant, so only one path commands it.</p>
   <p>No setpoint: the receiver's hot water channel is on or off, with a fixed setpoint of its own, so its Boost asks only
-    for minutes: 60 or more, since the receiver boosts hot water for 60 minutes at least, and the zigbee2mqtt heating node
-    refuses a shorter one (shown here as a refused request). There's no Boost 30 min button.</p>
+    for minutes: exactly 60, since the receiver boosts hot water for 60 minutes whatever is written, and the zigbee2mqtt
+    heating node refuses any other length (shown here as a refused request). There's no Boost 30 min button.</p>
   <p>Its requests say who asked (<code>origin</code>: <code>control</code> for its controls, <code>hygiene</code> or <code>frost</code>
     for its policies, with their <code>reason</code>). Each change of a policy's state goes on the first output as
     <code>msg.heating = {kind: "policy", policy, channel, from, to, reason, at}</code>, dry run's decisions included, once per change.</p>

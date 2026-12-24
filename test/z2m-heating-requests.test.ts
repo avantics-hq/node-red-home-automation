@@ -10,7 +10,7 @@ import test from "node:test";
 import {transitionZ2mHeating, type Z2mHeatingEvent, type Z2mHeatingState} from "../lib/z2m-heating";
 import {parseRequest, type HeatingResult} from "../lib/heating-requests";
 import {currentTarget} from "../lib/heating-target";
-import {SETPOINT_SETTLE_MS, WATER_BOOST_MIN_MINUTES, writeFor} from "../lib/z2m-heating-requests";
+import {SETPOINT_SETTLE_MS, WATER_BOOST_MINUTES, writeFor} from "../lib/z2m-heating-requests";
 import {HYGIENE_BOOST_MINUTES} from "../lib/heating-policies";
 
 const config = {baseTopic: "z2m", friendlyName: "boiler/receiver"};
@@ -64,10 +64,10 @@ test("each request is one /set of the documented endpoint properties; never a ho
     {system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: 1, temperature_setpoint_hold_duration_heat: 30, occupied_heating_setpoint_heat: 22});
   assert.deepEqual(sent({channel: "heat", boost: {minutes: 60}}), {system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: 1, temperature_setpoint_hold_duration_heat: 60});
   assert.deepEqual(sent({channel: "water", boost: {minutes: 60}}), {system_mode_water: "emergency_heating", temperature_setpoint_hold_water: 1, temperature_setpoint_hold_duration_water: 60});
-  assert.deepEqual(sent({channel: "water", boost: {minutes: 120}}), {system_mode_water: "emergency_heating", temperature_setpoint_hold_water: 1, temperature_setpoint_hold_duration_water: 120});
-  // This kind of receiver boosts hot water for 60 minutes at least: shorter is refused, never written. The heating keeps any length.
-  assert.deepEqual(sent({channel: "water", boost: {minutes: 30}}), {refused: "this receiver boosts hot water for 60 minutes at least"});
-  assert.deepEqual(sent({channel: "water", boost: {minutes: 59}}), {refused: "this receiver boosts hot water for 60 minutes at least"});
+  // This kind of receiver boosts hot water for exactly 60 minutes: any other length is refused, never written. The heating keeps any length.
+  for (const minutes of [30, 59, 61, 90, 120]) {
+    assert.deepEqual(sent({channel: "water", boost: {minutes}}), {refused: "this receiver boosts hot water for exactly 60 minutes"}, String(minutes));
+  }
   assert.deepEqual(sent({channel: "heat", boost: {minutes: 30, setpointC: 22}}),
     {system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: 1, occupied_heating_setpoint_heat: 22, temperature_setpoint_hold_duration_heat: 30});
   // No reading yet, so its mode not known: a boost or a hold isn't written (it may be off); a mode is.
@@ -433,15 +433,53 @@ test("a heating boost or hold is confirmed only once its setpoint has held for t
   assert.equal(repeat.sets().length, 1);
 });
 
-test("a hot water boost under 60 minutes is refused by the device node, with its reason, as a result the hot water node shows; hygiene's boost is within it", () => {
+test("a hot water boost other than 60 minutes is refused by the device node, with its reason, as a result the hot water node shows; hygiene's boost is 60", () => {
   const r = receiver();
   r.report({...heatOff, system_mode_water: "heat", temperature_setpoint_hold_water: false}, 0);
-  r.request({channel: "water", id: "w30", generation: 1, boost: {minutes: 30}}, 1);
-  assert.deepEqual(r.outcomes(), ["refused (this receiver boosts hot water for 60 minutes at least)"]);
+  r.request({channel: "water", id: "w120", generation: 1, boost: {minutes: 120}}, 1);
+  assert.deepEqual(r.outcomes(), ["refused (this receiver boosts hot water for exactly 60 minutes)"]);
   assert.deepEqual(r.sets(), []);
   r.request({channel: "water", id: "w60", generation: 2, boost: {minutes: 60}}, 2);
   assert.equal(r.sets().length, 1);
-  assert.ok(HYGIENE_BOOST_MINUTES >= WATER_BOOST_MIN_MINUTES, "hygiene asks no shorter boost than the receiver takes");
+  assert.equal(HYGIENE_BOOST_MINUTES, WATER_BOOST_MINUTES, "hygiene asks the one boost the receiver takes");
+});
+
+test("a boost's minutes left read back near those asked confirm it; other minutes (not null) don't: it fails, duration-differs", () => {
+  const water = (asked: number, readBack: number | null) => {
+    const r = receiver();
+    r.report({...heatOff, system_mode_water: "heat", temperature_setpoint_hold_water: false}, 0);
+    r.request({channel: "water", id: "w", generation: 1, boost: {minutes: asked}}, 0);
+    for (let seconds = 5; seconds <= 90; seconds += 5) {
+      r.tick(seconds);
+      r.report({system_mode_water: "emergency_heating", temperature_setpoint_hold_water: true, temperature_setpoint_hold_duration_water: readBack}, seconds + 1);
+    }
+    return r.outcomes();
+  };
+  // 60 asked, 59 read back (it counts down): confirmed.
+  assert.deepEqual(water(60, 59), ["sent", "confirmed"]);
+  // Unreadable minutes: no evidence either way, confirmed by mode and hold as before.
+  assert.deepEqual(water(60, null), ["sent", "confirmed"]);
+  // The heating: 30 asked, read back 60 (another length): not confirmed as asked.
+  const heat = receiver();
+  heat.report({...heatOff, system_mode_heat: "heat", temperature_setpoint_hold_heat: false, occupied_heating_setpoint_heat: 20}, 0);
+  heat.request({channel: "heat", id: "h", generation: 1, boost: {minutes: 30, setpointC: 22}}, 0);
+  for (let seconds = 5; seconds <= 90; seconds += 5) {
+    heat.tick(seconds);
+    heat.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: 60,
+      occupied_heating_setpoint_heat: 22}, seconds + 1);
+  }
+  assert.ok(!heat.outcomes().includes("confirmed"));
+  assert.equal(heat.outcomes().at(-1), "failed (duration-differs)");
+  // 30 asked and kept (30, then 29): confirmed.
+  const kept = receiver();
+  kept.report({...heatOff, system_mode_heat: "heat", temperature_setpoint_hold_heat: false, occupied_heating_setpoint_heat: 20}, 0);
+  kept.request({channel: "heat", id: "k", generation: 1, boost: {minutes: 30, setpointC: 22}}, 0);
+  for (let seconds = 5; seconds <= 30; seconds += 5) {
+    kept.tick(seconds);
+    kept.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: seconds < 15 ? 30 : 29,
+      occupied_heating_setpoint_heat: 22}, seconds + 1);
+  }
+  assert.deepEqual(kept.outcomes(), ["sent", "confirmed"]);
 });
 
 test("a half-degree boost the receiver drops to its base about 5 s later fails setpoint-not-kept: the settle makes it a visible failure", () => {
