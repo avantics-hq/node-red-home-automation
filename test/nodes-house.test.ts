@@ -1420,6 +1420,11 @@ test("the heating node ends its own boost or hold the receiver didn't keep, once
     await b.sendAll(result(own, "confirmed", null));
     assert.equal(b.override()["override/state"], "hold" in own ? "hold" : "boost");
     assert.equal(b.requests().filter((request) => "endBoost" in request).length, 0, "kept: nothing ended");
+    // A person turns the wall thermostat to 23 °C during it: theirs, shown as read, never ended.
+    await b.sendAll(boosting(23));
+    assert.equal(b.requests().filter((request) => "endBoost" in request).length, 0, "a person's change: not ended");
+    assert.deepEqual([b.override()["override/state"], JSON.parse(b.override()["override/attributes"]!).target_c], ["hold" in own ? "hold" : "boost", 23]);
+    // Back to the schedule's off: not kept, ended.
     await b.sendAll(boosting(null));
     assert.deepEqual(b.requests().filter((request) => "endBoost" in request).map(({origin, reason}) => [origin, reason]), [["node", "setpoint-not-kept"]]);
     assert.ok(b.heating.warnings.some((warning) => new RegExp(`didn't keep the ${"hold" in own ? "hold" : "boost"}'s 22 °C; ended`).test(String(warning))));

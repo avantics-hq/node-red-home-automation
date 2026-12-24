@@ -53,24 +53,25 @@ export interface Override {
   notKept?: boolean;
 }
 
-// Whether the receiver, boosting, holds another setpoint than the override's
-// (its schedule's off, or another temperature): one it isn't keeping.
-function setpointLost(reading: TargetReading, own: Override): boolean {
-  if (reading.targetOff === true) return true;
-  const setpointC = number(reading.setpointC);
-  return setpointC !== null && Math.abs(setpointC - own.setpointC) >= 0.01;
+// Whether the receiver, boosting, went back to its schedule's off: the
+// override's setpoint not kept. Another temperature is a person's change
+// (the wall thermostat's dial during a boost): theirs, shown as read, never
+// fought.
+function setpointLost(reading: TargetReading): boolean {
+  return reading.targetOff === true;
 }
 
 // Whether the node's own running boost or hold isn't being kept, so it ends
 // it: its request failed for that (the device node saw its setpoint read back
-// then not stay), or, confirmed, the receiver now holds another setpoint.
-// Only the node's own: a boost made on the wall is reported as read.
+// then not stay), or, confirmed, the receiver went back to its schedule's
+// off. Only the node's own: a boost made on the wall is reported as read,
+// and so is a temperature a person changed during the node's own.
 export function overrideNotKept(override: Override | null | undefined, reading: TargetReading | null,
   command: {id: string | null; outcome: string; reason: string | null} | null, nowMs: number): boolean {
   const own = liveOverride(override, nowMs);
   if (!own || own.notKept || !own.id || command?.id !== own.id) return false;
   if (command.outcome === "failed" && command.reason === SETPOINT_NOT_KEPT) return true;
-  return command.outcome === "confirmed" && reading?.boost === true && setpointLost(reading, own);
+  return command.outcome === "confirmed" && reading?.boost === true && setpointLost(reading);
 }
 
 // receiver: its mode as its app shows it isn't known (a receiver that
@@ -98,8 +99,9 @@ export function currentTarget(reading: TargetReading | null, scheduled: Schedule
   if (!reading) return none(null);
   const own = liveOverride(override, nowMs);
   if (reading.boost === true) {
-    // Its own boost or hold at a setpoint the receiver isn't holding: not shown as running.
-    if (own && (own.notKept || setpointLost(reading, own))) return none(null);
+    // Its own boost or hold the receiver went back to off on: not shown as
+    // running. At another temperature (a person's change), shown as read.
+    if (own && (own.notKept || setpointLost(reading))) return none(null);
     const minutes = number(reading.boostMinutesLeft);
     const until = own?.until ?? (minutes !== null ? new Date(nowMs + minutes * 60_000).toISOString() : null);
     // The receiver's real target: off (its 1 °C) is blank, whatever was asked.
