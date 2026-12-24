@@ -37,19 +37,29 @@
 // keep the setpoint), never assumed.
 
 import {isObject, type MqttPublication} from "./mqtt-message";
-import {judgeReading, readingFreshness, requestArrival, sendOperation, tickRequest, type RequestSlot, type RequestTiming} from "./request-core";
+import {judgeReading, readingFreshness, requestArrival, sendOperation, settledReading, tickRequest, type RequestSlot, type RequestTiming} from "./request-core";
 import type {TraceEntry} from "./bounded-trace";
 import {CHANNELS, displayedMode, neutralTarget, type ChannelReading} from "./z2m-heating";
-import {askKey, askKind, describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingMode, type AskKind, type HeatingOrigin, type HeatingRequest, type HeatingResult, type RequestOutcomeName} from "./heating-requests";
+import {SETPOINT_NOT_KEPT, askKey, askKind, describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingMode, type AskKind, type HeatingOrigin, type HeatingRequest, type HeatingResult, type RequestOutcomeName} from "./heating-requests";
 
 // Read back every 5 s; a send not confirmed in 30 s is sent again, 3 times in all, then failed.
 export const REQUEST_TIMING: RequestTiming = {confirmationTimeoutMs: 30_000, pollMs: 5_000, maxAttempts: 3};
 
-// What a read-back must show: the mode and hold, and a setpoint where asked.
+// A boost or hold with a setpoint is confirmed only once that setpoint has
+// read back for this long. This kind of receiver was seen taking a boost's
+// setpoint, reading it back, then going back to its schedule's 1 °C off
+// about 5 s later with the boost's mode and minutes kept: a boost that heats
+// nothing. 10 s is two read-backs past the first match.
+export const SETPOINT_SETTLE_MS = 10_000;
+
+
+// What a read-back must show: the mode and hold, and a setpoint where asked,
+// for at least settleMs (absent: confirmed at the first match).
 interface Expected {
   mode: string;
   hold: boolean;
   setpointC: number | null;
+  settleMs?: number;
 }
 
 // A request being carried out: the loop's slot, what was sent and is read
@@ -149,9 +159,8 @@ export function writeFor(request: HeatingRequest, reading: ChannelReading | null
     return {
       write: {[p("system_mode")]: "emergency_heating", [p("temperature_setpoint_hold")]: 1, [p("occupied_heating_setpoint")]: request.hold.setpointC,
         [p("temperature_setpoint_hold_duration")]: minutes},
-      // A hold is a target: confirmed only once its setpoint reads back too.
-      // (A boost's isn't: the receiver may not keep a boost's setpoint.)
-      expected: {mode: "emergency_heating", hold: true, setpointC: request.hold.setpointC}
+      // A hold is a target: confirmed only once its setpoint reads back, and stays.
+      expected: {mode: "emergency_heating", hold: true, setpointC: request.hold.setpointC, settleMs: SETPOINT_SETTLE_MS}
     };
   }
   if ("boost" in request) {
@@ -159,8 +168,12 @@ export function writeFor(request: HeatingRequest, reading: ChannelReading | null
       write: {[p("system_mode")]: "emergency_heating", [p("temperature_setpoint_hold")]: 1,
         ...(request.boost.setpointC !== undefined ? {[p("occupied_heating_setpoint")]: request.boost.setpointC} : {}),
         [p("temperature_setpoint_hold_duration")]: request.boost.minutes},
-      // The mode and hold: a receiver may not keep a boost's setpoint, or read its duration back.
-      expected: {mode: "emergency_heating", hold: true, setpointC: null}
+      // The mode and hold, and a heating boost's setpoint, which must stay:
+      // a boost the receiver doesn't hold the setpoint for heats nothing. Its
+      // duration isn't checked: a receiver may not read it back.
+      expected: request.boost.setpointC !== undefined
+        ? {mode: "emergency_heating", hold: true, setpointC: request.boost.setpointC, settleMs: SETPOINT_SETTLE_MS}
+        : {mode: "emergency_heating", hold: true, setpointC: null}
     };
   }
   if (reading && reading.mode !== null && reading.mode !== "emergency_heating") return {refused: "there's no boost to end"};
@@ -265,7 +278,8 @@ export function tickRequests(state: RequestState, readings: Record<HeatingChanne
     // Only what the receiver said after the read-back went: never its cached state.
     const fresh = carried.readAt !== null && heard !== undefined && readingFreshness(heard, carried.readAt, null) === "fresh";
     if (fresh) carried.answered = true;
-    if (fresh && judgeReading(carried, satisfies(carried.expected, readings[channel], setpointOnly(carried)), false, false) === "confirmed") {
+    const settled = fresh && settledReading(carried, satisfies(carried.expected, readings[channel], setpointOnly(carried)), nowMs, carried.expected.settleMs ?? 0);
+    if (fresh && judgeReading(carried, settled, false, false) === "confirmed") {
       state.requests = withoutChannel(state.requests, channel);
       results.push(result("confirmed", null, {observed: observedOf(readings[channel])}));
       traces.push({event: "request", outcome: "confirmed", reason: null, details: {channel, id: carried.id}});
@@ -295,8 +309,12 @@ export function tickRequests(state: RequestState, readings: Record<HeatingChanne
       traces.push({event: "request", outcome: "retry", reason: null, details: {channel, id: carried.id, attempt: outcome.attempt}});
     } else if (outcome.kind === "failed") {
       state.requests = withoutChannel(state.requests, channel);
-      // Read back but not as asked, or never answered at all.
-      results.push(result("failed", carried.answered ? "read-back-differs" : "no-read-back", {observed: observedOf(readings[channel])}));
+      // Read back but not as asked: its mode and hold but not its setpoint (a
+      // boost or hold the receiver didn't keep); or otherwise; or never answered at all.
+      const reading = readings[channel];
+      const setpointLost = carried.expected.setpointC !== null && satisfies({...carried.expected, setpointC: null}, reading, false) &&
+        !satisfies(carried.expected, reading, false);
+      results.push(result("failed", !carried.answered ? "no-read-back" : setpointLost ? SETPOINT_NOT_KEPT : "read-back-differs", {observed: observedOf(reading)}));
       traces.push({event: "request", outcome: "failed", reason: outcome.reason, details: {channel, id: carried.id}});
     }
     if (state.requests[channel]) state.requests = {...state.requests, [channel]: carried};

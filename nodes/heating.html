@@ -103,7 +103,13 @@
     (<code>msg.heating = {kind: "request", channel: "heat", id, generation, …}</code>): wire it into the zigbee2mqtt heating
     node's input, which sets the receiver and confirms it by reading it back. The result comes back with its readings, is passed on, and
     shows on the status: <code>boost 30 min at 22°C: confirmed</code>, or <code>failed (no-read-back)</code>. A control's payload that can't be
-    a request is refused, said once per deploy for each control. Once this is wired, disable or hide the receiver's own Zigbee2MQTT climate entity in Home
+    a request is refused, said once per deploy for each control. A boost or hold is confirmed only once the receiver has
+    held its setpoint for 10 s. One the receiver didn't keep (it failed with <code>setpoint-not-kept</code>, or, confirmed,
+    the receiver later holds another setpoint) is ended by the node itself, once: an <code>endBoost</code> request with
+    <code>origin</code> <code>node</code> and <code>reason</code> <code>setpoint-not-kept</code>, a note on its status and a
+    warning (<code>the receiver didn't keep the boost's 21.5 °C (seen in a schedule's off period); ended</code>). Until then,
+    Override is <code>unknown</code> with no target. It only stops a boost that does nothing, so it runs whether or not the
+    policies are in dry run; only the node's own boosts and holds, never one made on the receiver. Once this is wired, disable or hide the receiver's own Zigbee2MQTT climate entity in Home
     Assistant, so only one path commands it.</p>
   <h3>Target</h3>
   <p>One thermostat-style number: what the heating aims for now, by mode. On auto, the schedule's current step (blank in an

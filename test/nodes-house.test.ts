@@ -1036,10 +1036,14 @@ test("the heating write path: a Home Assistant control on the heating node becom
   seen = device.sent.length;
   t.mock.timers.tick(5000);
   assert.equal(broker.published.filter(({topic}) => topic === "z2m/boiler/receiver/get").length >= 1, true);
-  broker.deliver("z2m/boiler/receiver", JSON.stringify({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: 30}));
-  t.mock.timers.tick(5000);
+  // Its setpoint read back, and held for the settle time: confirmed.
+  for (let reads = 0; reads < 3; reads++) {
+    broker.deliver("z2m/boiler/receiver", JSON.stringify({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true,
+      temperature_setpoint_hold_duration_heat: 30, occupied_heating_setpoint_heat: 21}));
+    t.mock.timers.tick(5000);
+  }
   await forward(seen);
-  assert.match((heating.statuses.at(-1) as {text: string}).text, /boost 19°C until 12:30.*boost 30 min at 21°C: confirmed/);
+  assert.match((heating.statuses.at(-1) as {text: string}).text, /boost 21°C until 12:30.*boost 30 min at 21°C: confirmed/);
   // Home Assistant's boost entity follows the reading.
   assert.equal(broker.published.filter(({topic}) => topic === "home/house/heating/boost/state").at(-1)?.payload, "ON");
   // A control that can't be a request: refused, said once, nothing sent.
@@ -1346,4 +1350,86 @@ test("a request dropped while Node-RED was down: its result goes out just after 
   t.after(() => close(after));
   const restore = requestsOf(after, await receive<unknown[]>(after, room(8.5)));
   assert.deepEqual(restore.map(({mode}) => mode), ["off"]);
+});
+
+test("the heating node ends its own boost or hold the receiver didn't keep, once, with a request of its own; never shows it running; a wall-made boost is left alone (8.1.1)", async (t) => {
+  process.env.TZ = "Europe/London";
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: new Date(2026, 11, 24, 11, 25).getTime()});
+  const reading = (fields: Record<string, unknown>) => ({heating: {kind: "observed", channel: "heat", temperatureC: 18, running: false, mode: "heat", hold: false,
+    holdDurationMin: 0, displayMode: "auto", boost: false, boostMinutesLeft: null, setpointC: null, targetOff: true, observedAt: new Date().toISOString(), lastSeenAt: null,
+    ...fields}});
+  const boosting = (setpointC: number | null) => reading({mode: "emergency_heating", hold: true, holdDurationMin: 30, displayMode: "heat", boost: true, boostMinutesLeft: 30,
+    setpointC, targetOff: setpointC === null});
+  const setup = async (id: string) => {
+    const broker = fakeBroker();
+    builtNodes.set(`broker-${id}`, broker);
+    const heating = new (runtime(registerHeating).Constructor)({id, area: "House", homeAssistant: "discovery", broker: `broker-${id}`, dryRun: true});
+    t.after(() => close(heating));
+    assert.deepEqual(heating.errors, []);
+    broker.connect();
+    await settle();
+    const requests = () => (heating.sent as Array<Array<{heating: Record<string, unknown>} | null> | Record<string, unknown>>)
+      .map((envelope) => Array.isArray(envelope) ? envelope[1] : null).filter(Boolean).map((msg) => msg!.heating);
+    const sendAll = async (msg: Record<string, unknown>) => (heating.sent as unknown[]).push(...await receive<unknown>(heating, msg));
+    const override = () => broker.published.filter(({topic}) => topic.startsWith("home/house/heating/override")).reduce<Record<string, string>>((last, {topic, payload}) =>
+      ({...last, [topic.split("/").slice(3).join("/")]: payload}), {});
+    const boostState = () => broker.published.filter(({topic}) => topic === "home/house/heating/boost/state").at(-1)?.payload;
+    return {broker, heating, requests, sendAll, override, boostState};
+  };
+  const result = (request: Record<string, unknown>, outcome: string, reason: string | null) =>
+    ({heating: {kind: "result", channel: "heat", id: request.id, generation: request.generation, request: "boost", outcome, reason, observedAt: new Date().toISOString()}});
+
+  // The incident: a boost to 21.5 °C, which the receiver took and then dropped to its off period's 1 °C; the device node fails it.
+  const a = await setup("heating-kept-a");
+  await a.sendAll(reading({}));
+  a.broker.deliver("home/house/heating/boost/set", JSON.stringify({minutes: 30, setpointC: 21.5}));
+  await settle();
+  const boost = a.requests().at(-1)!;
+  assert.deepEqual(boost.boost, {minutes: 30, setpointC: 21.5});
+  await a.sendAll(boosting(21.5));
+  await a.sendAll(boosting(null));
+  // Not shown as a running boost at a temperature the receiver isn't holding.
+  assert.deepEqual([a.override()["override/state"], JSON.parse(a.override()["override/attributes"]!).target_c, a.boostState()], ["unknown", null, "None"]);
+  await a.sendAll(result(boost, "failed", "setpoint-not-kept"));
+  const end = a.requests().at(-1)!;
+  assert.deepEqual({...end, id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", origin: "node", reason: "setpoint-not-kept", endBoost: true});
+  assert.equal(a.heating.warnings.filter((warning) => /the receiver didn't keep the boost's 21.5 °C; ended/.test(String(warning))).length, 1);
+  assert.match((a.heating.statuses.at(-1) as {text: string}).text, /boost not kept: ended/);
+  // Once: more readings ask nothing more, and Override stays unknown until it's ended.
+  await a.sendAll(boosting(null));
+  assert.equal(a.requests().filter((request) => "endBoost" in request).length, 1);
+  assert.equal(a.override()["override/state"], "unknown");
+  await a.sendAll(reading({}));
+  assert.equal(a.override()["override/state"], "schedule");
+
+  // Confirmed, then later the receiver drops the setpoint: ended too. And a hold the same way.
+  for (const ask of [{minutes: 30, setpointC: 22}, null]) {
+    const b = await setup(`heating-kept-${ask ? "b" : "c"}`);
+    await b.sendAll(reading({displayMode: "auto", targetOff: false, setpointC: 20}));
+    if (ask) b.broker.deliver("home/house/heating/boost/set", JSON.stringify(ask));
+    else {
+      // The schedule's next change at 16:30: a Target change in auto is a hold until then.
+      await b.sendAll({heating: {kind: "schedule", channel: "heat", observedAt: new Date().toISOString(), currentSetpointC: 20, nextSetpointC: 16,
+        nextChangeAt: new Date(2026, 11, 24, 16, 30).toISOString(), currentOff: false, nextOff: false}});
+      b.broker.deliver("home/house/heating/target/set", "22");
+    }
+    await settle();
+    const own = b.requests().at(-1);
+    assert.ok(own && (ask ? "boost" in own : "hold" in own), ask ? "the boost was asked" : "the hold was asked");
+    await b.sendAll(boosting(22));
+    await b.sendAll(result(own, "confirmed", null));
+    assert.equal(b.override()["override/state"], "hold" in own ? "hold" : "boost");
+    assert.equal(b.requests().filter((request) => "endBoost" in request).length, 0, "kept: nothing ended");
+    await b.sendAll(boosting(null));
+    assert.deepEqual(b.requests().filter((request) => "endBoost" in request).map(({origin, reason}) => [origin, reason]), [["node", "setpoint-not-kept"]]);
+    assert.ok(b.heating.warnings.some((warning) => new RegExp(`didn't keep the ${"hold" in own ? "hold" : "boost"}'s 22 °C; ended`).test(String(warning))));
+  }
+
+  // A boost made on the wall, at 1 °C: reported as read, never ended.
+  const d = await setup("heating-kept-d");
+  await d.sendAll(reading({}));
+  await d.sendAll(boosting(null));
+  await d.sendAll(boosting(null));
+  assert.equal(d.requests().length, 0);
+  assert.equal(d.override()["override/state"], "boost");
 });

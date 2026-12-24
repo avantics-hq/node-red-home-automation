@@ -170,7 +170,8 @@ function restoreReport(saved: Partial<ChannelReport> | undefined): ChannelReport
     ...(saved?.cooling !== undefined ? {cooling: restoreCooling(saved.cooling)} : {}),
     ...(saved?.cylinderDay !== undefined ? {cylinderDay: restoreCylinderDay(saved.cylinderDay)} : {}),
     ...(saved?.command !== undefined ? {command: restoreCommand(saved.command)} : {}),
-    ...(saved?.override && typeof saved.override.setpointC === "number" && typeof saved.override.until === "string" ? {override: {setpointC: saved.override.setpointC, until: saved.override.until, ...(saved.override.kind === "hold" || saved.override.kind === "boost" ? {kind: saved.override.kind} : {})}} : {}),
+    ...(saved?.override && typeof saved.override.setpointC === "number" && typeof saved.override.until === "string" ? {override: {setpointC: saved.override.setpointC, until: saved.override.until, ...(saved.override.kind === "hold" || saved.override.kind === "boost" ? {kind: saved.override.kind} : {}),
+      ...(typeof saved.override.id === "string" ? {id: saved.override.id} : {}), ...(saved.override.notKept === true ? {notKept: true} : {})}} : {}),
     ...(saved?.hygienePolicy ? {hygienePolicy: {state: restorePolicy(saved.hygienePolicy.state), shown: restoreShown(saved.hygienePolicy.shown)}} : {}),
     ...(saved?.frostPolicy ? {frostPolicy: {state: restorePolicy(saved.frostPolicy.state), shown: restoreShown(saved.frostPolicy.shown)}} : {})
   };

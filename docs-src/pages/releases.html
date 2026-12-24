@@ -34,6 +34,10 @@
 <p>Each <a href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub Release</a> also attaches the package tarball and its SHA-256 checksum, which <strong>Manage palette → Install → Upload module</strong> accepts.</p>
 </section>
 <section id="v8"><h2>Version 8</h2>
+<h3>Next: 8.1.1 fixes</h3>
+<ul>
+<li><strong>Fixed:</strong> a heating boost or hold is confirmed only once the receiver has held its setpoint for 10 s. A receiver of this kind was seen taking a boost’s setpoint and going back to its schedule’s 1 °C off about 5 s later, mode and minutes kept: the boost heated nothing, but was shown as confirmed and running. Now it fails (<code>setpoint-not-kept</code>), and the heating node ends its own boost or hold that the receiver didn’t keep, once, with a request of its own (<code>origin</code> <code>node</code>), even in dry run, since it only stops a boost that does nothing. Until it’s ended, Override is <code>unknown</code> with no target. A boost made on the receiver is reported as read.</li>
+</ul>
 <h3>8.1: boost with a temperature, and one Override state</h3>
 <aside class="callout"><strong>Breaking in 8.1: heating boosts say their temperature.</strong><p>A heating boost is JSON on <code>home/&lt;area&gt;/heating/boost/set</code>: <code>{"minutes": 30, "setpointC": 22}</code>, minutes 1 to 360 and the setpoint 5 to 32 °C in half degrees. A bare number such as <code>30</code> is refused, with a warning and a note on the node’s status. The heating’s <strong>Boost 30 min</strong> and <strong>Boost 60 min</strong> buttons are removed (<code>button.&lt;area&gt;_heating_boost_30</code> and <code>button.&lt;area&gt;_heating_boost_60</code>), and the node clears them from Home Assistant itself: a dashboard card or script that pressed them sends the JSON instead. Hot water’s Boost buttons stay. No entity is renamed.</p></aside>
 <ul>

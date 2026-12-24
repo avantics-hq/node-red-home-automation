@@ -36,11 +36,11 @@ import {
 } from "../lib/heating-reporting";
 import {publishingChoice} from "../lib/home-assistant-setting";
 import {commandFromResult, commandStatus, controlAsk, controlSetTopics, ownRequest, removedControlTopics, restoreCommand} from "../lib/heating-controls";
-import {heatTargetSetting, heatTo, targetChange, targetStatus} from "../lib/heating-target";
+import {heatTargetSetting, heatTo, overrideNotKept, targetChange, targetStatus, type Override} from "../lib/heating-target";
 import {FROST_ROOM_MAX_AGE_MS, asked, dryRunSetting, frostBelowSetting, frostStep, frostTemperature, hygienePolicySetting, hygieneStep, policyTraces, restorePolicy,
   type HygieneSettings, type PolicyState} from "../lib/heating-policies";
 import type {TraceEntry} from "../lib/bounded-trace";
-import type {HeatingAsk, HeatingChannel, HeatingResult} from "../lib/heating-requests";
+import {SETPOINT_NOT_KEPT, type HeatingAsk, type HeatingChannel, type HeatingResult} from "../lib/heating-requests";
 import {publishesDiscovery, publishesState} from "../lib/publishing-node";
 import {retainedClears} from "../lib/retained-topics";
 import {optionalChoiceSetting} from "../lib/settings";
@@ -311,8 +311,31 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         return asReport(result.state);
       }
 
+      // Its own boost or hold the receiver didn't keep (its setpoint not held):
+      // ended, once, by a request of the node's own. Only ever stops heat, so
+      // it runs whether or not the policies are in dry run.
+      function endNotKept(send: Send): ChannelReport | null {
+        const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined, now) => {
+          const report = asReport(state ?? {});
+          const override = report.override ?? null;
+          if (!overrideNotKept(override, report.reading, restoreCommand(report.command), now.getTime())) return {state: report, request: null, traces: []};
+          const own = ownRequest(spec.channel, node.id, {endBoost: true}, restoreCommand(report.command), now.getTime(), now.toISOString(), "node", SETPOINT_NOT_KEPT);
+          return {state: {...report, command: own.command, override: {...override!, notKept: true}}, request: own.request as Record<string, unknown> | null,
+            ended: override!, offPeriod: report.scheduled?.currentOff === true, traces: [...own.traces,
+              {event: "override", outcome: "not-kept", reason: SETPOINT_NOT_KEPT, details: {id: override!.id ?? null, setpointC: override!.setpointC}}]};
+        });
+        if (!result.request) return null;
+        const ended = (result as {ended?: Override}).ended!;
+        const seen = (result as {offPeriod?: boolean}).offPeriod ? " (seen in a schedule's off period)" : "";
+        tell(SETPOINT_NOT_KEPT, `the receiver didn't keep the ${ended.kind ?? "boost"}'s ${ended.setpointC} °C${seen}; ended`,
+          `${ended.kind ?? "boost"} not kept: ended`);
+        send([null, {topic: spec.name, payload: result.state.command!.request, heating: result.request}]);
+        return asReport(result.state);
+      }
+
       function settle(send: Send, given: ChannelReport = asReport(saved())) {
-        const report = applyPolicies(send) ?? given;
+        const ended = endNotKept(send);
+        const report = applyPolicies(send) ?? ended ?? given;
         const now = shownNow(report);
         if (heatingShownChanged(lastShown, now)) lifecycle.publish(send, heatingStateOutputs(publishing, now));
         lastShown = now;
@@ -408,9 +431,10 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           const own = ownRequest(spec.channel, node.id, ask, restoreCommand(next.command), now.getTime(), now.toISOString());
           next.command = own.command;
           // A hold or a heating boost: its target and end, for the Target while it runs.
-          if ("hold" in ask) next.override = {setpointC: ask.hold.setpointC, until: ask.hold.until, kind: "hold"};
+          const id = own.request.id;
+          if ("hold" in ask) next.override = {setpointC: ask.hold.setpointC, until: ask.hold.until, kind: "hold", id};
           else if ("boost" in ask && ask.boost.setpointC !== undefined) {
-            next.override = {setpointC: ask.boost.setpointC, until: new Date(now.getTime() + ask.boost.minutes * 60_000).toISOString(), kind: "boost"};
+            next.override = {setpointC: ask.boost.setpointC, until: new Date(now.getTime() + ask.boost.minutes * 60_000).toISOString(), kind: "boost", id};
           }
           return {state: next, request: own.request as Record<string, unknown> | null, traces: own.traces};
         });
