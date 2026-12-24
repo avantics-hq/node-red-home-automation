@@ -48,6 +48,7 @@
 <h3>Next: 8.2.1 fixes</h3>
 <aside class="callout"><strong>Narrowed again in 8.2.1: hot water boosts are exactly 60 minutes.</strong><p>8.2 took any hot water boost of 60 minutes or more. Boosts of 90 and 120 minutes were then seen running for 60, while the node said 90 and 120. A hot water boost of any length but 60 is now refused, with the reason <code>this receiver boosts hot water for exactly 60 minutes</code>, shown on the hot water node’s status and its Last request. Use <strong>Boost 60 min</strong>, or send <code>60</code> to <code>home/&lt;area&gt;/hot-water/boost/set</code>. The heating’s boosts are unchanged.</p></aside>
 <ul>
+<li><strong>Fixed:</strong> the zigbee2mqtt heating node reads each channel’s weekly schedule itself (a <code>/get</code>, never a write): on start when a week is incomplete, and daily, so a week no longer stays blank for good after a context loss or on a new install.</li>
 <li><strong>Fixed:</strong> a boost or hold whose minutes left read back other than those asked (more than 2 minutes off) is no longer confirmed: it fails with <code>duration-differs</code>, so a result never says a length the receiver doesn’t run.</li>
 </ul>
 <h3>8.2: each channel’s week, boosts that hold, and each request’s outcome</h3>

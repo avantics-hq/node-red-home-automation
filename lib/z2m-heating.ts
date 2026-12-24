@@ -119,6 +119,58 @@ export function neutralTarget(setpointC: number | null): HeatingTarget {
   return setpointC < RECEIVER_SETPOINT_MIN_C ? {setpointC: null, targetOff: true} : {setpointC, targetOff: false};
 }
 
+// Its schedules, read actively, never written: a week known only from
+// what the receiver chose to report can stay incomplete for good (after a
+// context loss, or on a new install). A /get of weekly_schedule_<channel>
+// brings all seven days.
+// - On start, once the receiver is online: each channel it has whose week
+//   is incomplete, once.
+// - Daily, to catch changes made on the receiver: a day after the channel's
+//   schedule was last read or asked for, plus a spread (SCHEDULE_SPREAD_MS,
+//   fixed by its name and channel) so several receivers or channels don't
+//   ask at once.
+// - Never while it's offline, and a channel never more than once an hour
+//   whatever happens (no retry storm when the receiver doesn't answer).
+export const SCHEDULE_READ_EVERY_MS = 24 * 60 * 60_000;
+export const SCHEDULE_READ_GAP_MS = 60 * 60_000;
+export const SCHEDULE_SPREAD_MS = 60 * 60_000;
+
+function spreadMs(config: Z2mHeatingConfig, channel: HeatingChannel): number {
+  let hash = 0;
+  for (const char of `${config.friendlyName}/${channel}`) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return hash % SCHEDULE_SPREAD_MS;
+}
+
+const weekComplete = (byDay: ScheduleByDay | undefined) => !!byDay && weekSteps(byDay, () => ({setpointC: null, off: false})) !== null;
+
+// When each channel's daily read is next due (ms), or null: not one it has.
+function dailyReadAt(state: Z2mHeatingState, config: Z2mHeatingConfig, channel: HeatingChannel): number | null {
+  if (!state.channels[channel]) return null;
+  const read = state.scheduleReadAt?.[channel] ? Date.parse(state.scheduleReadAt[channel]!) : NaN;
+  const last = Math.max(Number.isFinite(read) ? read : -Infinity, state.scheduleAskedAt?.[channel] ?? -Infinity);
+  return Number.isFinite(last) ? last + SCHEDULE_READ_EVERY_MS + spreadMs(config, channel) : null;
+}
+
+export function scheduleReadsDue(state: Z2mHeatingState, config: Z2mHeatingConfig, nowMs: number): HeatingChannel[] {
+  if (state.online !== true) return [];
+  return CHANNELS.filter((channel) => {
+    // Only a channel the receiver has (it has reported it).
+    if (!state.channels[channel]) return false;
+    const asked = state.scheduleAskedAt?.[channel];
+    if (asked !== undefined && nowMs - asked < SCHEDULE_READ_GAP_MS) return false;
+    if (!weekComplete(state.schedules[channel]) && !state.scheduleAskedSinceStart?.includes(channel)) return true;
+    const daily = dailyReadAt(state, config, channel);
+    return daily !== null && nowMs >= daily;
+  });
+}
+
+// When its timer should next wake for a schedule read (ms), or null.
+export function scheduleReadWakeAt(state: Z2mHeatingState, config: Z2mHeatingConfig): number | null {
+  if (state.online !== true) return null;
+  const times = CHANNELS.map((channel) => dailyReadAt(state, config, channel)).filter((time): time is number => time !== null);
+  return times.length ? Math.min(...times) : null;
+}
+
 // The receiver's whole week, in neutral terms (lib/heating-requests.ts
 // HeatingWeek): a step below the minimum is off with no setpoint, never its
 // 1 °C. Hot water's steps are on or off: its receiver's setpoint is fixed,
@@ -158,6 +210,10 @@ export interface Z2mHeatingState extends RequestState {
   schedules: Partial<Record<HeatingChannel, ScheduleByDay>>;
   // When each channel's schedule was last read (ISO).
   scheduleReadAt?: Partial<Record<HeatingChannel, string>>;
+  // When it last asked the receiver for each channel's schedule (ms), and
+  // which it asked for since this start (a week incomplete as it starts).
+  scheduleAskedAt?: Partial<Record<HeatingChannel, number>>;
+  scheduleAskedSinceStart?: HeatingChannel[];
   scheduleSent: Partial<Record<HeatingChannel, ScheduleNow & {week?: HeatingWeek | null}>>;
 }
 
@@ -231,6 +287,9 @@ function restore(saved: Partial<Z2mHeatingState> | undefined): Z2mHeatingState {
     scheduleSent: isObject(saved?.scheduleSent) ? {...saved!.scheduleSent} : {},
     scheduleReadAt: Object.fromEntries(CHANNELS.filter((channel) => typeof saved?.scheduleReadAt?.[channel] === "string")
       .map((channel) => [channel, saved!.scheduleReadAt![channel]])),
+    scheduleAskedAt: Object.fromEntries(CHANNELS.filter((channel) => typeof saved?.scheduleAskedAt?.[channel] === "number")
+      .map((channel) => [channel, saved!.scheduleAskedAt![channel]])),
+    scheduleAskedSinceStart: Array.isArray(saved?.scheduleAskedSinceStart) ? saved!.scheduleAskedSinceStart.filter((channel) => CHANNELS.includes(channel)) : [],
     // Requests in hand survive a restart, and carry on.
     ...restoreRequestState(saved),
     startResults: Array.isArray(saved?.startResults) ? saved!.startResults.filter((result) => result && typeof result === "object") : []
@@ -256,7 +315,7 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
 
   if (event.kind === "start") {
     // Intervals are measured from this start; each channel's first reading is passed on.
-    Object.assign(state, {readSent: false, lastReportAt: null, intervals: [], longestMs: 0, reports: 0, sentSinceStart: [], scheduleSent: {}});
+    Object.assign(state, {readSent: false, lastReportAt: null, intervals: [], longestMs: 0, reports: 0, sentSinceStart: [], scheduleSent: {}, scheduleAskedSinceStart: []});
     // A request whose deadline passed while it was stopped isn't sent again late.
     const dropped = dropOverdue(state, now.getTime(), now.toISOString());
     for (const result of dropped) trace("request", "failed", "node-red-was-down", {channel: result.channel, id: result.id});
@@ -288,11 +347,22 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
     results.push(...step.results);
     traces.push(...step.traces);
   };
+  // Its schedules read, never written (scheduleReadsDue).
+  const askSchedules = () => {
+    const due = scheduleReadsDue(state, config, at0);
+    for (const channel of due) {
+      publications.push({topic: topics.get, payload: JSON.stringify({[`weekly_schedule_${channel}`]: ""})});
+      state.scheduleAskedAt = {...state.scheduleAskedAt, [channel]: at0};
+      if (!state.scheduleAskedSinceStart?.includes(channel)) state.scheduleAskedSinceStart = [...(state.scheduleAskedSinceStart ?? []), channel];
+      trace("schedule", "read", null, {channel});
+    }
+  };
   if (event.kind === "tick") {
     // Its start's results, now the flow's nodes exist.
     if (state.startResults?.length) results.push(...state.startResults);
     state.startResults = [];
     sayScheduled();
+    askSchedules();
     take(tickRequests(state, state.channels, topics, at0, observedAt));
     return {state, publications, readings, results, refused, traces};
   }
@@ -393,6 +463,7 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
         }
       }
       sayScheduled();
+      askSchedules();
     }
   } else if (topic === topics.availability) {
     // {"state": "online"}, or the plain "online" of older setups.

@@ -243,7 +243,8 @@ test("zigbee2mqtt heating through a broker: it reads the receiver on connect, se
   broker.disconnect();
   broker.connect();
   broker.deliver("z2m/bridge/devices", JSON.stringify([{friendly_name: "boiler/receiver", definition: {exposes: [climate("heat")]}}]), true);
-  assert.equal(broker.published.length, 2);
+  // The reads on each connect (its schedule reads aside: they're reads too, checked below).
+  assert.equal(broker.published.filter(({payload}) => !String(payload).includes("weekly_schedule")).length, 2);
   assert.ok(broker.published.every(({topic}) => topic === "z2m/boiler/receiver/get"), JSON.stringify(broker.published.map(({topic}) => topic)));
   assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
   // A message by wire: refused, said once.

@@ -34,8 +34,14 @@ function receiver() {
     report: (fields: Record<string, unknown>, seconds: number) => step({kind: "message", topic: "z2m/boiler/receiver", payload: JSON.stringify(fields)}, seconds),
     request: (request: Record<string, unknown>, seconds: number) => step({kind: "request", request: {kind: "request", ...request}}, seconds),
     tick: (seconds: number) => step({kind: "tick"}, seconds),
+    availability: (online: boolean, seconds: number) => step({kind: "message", topic: "z2m/boiler/receiver/availability", payload: JSON.stringify({state: online ? "online" : "offline"})}, seconds),
+    start: (seconds: number) => step({kind: "start"}, seconds),
     sets: () => published.filter(({topic}) => topic === "z2m/boiler/receiver/set").map(({payload}) => payload),
-    gets: () => published.filter(({topic}) => topic === "z2m/boiler/receiver/get").map(({payload}) => payload),
+    // Its read-backs and reads, its schedule reads aside (scheduleGets).
+    gets: () => published.filter(({topic, payload}) => topic === "z2m/boiler/receiver/get" && !Object.keys(payload).some((key) => key.startsWith("weekly_schedule")))
+      .map(({payload}) => payload),
+    scheduleGets: () => published.filter(({topic, payload}) => topic === "z2m/boiler/receiver/get" && Object.keys(payload).some((key) => key.startsWith("weekly_schedule")))
+      .map(({payload}) => payload),
     outcomes: () => results.map(({outcome, reason}) => reason ? `${outcome} (${reason})` : outcome)
   };
 }
@@ -222,7 +228,7 @@ test("a restart mid-request: the request in hand is saved with its state, and ca
   const started = transitionZ2mHeating(saved, {kind: "start"}, config, new Date(START + 2000));
   assert.equal(started.state.requests.heat?.id, "z");
   const read = transitionZ2mHeating(started.state, {kind: "tick"}, config, new Date(START + 5000));
-  assert.deepEqual(read.publications.map(({topic}) => topic), ["z2m/boiler/receiver/get"]);
+  assert.deepEqual(read.publications.filter(({payload}) => !String(payload).includes("weekly_schedule")).map(({topic}) => topic), ["z2m/boiler/receiver/get"]);
   const heard = transitionZ2mHeating(read.state, {kind: "message", topic: "z2m/boiler/receiver", payload: JSON.stringify(heatOff)}, config, new Date(START + 6000));
   const done = transitionZ2mHeating(heard.state, {kind: "tick"}, config, new Date(START + 10_000));
   assert.deepEqual(done.results.map(({outcome}) => outcome), ["confirmed"]);
@@ -301,7 +307,7 @@ test("a request restored after its deadline passed while Node-RED was down is dr
   assert.deepEqual(started.results, []);
   const ticked = transitionZ2mHeating(started.state, {kind: "tick"}, config, new Date(START + 8 * 3_600_000 + 5000));
   assert.deepEqual(ticked.results.map(({id, outcome, reason}) => [id, outcome, reason]), [["late", "failed", "Node-RED was down"]]);
-  assert.deepEqual(ticked.publications, [], "nothing sent late");
+  assert.deepEqual(ticked.publications.filter(({topic}) => topic.endsWith("/set")), [], "nothing sent late");
   const again = transitionZ2mHeating(ticked.state, {kind: "tick"}, config, new Date(START + 8 * 3_600_000 + 10000));
   assert.deepEqual(again.results, [], "said once");
 });
@@ -496,4 +502,47 @@ test("a half-degree boost the receiver drops to its base about 5 s later fails s
   assert.equal(r.outcomes().at(-1), "failed (setpoint-not-kept)");
   // Written in the 8.0 order: the duration before the setpoint.
   assert.deepEqual(Object.keys(r.sets()[0]!), ["system_mode_heat", "temperature_setpoint_hold_heat", "temperature_setpoint_hold_duration_heat", "occupied_heating_setpoint_heat"]);
+});
+
+test("its schedules are read, never written: on start for an incomplete week once it's online, daily after, never while offline, never more than once an hour", () => {
+  const week = {days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], transitions: [{heating_setpoint: 1, time: 0}, {heating_setpoint: 20, time: 390}]};
+  const both = {...heatOff, system_mode_water: "heat", temperature_setpoint_hold_water: false};
+  const hour = 3600;
+  const r = receiver();
+  // Not online yet (nothing heard): no read.
+  r.tick(1);
+  assert.deepEqual(r.scheduleGets(), []);
+  // Online with both channels, their weeks incomplete (only Saturday's water known, say): one read per channel.
+  r.report({...both, weekly_schedule_water: {days: ["Saturday"], transitions: [{heating_setpoint: 99, time: 360}, {heating_setpoint: 1, time: 480}]}}, 2);
+  assert.deepEqual(r.scheduleGets(), [{weekly_schedule_heat: ""}, {weekly_schedule_water: ""}]);
+  // The receiver doesn't answer: never asked again this start, however often it reports or ticks (no retry storm).
+  for (let seconds = 10; seconds <= 6 * hour; seconds += 600) {
+    r.report(both, seconds);
+    r.tick(seconds + 1);
+  }
+  assert.equal(r.scheduleGets().length, 2);
+  // Its heating week arrives: complete, read now.
+  r.report({weekly_schedule_heat: week}, 6 * hour + 5);
+  assert.deepEqual(r.sets(), [], "reads only: nothing written");
+  // A day after (and its spread, under an hour): read again, each channel once.
+  r.tick(31 * hour);
+  assert.deepEqual(r.scheduleGets().slice(2).map((payload) => Object.keys(payload)[0]).sort(), ["weekly_schedule_heat", "weekly_schedule_water"]);
+  r.tick(31 * hour + 60);
+  assert.equal(r.scheduleGets().length, 4, "once each");
+  // Offline: no read, even when one is due.
+  r.availability(false, 40 * hour);
+  r.tick(60 * hour);
+  assert.equal(r.scheduleGets().length, 4);
+  // A restart with both weeks complete and read lately: none.
+  const complete = receiver();
+  complete.report({...both, weekly_schedule_heat: week, weekly_schedule_water: week}, 0);
+  const askedFirst = complete.scheduleGets().length;
+  complete.start(60);
+  complete.report(both, 61);
+  complete.tick(62);
+  assert.equal(complete.scheduleGets().length, askedFirst, "complete weeks read lately: no read on start");
+  // A receiver with the heat channel only: only it is read.
+  const heatOnly = receiver();
+  heatOnly.report(heatOff, 0);
+  assert.deepEqual(heatOnly.scheduleGets(), [{weekly_schedule_heat: ""}]);
 });

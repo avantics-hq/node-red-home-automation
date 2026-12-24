@@ -62,7 +62,11 @@
     <code>temperatureC</code> is the receiver's own nominal value, not the cylinder's. A field the receiver hasn't
     reported is <code>null</code>. <code>msg.payload</code> is
     <code>running</code>, and <code>msg.topic</code> the friendly name.</p>
-  <p>Its weekly schedule (<code>weekly_schedule_&lt;channel&gt;</code>, which may come one day a message) is kept day by day, and
+  <p>Its weekly schedule (<code>weekly_schedule_&lt;channel&gt;</code>, which may come one day a message) is kept day by day. It
+    reads it too, with a <code>/get</code> of <code>weekly_schedule_&lt;channel&gt;</code>, never a write: on start, once the
+    receiver is online, for each channel whose week is incomplete (once a start); and daily, a day after it was last read
+    (spread by up to an hour), to catch changes made on the receiver. Never while the receiver is offline, and never more
+    than once an hour a channel, whether or not it answers. And
     what it says at local time is sent on the channel's output as <code>msg.heating = {kind: "schedule", channel,
     currentSetpointC, currentOff, nextSetpointC, nextOff, nextChangeAt, week, observedAt}</code>, a 1 °C step said as off (its setpoint
     <code>null</code>, <code>currentOff</code> or <code>nextOff</code> true), whenever that changes: when a schedule arrives, and at
