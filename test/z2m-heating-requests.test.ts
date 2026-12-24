@@ -546,3 +546,37 @@ test("its schedules are read, never written: on start for an incomplete week onc
   heatOnly.report(heatOff, 0);
   assert.deepEqual(heatOnly.scheduleGets(), [{weekly_schedule_heat: ""}]);
 });
+
+test("ending a boost that started from manual heat set by a request goes back to heat at its setpoint, not to the schedule", () => {
+  const r = receiver();
+  // Auto at first (the schedule's 19 °C).
+  r.report({system_mode_heat: "heat", temperature_setpoint_hold_heat: false, temperature_setpoint_hold_duration_heat: 0, occupied_heating_setpoint_heat: 19}, 0);
+  // Mode heat at 20.5, confirmed; the receiver then reports nothing more until something changes.
+  r.request({channel: "heat", id: "m", generation: 1, mode: "heat", setpointC: 20.5}, 1);
+  r.tick(6);
+  r.report({system_mode_heat: "heat", temperature_setpoint_hold_heat: true, occupied_heating_setpoint_heat: 20.5}, 7);
+  r.tick(11);
+  assert.equal(r.outcomes().at(-1), "confirmed");
+  // A boost to 21.5, held: confirmed.
+  r.request({channel: "heat", id: "b", generation: 2, boost: {minutes: 30, setpointC: 21.5}}, 20);
+  for (let seconds = 25; seconds <= 50; seconds += 5) {
+    r.tick(seconds);
+    r.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: 30, occupied_heating_setpoint_heat: 21.5},
+      seconds + 1);
+  }
+  assert.equal(r.outcomes().at(-1), "confirmed");
+  // Ended: back to manual heat at 20.5, as it was before the boost.
+  r.request({channel: "heat", id: "e", generation: 3, endBoost: true}, 60);
+  assert.deepEqual(r.sets().at(-1), {system_mode_heat: "heat", temperature_setpoint_hold_heat: 1, occupied_heating_setpoint_heat: 20.5});
+  // From the schedule (auto), ending one still goes back to the schedule.
+  const auto = receiver();
+  auto.report({system_mode_heat: "heat", temperature_setpoint_hold_heat: false, temperature_setpoint_hold_duration_heat: 0, occupied_heating_setpoint_heat: 19}, 0);
+  auto.request({channel: "heat", id: "b", generation: 1, boost: {minutes: 30, setpointC: 21.5}}, 1);
+  for (let seconds = 5; seconds <= 30; seconds += 5) {
+    auto.tick(seconds);
+    auto.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: 30, occupied_heating_setpoint_heat: 21.5},
+      seconds + 1);
+  }
+  auto.request({channel: "heat", id: "e", generation: 2, endBoost: true}, 40);
+  assert.deepEqual(auto.sets().at(-1), {system_mode_heat: "heat", temperature_setpoint_hold_heat: 0, temperature_setpoint_hold_duration_heat: 0});
+});

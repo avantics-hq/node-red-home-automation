@@ -311,6 +311,10 @@ export function tickRequests(state: RequestState, readings: Record<HeatingChanne
     const settled = fresh && settledReading(carried, satisfies(carried.expected, readings[channel], setpointOnly(carried)), nowMs, carried.expected.settleMs ?? 0);
     if (fresh && judgeReading(carried, settled, false, false) === "confirmed") {
       state.requests = withoutChannel(state.requests, channel);
+      // What it confirmed is its mode now: a boost after it ends back to that
+      // (manual heat at its setpoint, say), though the receiver reports
+      // nothing more until something changes.
+      keepBeforeBoost(state, channel, readings[channel]);
       results.push(result("confirmed", null, {observed: observedOf(readings[channel])}));
       traces.push({event: "request", outcome: "confirmed", reason: null, details: {channel, id: carried.id}});
       continue;
@@ -361,8 +365,14 @@ export function tickRequests(state: RequestState, readings: Record<HeatingChanne
 export function heardChannel(state: RequestState, channel: HeatingChannel, reading: ChannelReading, nowMs: number): void {
   state.heardAt = {...state.heardAt, [channel]: nowMs};
   if (state.requests[channel]) return;
-  // As the receiver's app shows it (heat with the hold off is auto, the
-  // schedule), so ending a boost goes back to the schedule, not to a hold.
+  keepBeforeBoost(state, channel, reading);
+}
+
+// Its mode while not boosting, to end a boost by: as the receiver's app
+// shows it (heat with the hold off is auto, the schedule), so ending a boost
+// goes back to the schedule, not to a hold; or to manual heat at its setpoint.
+function keepBeforeBoost(state: RequestState, channel: HeatingChannel, reading: ChannelReading | null): void {
+  if (!reading) return;
   const shown = displayedMode(reading);
   if (shown.boost === false && shown.displayMode !== null) {
     state.beforeBoost = {...state.beforeBoost, [channel]: {mode: shown.displayMode, setpointC: reading.setpointC}};

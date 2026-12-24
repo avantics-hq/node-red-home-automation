@@ -109,7 +109,7 @@
     with the setpoint before the duration this kind of receiver was seen to drop a half-degree boost setpoint to its base
     within about 5 s, never heating; with the duration first it holds. It never writes a hold for ever (65535), and refuses a boost or hold while the channel is off (on this kind of
     receiver one written while off was seen never to end), or while its mode isn't known yet (no reading since it started). Ending a boost goes back to the mode it showed before it: auto (the
-    schedule) or heat. Then it reads them back with a <code>/get</code> every 5 s, and judges what
+    schedule), or heat at its setpoint, whether a person set that or a confirmed request did. Then it reads them back with a <code>/get</code> every 5 s, and judges what
     the receiver said after each read-back, never Zigbee2MQTT's cached state or its echo of the set. It's sent again if not
     confirmed in 30 s, 3 times in all, then failed. A boost or hold with a setpoint is confirmed only once that setpoint
     has read back and held for 10 s: a receiver of this kind was seen taking a boost's setpoint and going back to its
