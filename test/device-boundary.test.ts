@@ -32,7 +32,7 @@ const FAMILIES: Record<string, RegExp> = {
 const KNOWN: Record<string, string> = {
   // The receiver controller takes its dB range, rounding and reading
   // types from the Denon protocol: moving them to a neutral receiver
-  // contract is its own change.
+  // contract is its own change (#408).
   "lib/avr-controller.ts -> ./denon-protocol": "receiver contract",
   "lib/avr-publishing.ts -> ./denon-protocol": "receiver contract"
 };

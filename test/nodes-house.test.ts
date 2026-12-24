@@ -990,11 +990,15 @@ test("the heating write path: a Home Assistant control on the heating node becom
   broker.connect();
   await settle();
   // Its controls, always announced: requests to the node itself, never to Zigbee2MQTT.
-  const config = (path: string) => broker.published.filter(({topic}) => topic.startsWith("homeassistant/") && topic.includes(path)).map(({payload}) => JSON.parse(payload));
+  const config = (path: string) => broker.published.filter(({topic, payload}) => topic.startsWith("homeassistant/") && topic.includes(path) && payload !== "")
+    .map(({payload}) => JSON.parse(payload));
   assert.deepEqual(config("/select/").map(({name, command_topic, state_topic, options}) => [name, command_topic, state_topic, options]),
     [["Mode", "home/house/heating/mode/set", "home/house/heating/mode/state", ["auto", "heat", "off"]]]);
   assert.deepEqual(config("/number/").map(({name, command_topic, min, max, step}) => [name, command_topic, min, max, step]), [["Target", "home/house/heating/target/set", 5, 32, 0.5]]);
-  assert.deepEqual(config("/button/").map(({name, payload_press}) => [name, payload_press]), [["Boost 30 min", "30"], ["Boost 60 min", "60"], ["End boost", "PRESS"]]);
+  assert.deepEqual(config("/button/").map(({name, payload_press}) => [name, payload_press]), [["End boost", "PRESS"]]);
+  // The heating's old Boost buttons: no longer announced, their retained configs cleared.
+  const cleared = broker.published.filter(({topic, payload, retain}) => /\/button\/.*heating_boost_(30|60)\/config$/.test(topic) && payload === "" && retain === true).map(({topic}) => topic);
+  assert.deepEqual([...new Set(cleared)].sort(), ["homeassistant/button/nrha_heating-write_heating_boost_30/config", "homeassistant/button/nrha_heating-write_heating_boost_60/config"]);
   // The device node's readings into the heating node, as wired.
   const forward = async (from: number) => {
     for (const envelope of device.sent.slice(from) as Array<Array<Array<Record<string, unknown>> | null>>) {
@@ -1007,20 +1011,27 @@ test("the heating write path: a Home Assistant control on the heating node becom
   await forward(seen);
   const sets = () => broker.published.filter(({topic}) => topic === "z2m/boiler/receiver/set").map(({payload}) => JSON.parse(payload));
   assert.deepEqual(sets(), [], "nothing set without a request");
-  // Home Assistant presses Boost 30 min: a request on the heating node's second output.
-  const sentBefore = heating.sent.length;
+  // A bare number isn't a heating boost: refused visibly, nothing asked .
+  const bareBefore = heating.sent.length;
   broker.deliver("home/house/heating/boost/set", "30");
+  await settle();
+  assert.equal((heating.sent.slice(bareBefore) as Array<Array<unknown> | null>).filter((envelope) => Array.isArray(envelope) && envelope[1]).length, 0);
+  assert.equal(heating.warnings.filter((warning) => /a heating boost is JSON \{"minutes": 1 to 360, "setpointC"/.test(String(warning))).length, 1);
+  assert.match((heating.statuses.at(-1) as {text: string}).text, /control refused/);
+  // Home Assistant asks for a boost of 30 minutes to 21 °C: a request on the heating node's second output.
+  const sentBefore = heating.sent.length;
+  broker.deliver("home/house/heating/boost/set", JSON.stringify({minutes: 30, setpointC: 21}));
   await settle();
   const requests = (heating.sent.slice(sentBefore) as Array<Array<Record<string, unknown> | null>>).map((envelope) => envelope[1]).filter(Boolean) as Array<{heating: Record<string, unknown>}>;
   assert.equal(requests.length, 1);
-  assert.deepEqual({...requests[0]!.heating, id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", origin: "control", boost: {minutes: 30, setpointC: 20.5}});
-  assert.match((heating.statuses.at(-1) as {text: string}).text, /boost 30 min at 20.5°C: requested/);
+  assert.deepEqual({...requests[0]!.heating, id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", origin: "control", boost: {minutes: 30, setpointC: 21}});
+  assert.match((heating.statuses.at(-1) as {text: string}).text, /boost 30 min at 21°C: requested/);
   // Wired into the device node: one set, as Zigbee2MQTT documents it.
   const answered = await receive<Array<Array<Record<string, unknown>> | null>>(device, requests[0]!);
   for (const msg of answered.flatMap((envelope) => envelope[0] ?? [])) await receive(heating, msg);
-  // Its own setpoint, 20.5 by default, with the boost.
-  assert.deepEqual(sets(), [{system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: 1, temperature_setpoint_hold_duration_heat: 30, occupied_heating_setpoint_heat: 20.5}]);
-  assert.match((heating.statuses.at(-1) as {text: string}).text, /boost 30 min at 20.5°C: sending/);
+  // The temperature the boost asked for, with its minutes.
+  assert.deepEqual(sets(), [{system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: 1, temperature_setpoint_hold_duration_heat: 30, occupied_heating_setpoint_heat: 21}]);
+  assert.match((heating.statuses.at(-1) as {text: string}).text, /boost 30 min at 21°C: sending/);
   // Its read-back 5 s later, the receiver's answer, and the judgement a poll after.
   seen = device.sent.length;
   t.mock.timers.tick(5000);
@@ -1028,7 +1039,7 @@ test("the heating write path: a Home Assistant control on the heating node becom
   broker.deliver("z2m/boiler/receiver", JSON.stringify({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: 30}));
   t.mock.timers.tick(5000);
   await forward(seen);
-  assert.match((heating.statuses.at(-1) as {text: string}).text, /boost 19°C until 12:30.*boost 30 min at 20.5°C: confirmed/);
+  assert.match((heating.statuses.at(-1) as {text: string}).text, /boost 19°C until 12:30.*boost 30 min at 21°C: confirmed/);
   // Home Assistant's boost entity follows the reading.
   assert.equal(broker.published.filter(({topic}) => topic === "home/house/heating/boost/state").at(-1)?.payload, "ON");
   // A control that can't be a request: refused, said once, nothing sent.
@@ -1188,7 +1199,7 @@ test("the heating node's Target: in auto a change is a hold until the schedule's
     await settle();
   };
   // No reading yet, so its mode isn't known: a Boost is refused, said, nothing sent (#405 M3).
-  await press("boost", "30");
+  await press("boost", JSON.stringify({minutes: 30, setpointC: 21}));
   assert.equal(requests().length, 0);
   assert.ok(heating.warnings.some((warning) => /the channel's mode isn't known yet: wait for a reading/.test(String(warning))));
   // The device node too: a boost asked of it before any reading isn't written.
@@ -1201,8 +1212,8 @@ test("the heating node's Target: in auto a change is a hold until the schedule's
   await press("target", "21");
   assert.equal(requests().length, 0);
   assert.equal(heating.warnings.filter((warning) => /heating is off/.test(String(warning))).length, 1);
-  // A Boost button in off: refused, said, nothing sent (#394).
-  await press("boost", "30");
+  // A Boost in off: refused, said, nothing sent (#394).
+  await press("boost", JSON.stringify({minutes: 30, setpointC: 21}));
   assert.equal(requests().length, 0);
   assert.ok(heating.warnings.some((warning) => /boost needs the channel on: it's off/.test(String(warning))));
   await press("mode", "heat");

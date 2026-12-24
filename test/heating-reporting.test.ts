@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {parseRequest} from "../lib/heating-requests";
 import {commandStatus, controlAsk, controlSetTopics, ownRequest} from "../lib/heating-controls";
-import {currentTarget, heatTargetSetting, heatTo, targetChange, targetStatus} from "../lib/heating-target";
+import {currentTarget, heatTargetSetting, heatTo, overrideNow, targetChange, targetStatus} from "../lib/heating-target";
 import {cylinderInput, heatingDiscovery, heatingStateOutputs, modeStatus, shownReport, staleAt, transitionCylinder, reportingProblem, transitionChannelReport, type ChannelReport} from "../lib/heating-reporting";
 
 const fields = ["temperatureC", "setpointC", "mode", "running"];
@@ -68,7 +68,8 @@ test("its mode, boost and boost minutes left in Home Assistant: read-only sensor
   // Its sensors change nothing: only its controls have a command topic, the node's own set topics (requests
   // to the node, never to the receiver), and there's no climate entity.
   const commanding = entries.filter(([, entity]) => "command_topic" in entity);
-  assert.deepEqual(commanding.map(([, entity]) => entity.name), ["Mode", "Target", "Boost 30 min", "Boost 60 min", "End boost"]);
+  // No heating Boost buttons: a heating boost says its temperature and minutes, which a button can't.
+  assert.deepEqual(commanding.map(([, entity]) => entity.name), ["Mode", "Target", "End boost"]);
   assert.ok(commanding.every(([, entity]) => /^home\/house\/heating\/[a-z-]+\/set$/.test(entity.command_topic)));
   assert.ok(entries.every(([topic]) => !topic.includes("/climate/")));
   const states = (reading: Record<string, unknown> | null) =>
@@ -187,17 +188,26 @@ test("the controls: hot water has Mode, Boost and End boost, no Setpoint; a cont
   assert.deepEqual(controlSetTopics(water), ["home/house/hot-water/mode/set", "home/house/hot-water/boost/set", "home/house/hot-water/end-boost/set"]);
   const heat = {topicRoot: "home", area: "House", name: "heating" as const};
   assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", "off"), {ask: {mode: "off"}});
-  // The Setpoint changes the node's own setpoint; Heat and a heating Boost carry it; hot water's Boost only minutes.
+  // The Target changes the target; Heat carries Heat target; a heating Boost its own temperature and minutes, as JSON; hot water's Boost only minutes.
   assert.deepEqual(controlAsk(heat, "home/house/heating/target/set", "20.5"), {target: 20.5});
   assert.match(String((controlAsk(heat, "home/house/heating/target/set", "1") as {refused: string}).refused), /5 to 32 °C in half degrees/);
   assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", "heat", 21), {ask: {mode: "heat", setpointC: 21}});
-  assert.deepEqual(controlAsk(heat, "home/house/heating/boost/set", "30", 21), {ask: {boost: {minutes: 30, setpointC: 21}}});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/boost/set", '{"minutes": 30, "setpointC": 22}', 21), {ask: {boost: {minutes: 30, setpointC: 22}}});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/boost/set", {minutes: 360, setpointC: 5}), {ask: {boost: {minutes: 360, setpointC: 5}}});
+  // Never inferred: a bare number, either missing, out of range or a quarter degree is refused, naming what's needed.
+  const boostRefused = (payload: unknown) => String((controlAsk(heat, "home/house/heating/boost/set", payload, 21) as {refused?: string}).refused);
+  const needed = /a heating boost is JSON \{"minutes": 1 to 360, "setpointC": 5 to 32 °C in half degrees\}/;
+  for (const payload of ["30", 30, "", "warm", "[30, 22]", '{"minutes": 30}', '{"setpointC": 22}', '{"minutes": 0, "setpointC": 22}', '{"minutes": 361, "setpointC": 22}',
+    '{"minutes": 30.5, "setpointC": 22}', '{"minutes": "30", "setpointC": 22}', '{"minutes": 30, "setpointC": 22.25}', '{"minutes": 30, "setpointC": 33}', '{"minutes": 30, "setpointC": 4.5}']) {
+    assert.match(boostRefused(payload), needed, JSON.stringify(payload));
+  }
+  assert.match(boostRefused('{"minutes": 30}'), /setpointC missing/);
+  assert.match(boostRefused("{}"), /minutes and setpointC missing/);
   assert.deepEqual(controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/boost/set", "30", 21), {ask: {boost: {minutes: 30}}});
   assert.deepEqual(controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/mode/set", "heat", 21), {ask: {mode: "heat"}});
-  assert.deepEqual(controlAsk(heat, "home/house/heating/boost/set", "60"), {ask: {boost: {minutes: 60}}});
   assert.deepEqual(controlAsk(heat, "home/house/heating/end-boost/set", "PRESS"), {ask: {endBoost: true}});
   assert.match(String((controlAsk(heat, "home/house/heating/target/set", "warm") as {refused: string}).refused), /a target is 5 to 32 °C in half degrees, not "warm"/);
-  assert.match(String((controlAsk(heat, "home/house/heating/boost/set", "") as {refused: string}).refused), /whole number of minutes/);
+  assert.match(String((controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/boost/set", "") as {refused: string}).refused), /whole number of minutes/);
   // Hot water takes no setpoint: its topic isn't one of its controls.
   assert.equal(controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/target/set", "20"), null);
   // Newer than the last it gave, and than the time (a lost context starts no lower).
@@ -262,3 +272,58 @@ test("the Target: the real target now, by mode, never a receiver's 1 °C; changi
   assert.match(String((parseRequest({channel: "heat", id: "r", generation: 1, setpointC: 1}) as {refused: string}).refused), /5 to 32/);
 });
 
+
+test("Override: one state from the target and the node's own record; its target and end; Boost on only for a real boost", () => {
+  const nowMs = Date.parse("2026-12-24T10:00:00.000Z");
+  const schedule = {currentSetpointC: 20, nextSetpointC: 16, nextChangeAt: "2026-12-24T16:30:00.000Z", currentOff: false, nextOff: false};
+  const hold = {setpointC: 21, until: "2026-12-24T11:00:00.000Z", kind: "hold" as const};
+  const row = (reading: Record<string, unknown> | null, override: typeof hold | null = null, problem: boolean | null = false, channel: "heat" | "water" = "heat") =>
+    overrideNow(currentTarget(reading, schedule, override, nowMs), problem, channel);
+  // heat with the hold off: the schedule (auto).
+  assert.deepEqual(row({displayMode: "auto", mode: "heat", hold: false}), {state: "schedule", targetC: 20, endsAt: null});
+  // heat, hold on, minutes left: a hold made on the wall, ending in those minutes.
+  assert.deepEqual(row({displayMode: "heat", mode: "heat", hold: true, holdDurationMin: 45, setpointC: 22}),
+    {state: "hold", targetC: 22, endsAt: "2026-12-24T10:45:00.000Z"});
+  // heat, hold on, no minutes: manual heat, with no end.
+  assert.deepEqual(row({displayMode: "heat", mode: "heat", hold: true, holdDurationMin: null, setpointC: 19}), {state: "manual", targetC: 19, endsAt: null});
+  assert.deepEqual(row({displayMode: "heat", mode: "heat", hold: true, holdDurationMin: 0, setpointC: 19}).state, "manual");
+  // emergency_heating: a boost; its end from the minutes left, or null when those can't be read.
+  assert.deepEqual(row({displayMode: "heat", mode: "emergency_heating", boost: true, hold: true, boostMinutesLeft: 30, setpointC: 23}),
+    {state: "boost", targetC: 23, endsAt: "2026-12-24T10:30:00.000Z"});
+  assert.deepEqual(row({displayMode: "heat", mode: "emergency_heating", boost: true, hold: true, boostMinutesLeft: null, setpointC: 23}),
+    {state: "boost", targetC: 23, endsAt: null});
+  // emergency_heating the node asked for as a hold (its own record): a hold, with its target and end.
+  assert.deepEqual(row({displayMode: "heat", mode: "emergency_heating", boost: true, hold: true, boostMinutesLeft: null, setpointC: null}, hold),
+    {state: "hold", targetC: 21, endsAt: "2026-12-24T11:00:00.000Z"});
+  // off; no reading; a stale or offline receiver, or not yet known: unknown.
+  assert.deepEqual(row({displayMode: "off", mode: "off", targetOff: true}), {state: "off", targetC: null, endsAt: null});
+  assert.deepEqual(row(null), {state: "unknown", targetC: null, endsAt: null});
+  assert.deepEqual(row({displayMode: "auto", mode: "heat", hold: false}, null, true), {state: "unknown", targetC: null, endsAt: null});
+  assert.deepEqual(row({displayMode: "auto", mode: "heat", hold: false}, null, null).state, "unknown");
+  assert.deepEqual(row({displayMode: null, mode: "heat", hold: null, setpointC: 18}).state, "unknown");
+  // Hot water has no hold: heat with the hold on is manual, minutes or not.
+  assert.deepEqual(row({displayMode: "heat", mode: "heat", hold: true, holdDurationMin: 45}, null, false, "water").state, "manual");
+
+  // Published: Override, its attributes, Override ends; Boost on and its minutes only for a real boost.
+  const config = {topicRoot: "home", area: "House", name: "heating" as const, label: "Heating", publishState: true, discovery: true,
+    discoveryPrefix: "homeassistant", nodeId: "h1", idScheme: "node" as const};
+  const published = (reading: Record<string, unknown> | null, override: typeof hold | null = null) => Object.fromEntries(heatingStateOutputs(config,
+    shownReport({reading, online: true, lastReportedAt: new Date(nowMs).toISOString(), scheduled: schedule, override}, nowMs, 0))
+    .filter(({topic}) => /\/(override|override-ends|boost|boost-minutes-left)\/|\/override\/attributes$/.test(topic)).map(({topic, payload}) => [topic.split("/").slice(3).join("/"), payload]));
+  const nodeHold = {displayMode: "heat", mode: "emergency_heating", boost: true, hold: true, boostMinutesLeft: 60, setpointC: 21};
+  assert.deepEqual(published(nodeHold, hold), {"boost/state": "OFF", "boost-minutes-left/state": "None", "override/state": "hold",
+    "override/attributes": JSON.stringify({target_c: 21, ends_at: "2026-12-24T11:00:00.000Z"}), "override-ends/state": "2026-12-24T11:00:00.000Z"});
+  assert.deepEqual(published(nodeHold), {"boost/state": "ON", "boost-minutes-left/state": "60", "override/state": "boost",
+    "override/attributes": JSON.stringify({target_c: 21, ends_at: "2026-12-24T11:00:00.000Z"}), "override-ends/state": "2026-12-24T11:00:00.000Z"});
+  assert.deepEqual(published(null), {"boost/state": "None", "boost-minutes-left/state": "None", "override/state": "unknown",
+    "override/attributes": JSON.stringify({target_c: null, ends_at: null}), "override-ends/state": "None"});
+  // Announced for both channels, always: hot water's without hold.
+  for (const [channel, options] of [["heating", ["schedule", "manual", "hold", "boost", "off", "unknown"]], ["hot-water", ["schedule", "manual", "boost", "off", "unknown"]]] as const) {
+    const entities = heatingDiscovery({...config, name: channel, label: channel}).map(({payload}) => JSON.parse(payload));
+    const override = entities.find((entity) => entity.name === "Override");
+    const ends = entities.find((entity) => entity.name === "Override ends");
+    assert.deepEqual([override?.device_class, override?.options, override?.state_topic, override?.json_attributes_topic],
+      ["enum", options, `home/house/${channel}/override/state`, `home/house/${channel}/override/attributes`]);
+    assert.deepEqual([ends?.device_class, ends?.state_topic], ["timestamp", `home/house/${channel}/override-ends/state`]);
+  }
+});

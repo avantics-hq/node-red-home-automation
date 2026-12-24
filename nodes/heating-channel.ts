@@ -35,13 +35,14 @@ import {
   type HeatingPublishingConfig
 } from "../lib/heating-reporting";
 import {publishingChoice} from "../lib/home-assistant-setting";
-import {commandFromResult, commandStatus, controlAsk, controlSetTopics, ownRequest, restoreCommand} from "../lib/heating-controls";
+import {commandFromResult, commandStatus, controlAsk, controlSetTopics, ownRequest, removedControlTopics, restoreCommand} from "../lib/heating-controls";
 import {heatTargetSetting, heatTo, targetChange, targetStatus} from "../lib/heating-target";
 import {FROST_ROOM_MAX_AGE_MS, asked, dryRunSetting, frostBelowSetting, frostStep, frostTemperature, hygienePolicySetting, hygieneStep, policyTraces, restorePolicy,
   type HygieneSettings, type PolicyState} from "../lib/heating-policies";
 import type {TraceEntry} from "../lib/bounded-trace";
 import type {HeatingAsk, HeatingChannel, HeatingResult} from "../lib/heating-requests";
-import {publishesState} from "../lib/publishing-node";
+import {publishesDiscovery, publishesState} from "../lib/publishing-node";
+import {retainedClears} from "../lib/retained-topics";
 import {optionalChoiceSetting} from "../lib/settings";
 import {publishingArea} from "../lib/topic-names";
 import {formatClock} from "../lib/wall-clock";
@@ -188,7 +189,8 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       const lifecycle = publishingSide(RED, node, broker, {
         retainedTopics: () => heatingRetainedTopics(publishing),
         possible: {owner: publishing, topics: () => publishesState(publishing) ? heatingRetainedTopics({...publishing, publishState: true, discovery: true}) : []},
-        starting: () => heatingStartingOutputs(publishing, shownNow()),
+        // With discovery, the heating's old Boost buttons are cleared as it starts, under either ID scheme.
+        starting: () => [...heatingStartingOutputs(publishing, shownNow()), ...(publishesDiscovery(publishing) ? retainedClears(removedControlTopics(publishing)) : [])],
         stopping: () => heatingStoppingOutputs(publishing),
         startupMessage: {source: "startup"},
         statusTopic: publishing.discovery ? publishing.discoveryPrefix + "/status" : null,
@@ -388,7 +390,8 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         // A Target change: a request by mode, or refused (heating off, no end known).
         const asked = "target" in control ? targetChange(control.target, shown.target, shown.rates.scheduled, Date.now()) : control;
         if ("refused" in asked) {
-          tell("control-refused", `a ${spec.label.toLowerCase()} control was refused: ${asked.refused}`, "control refused", {topic: msg.topic});
+          // Once per deploy for each control: a refused Boost never hides a refused Mode.
+          tell(`control-refused:${msg.topic}`, `a ${spec.label.toLowerCase()} control was refused: ${asked.refused}`, "control refused", {topic: msg.topic});
           return true;
         }
         const ask = asked.ask;

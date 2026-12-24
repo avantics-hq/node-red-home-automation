@@ -8,12 +8,16 @@
 // result comes back with the receiver's readings and is shown.
 
 import type {TraceEntry} from "./bounded-trace";
+import {discoveryEntity} from "./ha-discovery";
 import {discoveryEntry, type PublishingDevice, type RetainedText} from "./publishing-node";
 import {homeTopic} from "./topic-names";
 import {describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingOrigin, type HeatingResult} from "./heating-requests";
 
-// The Boost buttons, in minutes.
+// The hot water's Boost buttons, in minutes. The heating has none: a button
+// sends a fixed payload, and a heating boost needs its temperature too.
 export const BOOST_BUTTONS = [30, 60] as const;
+// The longest boost: a receiver boosts no longer.
+export const BOOST_MAX_MINUTES = 360;
 const END_BOOST_PRESS = "PRESS";
 
 interface ControlsConfig {
@@ -55,7 +59,7 @@ export function controlEntries(config: Parameters<typeof discoveryEntry>[0] & Co
       state_topic: targetStateTopic(config),
       command_topic: targetSetTopic(config)
     }})] : []),
-    ...BOOST_BUTTONS.map((minutes) => discoveryEntry(config, device, availability, {component: "button", id: `${id}_boost_${minutes}`, name: `Boost ${minutes} min`, fields: {
+    ...(config.name === "heating" ? [] : BOOST_BUTTONS).map((minutes) => discoveryEntry(config, device, availability, {component: "button", id: `${id}_boost_${minutes}`, name: `Boost ${minutes} min`, fields: {
       icon: "mdi:fire",
       command_topic: boostSetTopic(config),
       payload_press: String(minutes)
@@ -66,6 +70,13 @@ export function controlEntries(config: Parameters<typeof discoveryEntry>[0] & Co
       payload_press: END_BOOST_PRESS
     }})
   ];
+}
+
+// The heating's Boost buttons it no longer announces: cleared as it starts,
+// whatever it recorded publishing (a store may have been lost).
+export function removedControlTopics(config: Parameters<typeof discoveryEntry>[0] & ControlsConfig): string[] {
+  if (config.name !== "heating") return [];
+  return BOOST_BUTTONS.map((minutes) => discoveryEntity(config, "button", `heating_boost_${minutes}`).topic);
 }
 
 // The last request the node knows of, from its controls or anyone's, and
@@ -89,8 +100,8 @@ export function restoreCommand(saved: unknown): CommandRecord | null {
 }
 
 // A control's set message as a request, or why it can't be one.
-// heatC: what Heat and a heating Boost heat to (lib/heating-target.ts
-// heatTo); the Target control is a change of target ({target}), which the
+// heatC: what Heat heats to (lib/heating-target.ts heatTo); a heating
+// Boost says its own temperature and minutes, as JSON; the Target control is a change of target ({target}), which the
 // node turns into a request by mode. Hot water has no target (its
 // receiver's is fixed).
 export function controlAsk(config: ControlsConfig, setTopic: string, payload: unknown, heatC: number | null = null):
@@ -106,12 +117,37 @@ export function controlAsk(config: ControlsConfig, setTopic: string, payload: un
     return text !== "" && halfDegrees(value) ? {target: value} : {refused: `a target is 5 to 32 °C in half degrees, not ${JSON.stringify(text)}`};
   }
   if (setTopic === boostSetTopic(config)) {
+    if (config.name === "heating") return heatingBoost(payload);
     const minutes = Number(text);
     if (text === "" || !Number.isInteger(minutes)) return {refused: `a boost is a whole number of minutes, not ${JSON.stringify(text)}`};
-    return {ask: {boost: heating ? {minutes, setpointC: heatC!} : {minutes}}};
+    return {ask: {boost: {minutes}}};
   }
   if (setTopic === endBoostSetTopic(config)) return {ask: {endBoost: true}};
   return null;
+}
+
+// A heating boost: {"minutes": 1 to 360, "setpointC": a target in half
+// degrees}, both needed. Never a bare number: what it would heat to isn't said.
+const HEATING_BOOST = `a heating boost is JSON {"minutes": 1 to ${BOOST_MAX_MINUTES}, "setpointC": 5 to 32 °C in half degrees}`;
+function heatingBoost(payload: unknown): {ask: HeatingAsk} | {refused: string} {
+  let value: unknown = payload;
+  if (typeof payload === "string") {
+    try {
+      value = JSON.parse(payload);
+    } catch {
+      value = payload;
+    }
+  }
+  const said = typeof payload === "string" ? payload.trim() : JSON.stringify(payload) ?? String(payload);
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {refused: `${HEATING_BOOST}, not ${JSON.stringify(said)}`};
+  const {minutes, setpointC} = value as {minutes?: unknown; setpointC?: unknown};
+  const missing = [minutes === undefined ? "minutes" : "", setpointC === undefined ? "setpointC" : ""].filter(Boolean);
+  if (missing.length) return {refused: `${HEATING_BOOST}: ${missing.join(" and ")} missing`};
+  if (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 1 || minutes > BOOST_MAX_MINUTES) {
+    return {refused: `${HEATING_BOOST}: minutes ${JSON.stringify(minutes)} isn't one`};
+  }
+  if (typeof setpointC !== "number" || !halfDegrees(setpointC)) return {refused: `${HEATING_BOOST}: setpointC ${JSON.stringify(setpointC)} isn't one`};
+  return {ask: {boost: {minutes, setpointC}}};
 }
 
 // A request of the node's own: a generation newer than any it gave

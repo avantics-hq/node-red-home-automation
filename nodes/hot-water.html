@@ -134,7 +134,10 @@
     climate entity. Also, read-only:
     <code>mode/state</code>, <code>boost/state</code> and <code>boost-minutes-left/state</code>, as a <b>Mode</b> sensor
     (auto, heat or off), a <b>Boost</b> binary sensor and a <b>Boost minutes left</b> sensor; each <code>None</code>
-    (unknown) while the receiver hasn't said. And a <b>Cylinder temperature</b> sensor (°C), on <code>cylinder-temperature/state</code>: <code>None</code> until the
+    (unknown) while the receiver hasn't said. <b>Override</b> (<code>override/state</code>: <code>schedule</code>,
+    <code>manual</code>, <code>boost</code>, <code>off</code> or <code>unknown</code>; hot water has no hold, so heat is manual),
+    with <code>target_c</code> and <code>ends_at</code> attributes on <code>override/attributes</code>, and <b>Override ends</b>
+    (<code>override-ends/state</code>, <code>None</code> when not known), always announced. And a <b>Cylinder temperature</b> sensor (°C), on <code>cylinder-temperature/state</code>: <code>None</code> until the
     probe's first reading.</p>
   <h3>Ready at</h3>
   <p>Empty by default: no readiness is said. Set it (20 to 80 °C) and, with a cylinder probe, it says when the hot water will be
