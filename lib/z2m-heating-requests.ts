@@ -40,7 +40,7 @@ import {isObject, type MqttPublication} from "./mqtt-message";
 import {judgeReading, readingFreshness, requestArrival, sendOperation, settledReading, tickRequest, type RequestSlot, type RequestTiming} from "./request-core";
 import type {TraceEntry} from "./bounded-trace";
 import {CHANNELS, displayedMode, neutralTarget, type ChannelReading} from "./z2m-heating";
-import {SETPOINT_NOT_KEPT, askKey, askKind, describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingMode, type AskKind, type HeatingOrigin, type HeatingRequest, type HeatingResult, type RequestOutcomeName} from "./heating-requests";
+import {SETPOINT_NOT_KEPT, askKey, askKind, describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingMode, type AskKind, type HeatingOrigin, type HeatingRequest, type HeatingResult, type HeatingThen, type RequestOutcomeName} from "./heating-requests";
 
 // Read back every 5 s; a send not confirmed in 30 s is sent again, 3 times in all, then failed.
 export const REQUEST_TIMING: RequestTiming = {confirmationTimeoutMs: 30_000, pollMs: 5_000, maxAttempts: 3};
@@ -200,12 +200,27 @@ export function writeFor(request: HeatingRequest, reading: ChannelReading | null
   }
   if (reading && reading.mode !== null && reading.mode !== "emergency_heating") return {refused: "there's no boost to end"};
   if (!beforeBoost) return {refused: "its mode before the boost isn't known: ask for a mode instead"};
-  if (beforeBoost.mode === "heat" && channel === "heat") {
-    const setpointC = heatSetpoint(undefined, beforeBoost.setpointC);
-    if (setpointC === null) return {refused: "its setpoint before the boost isn't known: ask for mode heat with a setpoint instead"};
-    return modeWrite(channel, "heat", setpointC);
-  }
-  return modeWrite(channel, beforeBoost.mode, null);
+  const after = afterBoost(channel, beforeBoost);
+  if (!after) return {refused: "its setpoint before the boost isn't known: ask for mode heat with a setpoint instead"};
+  return modeWrite(channel, after.mode, after.setpointC);
+}
+
+// What ending a boost goes back to: its mode before the boost, and on the
+// heat channel heat's setpoint; null when that isn't known (ending it is
+// then refused). A hold is written as a boost, so it ends the same way.
+export function afterBoost(channel: HeatingChannel, beforeBoost: RequestState["beforeBoost"][HeatingChannel]): {mode: HeatingMode; setpointC: number | null} | null {
+  if (!beforeBoost) return null;
+  if (beforeBoost.mode !== "heat" || channel !== "heat") return {mode: beforeBoost.mode, setpointC: null};
+  return halfDegrees(beforeBoost.setpointC) ? {mode: "heat", setpointC: beforeBoost.setpointC} : null;
+}
+
+// A reading's thenMode and thenSetpointC: while it boosts, what ending the
+// boost goes back to (afterBoost); otherwise, or not known, null. Ending a
+// boost here means End boost; what this receiver does when a boost it was
+// written runs out on its own isn't assumed.
+export function thenOf(state: RequestState, channel: HeatingChannel, boosting: boolean | null): HeatingThen {
+  const after = boosting === true ? afterBoost(channel, state.beforeBoost[channel]) : null;
+  return {thenMode: after?.mode ?? null, thenSetpointC: after?.setpointC ?? null};
 }
 
 // Whether a read-back shows what was asked. The setpointC-only request

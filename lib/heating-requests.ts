@@ -181,6 +181,15 @@ export interface HeatingTarget {
   targetOff: boolean | null;
 }
 
+// What follows a boost, in a reading: the mode ending it goes back to, and
+// on the heat channel heat's setpoint (null for auto, off and hot water).
+// Both null while the channel isn't boosting, or when that isn't known. A
+// hold a receiver carries out as a boost is followed the same way.
+export interface HeatingThen {
+  thenMode: HeatingMode | null;
+  thenSetpointC: number | null;
+}
+
 // A channel's 7-day schedule, read-only: whose plan it is ("receiver": the
 // receiver's own; "node": a later plan kept in Node-RED, the same shape), each
 // day Monday first, and when it was last read. Each step lasts until the

@@ -422,8 +422,8 @@ test("heating and hot water from a zigbee2mqtt heating node: readings passed on,
   assert.deepEqual(water.statuses.at(-1), {fill: "green", shape: "dot", text: "off (auto) · reported 12:00"});
   // Passed on: the heating's readings, and the hot water's mode and on or off only.
   const out = (node: RuntimeNode) => (passedOn.get(node)! as Array<{heating: Record<string, unknown>}>).map(({heating: reading}) => reading);
-  assert.deepEqual(out(heating).at(-1), {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, targetOff: false, mode: "heat", running: true, hold: null, holdDurationMin: null, displayMode: null, boost: false, boostMinutesLeft: null, observedAt: new Date(2026, 11, 20, 12, 0).toISOString()});
-  assert.deepEqual(out(water).at(-1), {kind: "observed", channel: "water", mode: "auto", running: false, hold: null, holdDurationMin: null, displayMode: null, boost: false, boostMinutesLeft: null, observedAt: new Date(2026, 11, 20, 12, 0).toISOString(),
+  assert.deepEqual(out(heating).at(-1), {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, targetOff: false, mode: "heat", running: true, hold: null, holdDurationMin: null, displayMode: null, boost: false, boostMinutesLeft: null, thenMode: null, thenSetpointC: null, observedAt: new Date(2026, 11, 20, 12, 0).toISOString()});
+  assert.deepEqual(out(water).at(-1), {kind: "observed", channel: "water", mode: "auto", running: false, hold: null, holdDurationMin: null, displayMode: null, boost: false, boostMinutesLeft: null, thenMode: null, thenSetpointC: null, observedAt: new Date(2026, 11, 20, 12, 0).toISOString(),
     cylinderTemperatureC: null, cylinderObservedAt: null, cylinderAvailable: null});
   // Five minutes on, the same report: nothing passed on, but Last reported moves.
   t.mock.timers.setTime(new Date(2026, 11, 20, 12, 5).getTime());
@@ -1359,8 +1359,9 @@ test("the heating node ends its own boost or hold the receiver didn't keep, once
   const reading = (fields: Record<string, unknown>) => ({heating: {kind: "observed", channel: "heat", temperatureC: 18, running: false, mode: "heat", hold: false,
     holdDurationMin: 0, displayMode: "auto", boost: false, boostMinutesLeft: null, setpointC: null, targetOff: true, observedAt: new Date().toISOString(), lastSeenAt: null,
     ...fields}});
+  // Boosting from auto, as the device node says: auto follows.
   const boosting = (setpointC: number | null) => reading({mode: "emergency_heating", hold: true, holdDurationMin: 30, displayMode: "heat", boost: true, boostMinutesLeft: 30,
-    setpointC, targetOff: setpointC === null});
+    setpointC, targetOff: setpointC === null, thenMode: "auto", thenSetpointC: null});
   const setup = async (id: string) => {
     const broker = fakeBroker();
     builtNodes.set(`broker-${id}`, broker);
@@ -1424,7 +1425,8 @@ test("the heating node ends its own boost or hold the receiver didn't keep, once
     // A person turns the wall thermostat to 23 °C during it: theirs, shown as read, never ended.
     await b.sendAll(boosting(23));
     assert.equal(b.requests().filter((request) => "endBoost" in request).length, 0, "a person's change: not ended");
-    assert.deepEqual([b.override()["override/state"], JSON.parse(b.override()["override/attributes"]!).target_c], ["hold" in own ? "hold" : "boost", 23]);
+    const {target_c, then_mode, then_target_c} = JSON.parse(b.override()["override/attributes"]!);
+    assert.deepEqual([b.override()["override/state"], target_c, then_mode, then_target_c], ["hold" in own ? "hold" : "boost", 23, "auto", null]);
     // Back to the schedule's off: not kept, ended.
     await b.sendAll(boosting(null));
     assert.deepEqual(b.requests().filter((request) => "endBoost" in request).map(({origin, reason}) => [origin, reason]), [["node", "setpoint-not-kept"]]);

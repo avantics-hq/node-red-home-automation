@@ -34,6 +34,8 @@ function runner() {
 const noHold = {hold: null, holdDurationMin: null, displayMode: null, boostMinutesLeft: null};
 // And the one added in 7.7, when Zigbee2MQTT doesn't send last_seen.
 const notSeen = {lastSeenAt: null};
+// And what follows a boost, added in 8.3: null while not boosting.
+const notBoosting = {thenMode: null, thenSetpointC: null};
 
 test("heating receiver settings: its friendly name, no default; the base topic zigbee2mqtt unless changed", () => {
   assert.deepEqual(normaliseZ2mHeatingConfig({friendlyName: " boiler "}), {baseTopic: "zigbee2mqtt", friendlyName: "boiler"});
@@ -76,9 +78,9 @@ test("reports become each channel's reading: heat and water apart, on change and
     system_mode_water: "auto", running_state_water: "idle", linkquality: 80}));
   assert.deepEqual(result.readings, [
     {kind: "observed", channel: "heat", temperatureC: 19.5, setpointC: 20, targetOff: false, mode: "heat", running: true, observedAt: at(0).toISOString(),
-      ...noHold, ...notSeen, boost: false},
+      ...noHold, ...notSeen, ...notBoosting, boost: false},
     {kind: "observed", channel: "water", temperatureC: null, setpointC: null, targetOff: null, mode: "auto", running: false, observedAt: at(0).toISOString(),
-      ...noHold, ...notSeen, boost: false}
+      ...noHold, ...notSeen, ...notBoosting, boost: false}
   ]);
   // The same again: nothing new, but it reported. Only the heat changes: only heat.
   assert.deepEqual(run(5, report({local_temperature_heat: 19.5, running_state_heat: "heat"})).readings, [{kind: "reported", channel: "heat", observedAt: at(5).toISOString(), ...notSeen}]);

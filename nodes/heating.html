@@ -88,9 +88,10 @@
     A reading from the other output is refused, and anything else: its status says so, with a warning once per deploy.</p>
   <h3>Output</h3>
   <p><code>msg.heating = {kind: "observed", channel: "heat", temperatureC, setpointC, targetOff, mode, running, hold, holdDurationMin, displayMode, boost,
-    boostMinutesLeft, observedAt}</code> on each change: <code>hold</code> and <code>holdDurationMin</code>, as the receiver
+    boostMinutesLeft, thenMode, thenSetpointC, observedAt}</code> on each change: <code>hold</code> and <code>holdDurationMin</code>, as the receiver
     reports them, and <code>displayMode</code> (<code>auto</code>, <code>heat</code> or <code>off</code>, as the receiver's own
-    app shows it), <code>boost</code> and <code>boostMinutesLeft</code>: see the zigbee2mqtt heating node. <code>mode</code> stays
+    app shows it), <code>boost</code>, <code>boostMinutesLeft</code>, and <code>thenMode</code> and <code>thenSetpointC</code>
+    (what ending a boost goes back to): see the zigbee2mqtt heating node. <code>mode</code> stays
     the receiver's own. And its
     availability, <code>{kind: "availability", channel: "heat", online, observedAt}</code>. <code>msg.payload</code> is
     <code>running</code> (or <code>online</code>).</p>
@@ -147,7 +148,10 @@
     <code>schedule</code> (auto), <code>manual</code> (heat with no end), <code>hold</code> (a hold to a time: the node's own,
     or one made on the receiver, heat with the hold on and minutes left), <code>boost</code>, <code>off</code>, or
     <code>unknown</code> (no reading, or its reporting a problem). Its attributes (<code>override/attributes</code>):
-    <code>target_c</code> and <code>ends_at</code>, <code>null</code> when not known. <b>Override ends</b>
+    <code>target_c</code> and <code>ends_at</code>, and, for a hold or boost, what follows it: <code>then_mode</code>
+    (<code>auto</code>, the schedule; <code>heat</code>; or <code>off</code>), the mode ending it goes back to, and
+    <code>then_target_c</code>, heat's target; each <code>null</code> when not known. A hold the node asked for ends the
+    same way as a boost (from auto, back to the schedule); what follows a hold made on the receiver isn't known. <b>Override ends</b>
     (<code>override-ends/state</code>): a timestamp, <code>None</code> when the end can't be read. Both always announced.</p>
   <p><b>Calling for heat</b> (<code>calling/state</code>, a binary sensor): <code>ON</code> while the receiver's heating runs,
     <code>OFF</code> while idle. <b>Room temperature</b> (<code>room-temperature/state</code>, °C to one decimal): the room

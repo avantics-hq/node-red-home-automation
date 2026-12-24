@@ -29,8 +29,8 @@
 import type {TraceEntry} from "./bounded-trace";
 import {isObject, parsedPayload, type MqttPublication} from "./mqtt-message";
 import {mergeSchedule, restoreSchedule, scheduledNow, weekSteps, type ScheduleByDay, type ScheduleNow} from "./weekly-schedule";
-import {CHANNELS, parseRequest, requestOrigin, type HeatingChannel, type HeatingResult, type HeatingTarget, type HeatingWeek} from "./heating-requests";
-import {dropOverdue, heardChannel, restoreRequestState, takeRequest, tickRequests, type RequestState} from "./z2m-heating-requests";
+import {CHANNELS, parseRequest, requestOrigin, type HeatingChannel, type HeatingResult, type HeatingTarget, type HeatingThen, type HeatingWeek} from "./heating-requests";
+import {dropOverdue, heardChannel, restoreRequestState, takeRequest, thenOf, tickRequests, type RequestState} from "./z2m-heating-requests";
 
 // Its channels, as the heating request contract names them.
 export {CHANNELS, type HeatingChannel};
@@ -218,9 +218,10 @@ export interface Z2mHeatingState extends RequestState {
 }
 
 // lastSeenAt: when Zigbee2MQTT last heard the device (its last_seen), or
-// null when it doesn't say.
+// null when it doesn't say. thenMode and thenSetpointC: while it boosts,
+// what End boost goes back to (lib/z2m-heating-requests.ts thenOf).
 export type HeatingReading =
-  | ({kind: "observed"; channel: HeatingChannel; observedAt: string; lastSeenAt: string | null} & ChannelReading & HeatingTarget & DisplayedMode)
+  | ({kind: "observed"; channel: HeatingChannel; observedAt: string; lastSeenAt: string | null} & ChannelReading & HeatingTarget & DisplayedMode & HeatingThen)
   // A report that changed nothing: it still says the receiver is reporting.
   | {kind: "reported"; channel: HeatingChannel; observedAt: string; lastSeenAt: string | null}
   | {kind: "availability"; channel: HeatingChannel; online: boolean; observedAt: string}
@@ -453,8 +454,12 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
         heardChannel(state, channel, reading, at);
         const fresh = !state.sentSinceStart.includes(channel);
         if (fresh || !sameReading(before, reading)) {
-          // Its target as the contract has it: off, not 1 °C.
-          readings.push({kind: "observed", channel, ...reading, ...neutralTarget(reading.setpointC), ...displayedMode(reading), observedAt, lastSeenAt});
+          // Its target as the contract has it: off, not 1 °C. What follows a
+          // boost can't change while it boosts (its mode before is kept only
+          // while not boosting), so it's sent with the reading that starts one.
+          const shown = displayedMode(reading);
+          readings.push({kind: "observed", channel, ...reading, ...neutralTarget(reading.setpointC), ...shown, ...thenOf(state, channel, shown.boost),
+            observedAt, lastSeenAt});
           if (fresh) state.sentSinceStart = [...state.sentSinceStart, channel];
           trace("reading", fresh ? "first" : "changed", null, {channel, ...reading});
         } else {

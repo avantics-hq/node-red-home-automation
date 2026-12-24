@@ -154,23 +154,35 @@ export const HOLD_MAX_MINUTES = 360;
 // the node's own record telling its hold from a boost. Hot water has no
 // hold: its heat with the hold on is manual. Unknown with no reading, or
 // while reporting is a problem (stale or offline).
+// What follows a hold or boost: the mode ending it goes back to, and heat's
+// target, as the device node's reading says (thenMode, thenSetpointC); null
+// when that isn't known, or nothing is timed. A hold the node asked for is
+// carried out as a boost, so it's followed the same way: from auto, by the
+// schedule. A hold made on the receiver itself (heat with the hold on and
+// minutes left) isn't a boost, and what follows it isn't known: null.
 export type OverrideState = "schedule" | "manual" | "hold" | "boost" | "off" | "unknown";
 
 export interface OverrideNow {
   state: OverrideState;
   targetC: number | null;
   endsAt: string | null;
+  thenMode: "auto" | "heat" | "off" | null;
+  thenTargetC: number | null;
 }
 
-export function overrideNow(target: TargetNow, problem: boolean | null, channel: "heat" | "water"): OverrideNow {
-  const unknown: OverrideNow = {state: "unknown", targetC: null, endsAt: null};
+export function overrideNow(target: TargetNow, problem: boolean | null, channel: "heat" | "water",
+  reading: {thenMode?: unknown; thenSetpointC?: unknown} | null): OverrideNow {
+  const unknown: OverrideNow = {state: "unknown", targetC: null, endsAt: null, thenMode: null, thenTargetC: null};
   if (problem !== false) return unknown;
   const source = target.source;
   const state: OverrideState | null = source === "schedule" ? "schedule" : source === "heat" ? "manual" : source === "off" ? "off"
     : source === "boost" ? "boost" : source === "hold" ? (channel === "water" ? "manual" : "hold") : null;
   if (!state) return unknown;
   const timed = state === "hold" || state === "boost";
-  return {state, targetC: state === "off" ? null : target.setpointC, endsAt: timed ? target.until : null};
+  const then = reading?.thenMode;
+  const thenMode = timed && (then === "auto" || then === "heat" || then === "off") ? then : null;
+  return {state, targetC: state === "off" ? null : target.setpointC, endsAt: timed ? target.until : null,
+    thenMode, thenTargetC: thenMode === "heat" ? number(reading?.thenSetpointC) : null};
 }
 
 // What Heat and the heating Boost heat to: the current target if there is
