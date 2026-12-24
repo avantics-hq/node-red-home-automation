@@ -1516,3 +1516,23 @@ test("Last request: each channel's last request and its outcome, retained, for a
   assert.ok(heatingRetainedTopics({topicRoot: "home", area: "House", name: "heating", label: "Heating", publishState: true, discovery: true,
     discoveryPrefix: "homeassistant", nodeId: "heating-last", idScheme: "node"}).includes("home/house/heating/request/state"));
 });
+
+test("the week through the heating node: a schedule reading's week is kept and published on schedule/state, retained; None before (8.2)", async (t) => {
+  const broker = fakeBroker();
+  builtNodes.set("broker-week", broker);
+  const heating = new (runtime(registerHeating).Constructor)({id: "heating-week", area: "House", homeAssistant: "discovery", broker: "broker-week"});
+  t.after(() => close(heating));
+  assert.deepEqual(heating.errors, []);
+  broker.connect();
+  await settle();
+  const published = () => broker.published.filter(({topic}) => topic === "home/house/heating/schedule/state").at(-1);
+  assert.deepEqual([published()?.payload, published()?.retain], ["None", true]);
+  const day = (name: string) => ({day: name, steps: [{from: "00:00", setpointC: null, off: true}, {from: "06:30", setpointC: 20, off: false}]});
+  const week = {source: "receiver", days: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].map(day), readAt: "2026-12-24T11:59:00.000Z"};
+  await receive(heating, {heating: {kind: "schedule", channel: "heat", currentSetpointC: 20, nextSetpointC: null, nextChangeAt: null, currentOff: false, nextOff: null,
+    week, observedAt: "2026-12-24T11:59:00.000Z"}});
+  assert.deepEqual(JSON.parse(published()!.payload), week);
+  // A reading after: still kept, not dropped from the node's state.
+  await receive(heating, {heating: {kind: "reported", channel: "heat", observedAt: new Date().toISOString(), lastSeenAt: null}});
+  assert.deepEqual(JSON.parse(published()!.payload), week);
+});

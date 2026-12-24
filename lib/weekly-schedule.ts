@@ -5,7 +5,8 @@
 // the next change. Neutral: a device node turns its receiver's own schedule
 // into this (lib/z2m-heating.ts for Zigbee2MQTT's weekly_schedule).
 
-import {localDate, localInstant} from "./wall-clock";
+import {WEEK_DAYS, type HeatingWeek, type WeekStep} from "./heating-requests";
+import {formatClock, localDate, localInstant} from "./wall-clock";
 
 export const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 
@@ -70,4 +71,26 @@ export function scheduleRecheckAt(byDay: ScheduleByDay, nowMs: number): number |
   const midnight = localInstant(localDate(nowMs), 0, 1).getTime();
   const next = scheduledNow(byDay, nowMs).nextChangeAt;
   return next ? Math.min(Date.parse(next), midnight) : midnight;
+}
+
+// The whole week as steps, Monday first (lib/heating-requests.ts
+// HeatingWeek's days): each day starts at "00:00" with what the day before
+// ended on, then its own changes; a day with none of its own is that carried
+// value all day. step: how a setpoint reads for its channel (off, or its
+// setpoint). null until every day has been read, or with no change at all.
+export function weekSteps(byDay: ScheduleByDay, step: (setpointC: number) => Omit<WeekStep, "from">): HeatingWeek["days"] | null {
+  if (!WEEK_DAYS.every((day) => Array.isArray(byDay[day]))) return null;
+  if (WEEK_DAYS.every((day) => !byDay[day]!.length)) return null;
+  // What each day ends on: its last change, or (none of its own) what it carried in.
+  const endsOn: Array<number | null> = WEEK_DAYS.map((day) => byDay[day]!.at(-1)?.setpointC ?? null);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let index = 0; index < 7; index++) if (endsOn[index] === null) endsOn[index] = endsOn[(index + 6) % 7]!;
+  }
+  return WEEK_DAYS.map((day, index) => {
+    const changes = byDay[day]!;
+    const carried = endsOn[(index + 6) % 7]!;
+    const steps: WeekStep[] = changes[0]?.minute === 0 ? [] : [{from: "00:00", ...step(carried)}];
+    for (const change of changes) steps.push({from: formatClock(change.minute), ...step(change.setpointC)});
+    return {day, steps};
+  });
 }

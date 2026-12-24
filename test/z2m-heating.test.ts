@@ -2,7 +2,8 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {duration, heatingStatus, normaliseZ2mHeatingConfig, readableProperties, parseWeeklySchedule, reportingSummary, transitionZ2mHeating, type Z2mHeatingEvent, type Z2mHeatingState, displayedMode} from "../lib/z2m-heating";
+import {duration, heatingStatus, normaliseZ2mHeatingConfig, readableProperties, parseWeeklySchedule, reportingSummary, transitionZ2mHeating, type Z2mHeatingEvent, type Z2mHeatingState, displayedMode, weekOf} from "../lib/z2m-heating";
+import {restoreWeek} from "../lib/heating-requests";
 
 const config = normaliseZ2mHeatingConfig({baseTopic: "z2m", friendlyName: "boiler/receiver"});
 const at = (minutes: number) => new Date(Date.UTC(2026, 11, 20, 12, 0) + minutes * 60_000);
@@ -185,7 +186,8 @@ test("the weekly schedule, as Zigbee2MQTT reports it: kept per day, and a neutra
   const schedule = {days: ["Sunday"], transitions: [{heating_setpoint: 21, time: 390}, {heating_setpoint: 16, time: 1320}, {heating_setpoint: 19, time: 1020}]};
   let result = run(1, report({weekly_schedule_heat: schedule}));
   const said = (readings: typeof result.readings) => readings.filter((reading) => reading.kind === "schedule");
-  assert.deepEqual(said(result.readings), [{kind: "schedule", channel: "heat", currentSetpointC: 21, nextSetpointC: 19, nextChangeAt: "2026-12-20T17:00:00.000Z", currentOff: false, nextOff: false, observedAt: at(1).toISOString()}]);
+  assert.deepEqual(said(result.readings), [{kind: "schedule", channel: "heat", currentSetpointC: 21, nextSetpointC: 19, nextChangeAt: "2026-12-20T17:00:00.000Z", currentOff: false, nextOff: false,
+    week: null, observedAt: at(1).toISOString()}]);
   // The same again: nothing new to say.
   assert.deepEqual(said(run(2, report({weekly_schedule_heat: schedule})).readings), []);
   // Its own timer at 17:00: 19 °C now.
@@ -214,4 +216,46 @@ test("a receiver's 1 °C is its off: readings and its schedule say target off wi
   const said = run(4, report({weekly_schedule_heat: schedule})).readings.filter((reading) => reading.kind === "schedule");
   assert.deepEqual(said.map(({currentSetpointC, currentOff, nextSetpointC, nextOff, nextChangeAt}) => ({currentSetpointC, currentOff, nextSetpointC, nextOff, nextChangeAt})),
     [{currentSetpointC: null, currentOff: true, nextSetpointC: 20, nextOff: false, nextChangeAt: "2026-12-20T17:00:00.000Z"}]);
+});
+
+test("the whole week, read-only: Monday first, every day from 00:00 carried over, off not 1 °C; none until every day is read; hot water on or off", (t) => {
+  const before = process.env.TZ;
+  process.env.TZ = "Europe/London";
+  t.after(() => { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; });
+  const run = runner();
+  run(0, devices([climate("heat")]));
+  const weekSaid = (result: ReturnType<ReturnType<typeof runner>>, channel = "heat") =>
+    result.readings.filter((reading) => reading.kind === "schedule" && reading.channel === channel).map((reading) => (reading as {week: unknown}).week).at(-1);
+  // Weekdays: off (1 °C) at midnight, 20 at 06:30, off at 22:30. Saturday: 21 from 08:00 to 23:00. Sunday, as Zigbee2MQTT
+  // sends it, out of order: 19 at 17:00, off at 23:00.
+  const weekdays = {days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], transitions: [
+    {heating_setpoint: 1, time: 0}, {heating_setpoint: 20, time: 390}, {heating_setpoint: 1, time: 1350}]};
+  assert.equal(weekSaid(run(1, report({weekly_schedule_heat: weekdays}))), null, "not every day read yet: none");
+  run(2, report({weekly_schedule_heat: {days: ["Saturday"], transitions: [{heating_setpoint: 21, time: 480}, {heating_setpoint: 1, time: 1380}]}}));
+  const result = run(3, report({weekly_schedule_heat: {days: ["Sunday"], transitions: [{heating_setpoint: 1, time: 1380}, {heating_setpoint: 19, time: 1020}]}}));
+  const week = weekSaid(result) as {source: string; readAt: string; days: Array<{day: string; steps: unknown[]}>};
+  assert.equal(week.source, "receiver");
+  assert.equal(week.readAt, at(3).toISOString());
+  assert.deepEqual(week.days.map(({day}) => day), ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]);
+  const off = {setpointC: null, off: true};
+  // Monday's own change at 00:00: no carried step before it.
+  assert.deepEqual(week.days[0]!.steps, [{from: "00:00", ...off}, {from: "06:30", setpointC: 20, off: false}, {from: "22:30", ...off}]);
+  // Saturday starts with Friday's off, carried over.
+  assert.deepEqual(week.days[5]!.steps, [{from: "00:00", ...off}, {from: "08:00", setpointC: 21, off: false}, {from: "23:00", ...off}]);
+  // Sunday starts with Saturday's off; its changes in order.
+  assert.deepEqual(week.days[6]!.steps, [{from: "00:00", ...off}, {from: "17:00", setpointC: 19, off: false}, {from: "23:00", ...off}]);
+  assert.ok(week.days.every(({steps}) => (steps as Array<{setpointC: unknown}>).every(({setpointC}) => setpointC !== 1)), "never the receiver's 1 °C");
+  assert.deepEqual(restoreWeek(week), week, "the contract's shape");
+  // A day with no changes of its own is what the day before ended on, all day.
+  const carried = weekOf("heat", {monday: [{setpointC: 20, minute: 360}], tuesday: [], wednesday: [], thursday: [], friday: [], saturday: [], sunday: [{setpointC: 1, minute: 1320}]},
+    "2026-12-24T12:00:00.000Z");
+  assert.deepEqual(carried!.days.map(({steps}) => steps), [[{from: "00:00", ...off}, {from: "06:00", setpointC: 20, off: false}],
+    [{from: "00:00", setpointC: 20, off: false}], [{from: "00:00", setpointC: 20, off: false}], [{from: "00:00", setpointC: 20, off: false}],
+    [{from: "00:00", setpointC: 20, off: false}], [{from: "00:00", setpointC: 20, off: false}], [{from: "00:00", setpointC: 20, off: false}, {from: "22:00", ...off}]]);
+  // Hot water: on or off, with no setpoint.
+  const water = weekOf("water", Object.fromEntries(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].map((day) =>
+    [day, [{setpointC: 22, minute: 360}, {setpointC: 1, minute: 480}]])), "2026-12-24T12:00:00.000Z");
+  assert.deepEqual(water!.days[1]!.steps, [{from: "00:00", ...off}, {from: "06:00", setpointC: null, off: false}, {from: "08:00", ...off}]);
+  // Not read: none.
+  assert.equal(weekOf("heat", {}, null), null);
 });

@@ -28,8 +28,8 @@
 
 import type {TraceEntry} from "./bounded-trace";
 import {isObject, parsedPayload, type MqttPublication} from "./mqtt-message";
-import {mergeSchedule, restoreSchedule, scheduledNow, type ScheduleByDay, type ScheduleNow} from "./weekly-schedule";
-import {CHANNELS, parseRequest, requestOrigin, type HeatingChannel, type HeatingResult, type HeatingTarget} from "./heating-requests";
+import {mergeSchedule, restoreSchedule, scheduledNow, weekSteps, type ScheduleByDay, type ScheduleNow} from "./weekly-schedule";
+import {CHANNELS, parseRequest, requestOrigin, type HeatingChannel, type HeatingResult, type HeatingTarget, type HeatingWeek} from "./heating-requests";
 import {dropOverdue, heardChannel, restoreRequestState, takeRequest, tickRequests, type RequestState} from "./z2m-heating-requests";
 
 // Its channels, as the heating request contract names them.
@@ -119,6 +119,19 @@ export function neutralTarget(setpointC: number | null): HeatingTarget {
   return setpointC < RECEIVER_SETPOINT_MIN_C ? {setpointC: null, targetOff: true} : {setpointC, targetOff: false};
 }
 
+// The receiver's whole week, in neutral terms (lib/heating-requests.ts
+// HeatingWeek): a step below the minimum is off with no setpoint, never its
+// 1 °C. Hot water's steps are on or off: its receiver's setpoint is fixed,
+// so an on step has no setpoint. null until the week has been read.
+export function weekOf(channel: HeatingChannel, byDay: ScheduleByDay, readAt: string | null): HeatingWeek | null {
+  if (!readAt) return null;
+  const days = weekSteps(byDay, (setpointC) => {
+    const target = neutralTarget(setpointC);
+    return {setpointC: channel === "water" ? null : target.setpointC, off: target.targetOff === true};
+  });
+  return days ? {source: "receiver", days, readAt} : null;
+}
+
 // A schedule as said: a step below the minimum is off, with no setpoint.
 export function neutralSchedule(now: ScheduleNow): ScheduleNow {
   const current = neutralTarget(now.currentSetpointC);
@@ -143,7 +156,9 @@ export interface Z2mHeatingState extends RequestState {
   startResults?: HeatingResult[];
   // Each channel's weekly schedule as last reported, and what was last said of it.
   schedules: Partial<Record<HeatingChannel, ScheduleByDay>>;
-  scheduleSent: Partial<Record<HeatingChannel, ScheduleNow>>;
+  // When each channel's schedule was last read (ISO).
+  scheduleReadAt?: Partial<Record<HeatingChannel, string>>;
+  scheduleSent: Partial<Record<HeatingChannel, ScheduleNow & {week?: HeatingWeek | null}>>;
 }
 
 // lastSeenAt: when Zigbee2MQTT last heard the device (its last_seen), or
@@ -154,7 +169,7 @@ export type HeatingReading =
   | {kind: "reported"; channel: HeatingChannel; observedAt: string; lastSeenAt: string | null}
   | {kind: "availability"; channel: HeatingChannel; online: boolean; observedAt: string}
   // What its schedule says now (lib/weekly-schedule.ts): sent when it changes.
-  | ({kind: "schedule"; channel: HeatingChannel; observedAt: string} & ScheduleNow);
+  | ({kind: "schedule"; channel: HeatingChannel; observedAt: string; week: HeatingWeek | null} & ScheduleNow);
 
 // tick: its own timer, when what a schedule says changes (lib/weekly-schedule.ts)
 // or a request is due a read-back. request: msg.heating {kind: "request"} on its input.
@@ -214,6 +229,8 @@ function restore(saved: Partial<Z2mHeatingState> | undefined): Z2mHeatingState {
     sentSinceStart: Array.isArray(saved?.sentSinceStart) ? saved!.sentSinceStart.filter((c): c is HeatingChannel => CHANNELS.includes(c)) : [],
     schedules: Object.fromEntries(CHANNELS.filter((channel) => isObject(saved?.schedules?.[channel])).map((channel) => [channel, restoreSchedule(saved!.schedules![channel])])),
     scheduleSent: isObject(saved?.scheduleSent) ? {...saved!.scheduleSent} : {},
+    scheduleReadAt: Object.fromEntries(CHANNELS.filter((channel) => typeof saved?.scheduleReadAt?.[channel] === "string")
+      .map((channel) => [channel, saved!.scheduleReadAt![channel]])),
     // Requests in hand survive a restart, and carry on.
     ...restoreRequestState(saved),
     startResults: Array.isArray(saved?.startResults) ? saved!.startResults.filter((result) => result && typeof result === "object") : []
@@ -258,9 +275,10 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
       const byDay = state.schedules[channel];
       if (!byDay) continue;
       const now = neutralSchedule(scheduledNow(byDay, at0));
-      if (JSON.stringify(now) === JSON.stringify(state.scheduleSent[channel] ?? null)) continue;
-      state.scheduleSent = {...state.scheduleSent, [channel]: now};
-      readings.push({kind: "schedule", channel, ...now, observedAt});
+      const week = weekOf(channel, byDay, state.scheduleReadAt?.[channel] ?? null);
+      if (JSON.stringify({...now, week}) === JSON.stringify(state.scheduleSent[channel] ?? null)) continue;
+      state.scheduleSent = {...state.scheduleSent, [channel]: {...now, week}};
+      readings.push({kind: "schedule", channel, ...now, week, observedAt});
       trace("schedule", "said", null, {channel, ...now});
     }
   };
@@ -356,7 +374,10 @@ export function transitionZ2mHeating(saved: Partial<Z2mHeatingState> | undefined
         };
         // Its weekly schedule: the days this message is for, kept until another comes.
         const schedule = parseWeeklySchedule(value("weekly_schedule"));
-        if (schedule) state.schedules[channel] = mergeSchedule(restoreSchedule(state.schedules[channel]), schedule.days, schedule.transitions);
+        if (schedule) {
+          state.schedules[channel] = mergeSchedule(restoreSchedule(state.schedules[channel]), schedule.days, schedule.transitions);
+          state.scheduleReadAt = {...state.scheduleReadAt, [channel]: observedAt};
+        }
         state.channels[channel] = reading;
         // Heard now: a read-back's answer, and its mode before any boost.
         heardChannel(state, channel, reading, at);

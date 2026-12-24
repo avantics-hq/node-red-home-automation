@@ -382,3 +382,33 @@ test("Room temperature (heating) and Calling for heat (both): the room temperatu
   assert.ok(heatingRetainedTopics(heating).includes("home/house/heating/room-temperature/state"));
   assert.ok(!heatingRetainedTopics(water).some((topic) => topic.endsWith("/room-temperature/state")));
 });
+
+test("Schedule: the week as retained JSON {source, days, readAt}, None until read; a timestamp sensor with the week as attributes, for both channels; cleared with the rest", () => {
+  const nowMs = Date.parse("2026-12-24T12:00:00.000Z");
+  const heating = {topicRoot: "home", area: "House", name: "heating" as const, label: "Heating", publishState: true, discovery: true, frozen: true,
+    discoveryPrefix: "homeassistant", nodeId: "h1", idScheme: "node" as const};
+  const water = {...heating, name: "hot-water" as const, label: "Hot water", frozen: false, cylinder: true, nodeId: "w1"};
+  const day = (name: string) => ({day: name, steps: [{from: "00:00", setpointC: null, off: true}, {from: "06:30", setpointC: 20, off: false}]});
+  const week = {source: "receiver", days: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].map(day), readAt: "2026-12-24T11:59:00.000Z"};
+  // Taken from the device node's schedule reading, passed on, and published.
+  const taken = transitionChannelReport(undefined, {kind: "schedule", channel: "heat", currentSetpointC: 20, nextSetpointC: null, nextChangeAt: null, currentOff: false,
+    nextOff: null, week, observedAt: "2026-12-24T11:59:00.000Z"}, "heat", []);
+  assert.deepEqual((taken.out as {week: unknown}).week, week);
+  const published = (config: typeof heating | typeof water, report: Partial<ChannelReport>) => heatingStateOutputs(config,
+    shownReport({reading: null, online: true, lastReportedAt: new Date(nowMs).toISOString(), ...report} as ChannelReport, nowMs, 0))
+    .find(({topic}) => topic.endsWith("/schedule/state"))?.payload;
+  assert.deepEqual(JSON.parse(published(heating, taken.report)!), week);
+  // Not read yet, or not a week: None, never an empty week.
+  assert.equal(published(heating, {}), "None");
+  assert.equal(published(heating, transitionChannelReport(undefined, {kind: "schedule", channel: "heat", week: {...week, days: []}, observedAt: week.readAt}, "heat", []).report), "None");
+  assert.equal(published(water, {}), "None");
+  // Announced for both: the state is its readAt (a timestamp), its attributes the week, from the one topic.
+  for (const [config, id, base] of [[heating, "nrha_h1_heating_schedule", "home/house/heating"], [water, "nrha_w1_hot_water_schedule", "home/house/hot-water"]] as const) {
+    const entry = heatingDiscovery(config).map(({topic, payload}) => ({topic, ...JSON.parse(payload)})).find((entity) => entity.name === "Schedule");
+    assert.deepEqual([entry.topic, entry.unique_id, entry.device_class, entry.state_topic, entry.json_attributes_topic],
+      [`homeassistant/sensor/${id}/config`, id, "timestamp", `${base}/schedule/state`, `${base}/schedule/state`]);
+    assert.match(entry.value_template, /value_json\.readAt/);
+    assert.match(entry.json_attributes_template, /'days': value_json\.days/);
+    assert.ok(heatingRetainedTopics(config).includes(`${base}/schedule/state`));
+  }
+});
