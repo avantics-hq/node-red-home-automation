@@ -334,6 +334,8 @@ export const heatingModeTopic = (config: HeatingPublishingConfig) => topic(confi
 export const heatingBoostTopic = (config: HeatingPublishingConfig) => topic(config, "boost/state");
 export const heatingBoostMinutesTopic = (config: HeatingPublishingConfig) => topic(config, "boost-minutes-left/state");
 export const overrideTopic = (config: HeatingPublishingConfig) => topic(config, "override/state");
+export const roomTemperatureTopic = (config: HeatingPublishingConfig) => topic(config, "room-temperature/state");
+export const callingTopic = (config: HeatingPublishingConfig) => topic(config, "calling/state");
 export const overrideAttributesTopic = (config: HeatingPublishingConfig) => topic(config, "override/attributes");
 export const overrideEndsTopic = (config: HeatingPublishingConfig) => topic(config, "override-ends/state");
 export const cylinderTemperatureTopic = (config: HeatingPublishingConfig) => topic(config, "cylinder-temperature/state");
@@ -399,6 +401,21 @@ export function heatingDiscovery(config: HeatingPublishingConfig): RetainedText[
       device_class: "timestamp",
       state_topic: overrideEndsTopic(config)
     }}),
+    // Whether the channel calls for heat now: the receiver's running.
+    discoveryEntry(config, device, availability, {component: "binary_sensor", id: `${id}_calling`, name: "Calling for heat", fields: {
+      device_class: "heat",
+      state_topic: callingTopic(config),
+      payload_on: "ON",
+      payload_off: "OFF"
+    }}),
+    // The room temperature the heating node goes by (roomTemperatureShown).
+    ...(config.name === "heating" ? [discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_room_temperature`, name: "Room temperature", fields: {
+      device_class: "temperature",
+      state_class: "measurement",
+      unit_of_measurement: "°C",
+      suggested_display_precision: 1,
+      state_topic: roomTemperatureTopic(config)
+    }})] : []),
     ...(config.cylinder ? [discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_cylinder_temperature`, name: "Cylinder temperature", fields: {
       device_class: "temperature",
       state_class: "measurement",
@@ -485,6 +502,9 @@ export function heatingStateOutputs(config: HeatingPublishingConfig, report: Sho
     // "None" for what it hasn't said: Home Assistant's unknown, for sensors and binary sensors alike.
     ...modeOutputs(config, report.reading, overrideOf(config, report)),
     ...overrideOutputs(config, overrideOf(config, report)),
+    // Unknown (None) while the receiver hasn't said, or its reporting is a problem, as Override is.
+    retainedText(callingTopic(config), report.problem !== false || typeof report.reading?.running !== "boolean" ? "None" : report.reading.running ? "ON" : "OFF"),
+    ...(config.name === "heating" ? [retainedText(roomTemperatureTopic(config), shownNumber(roomTemperatureShown(report)))] : []),
     // The Target control: the target now, by mode (lib/heating-target.ts);
     // only a value the control could set, so never a receiver's 1 °C off.
     ...(config.name === "heating" ? [retainedText(targetStateTopic(config), halfDegrees(report.target.setpointC) ? String(report.target.setpointC) : "None")] : []),
@@ -528,6 +548,15 @@ function figureOutputs(config: HeatingPublishingConfig, report: ShownReport): Re
       retainedText(cylinderMaxTopic(config), shownNumber(report.rates.cylinderToday?.maxC ?? null))
     ] : [])
   ];
+}
+
+// The room temperature the heating node goes by, to one decimal: the
+// independent room sensor's while it gives a current reading, else the
+// receiver's own while its reporting is no problem; null otherwise.
+export function roomTemperatureShown(report: ShownReport): number | null {
+  const receiverC = report.reading?.temperatureC;
+  const value = report.rates.roomTemperatureC ?? (report.problem === false && typeof receiverC === "number" && Number.isFinite(receiverC) ? receiverC : null);
+  return value === null ? null : Math.round(value * 10) / 10;
 }
 
 // The override now, from the target (lib/heating-target.ts overrideNow).
@@ -578,14 +607,16 @@ export function heatingShownChanged(before: ShownReport, after: ShownReport): bo
   if (JSON.stringify([before.hygienePolicy?.shown ?? null, before.frostPolicy?.shown ?? null]) !==
     JSON.stringify([after.hygienePolicy?.shown ?? null, after.frostPolicy?.shown ?? null])) return true;
   if (JSON.stringify(before.target) !== JSON.stringify(after.target)) return true;
-  return [...MODE_FIELDS, "setpointC"].some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
+  // Calling for heat and the receiver's room temperature too.
+  return [...MODE_FIELDS, "setpointC", "running", "temperatureC"].some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
 }
 
 const heating = publishingNode<ShownReport, HeatingPublishingConfig>({
   entries: heatingDiscovery,
   availabilityTopic: heatingAvailabilityTopic,
   stateTopics: (config) => [heatingLastReportedTopic(config), heatingReportingTopic(config), heatingModeTopic(config), heatingBoostTopic(config),
-    heatingBoostMinutesTopic(config), overrideTopic(config), overrideAttributesTopic(config), overrideEndsTopic(config), ...(config.name === "heating" ? [targetStateTopic(config)] : []), ...(config.cylinder ? [cylinderTemperatureTopic(config), readyAtTopic(config), readyTopic(config)] : []),
+    heatingBoostMinutesTopic(config), overrideTopic(config), overrideAttributesTopic(config), overrideEndsTopic(config), callingTopic(config),
+    ...(config.name === "heating" ? [roomTemperatureTopic(config)] : []), ...(config.name === "heating" ? [targetStateTopic(config)] : []), ...(config.cylinder ? [cylinderTemperatureTopic(config), readyAtTopic(config), readyTopic(config)] : []),
     onTodayTopic(config), onSevenDaysTopic(config), cyclesTodayTopic(config),
     ...(config.frozen ? [temperatureFrozenTopic(config), roomTemperatureChangedTopic(config), warmupRateTopic(config), nextScheduleChangeTopic(config)] : []),
     ...(config.cylinder ? [lastHygieneTopic(config), hoursSinceHygieneTopic(config), cooldownRateTopic(config), cylinderMinTopic(config), cylinderMaxTopic(config),

@@ -5,7 +5,7 @@ import test from "node:test";
 import {parseRequest} from "../lib/heating-requests";
 import {commandStatus, controlAsk, controlSetTopics, ownRequest} from "../lib/heating-controls";
 import {currentTarget, heatTargetSetting, heatTo, overrideNow, targetChange, targetStatus} from "../lib/heating-target";
-import {cylinderInput, heatingDiscovery, heatingStateOutputs, modeStatus, shownReport, staleAt, transitionCylinder, reportingProblem, transitionChannelReport, type ChannelReport} from "../lib/heating-reporting";
+import {cylinderInput, heatingDiscovery, heatingRetainedTopics, roomTemperatureShown, heatingStateOutputs, modeStatus, shownReport, staleAt, transitionCylinder, reportingProblem, transitionChannelReport, type ChannelReport} from "../lib/heating-reporting";
 
 const fields = ["temperatureC", "setpointC", "mode", "running"];
 const t = (minutes: number) => new Date(Date.UTC(2026, 11, 20, 12, minutes)).toISOString();
@@ -326,4 +326,55 @@ test("Override: one state from the target and the node's own record; its target 
       ["enum", options, `home/house/${channel}/override/state`, `home/house/${channel}/override/attributes`]);
     assert.deepEqual([ends?.device_class, ends?.state_topic], ["timestamp", `home/house/${channel}/override-ends/state`]);
   }
+});
+
+test("Room temperature (heating) and Calling for heat (both): the room temperature the node goes by, the channel's running; blank when unknown or stale; always announced", () => {
+  const nowMs = Date.parse("2026-12-24T10:00:00.000Z");
+  const at = (minutesAgo: number) => new Date(nowMs - minutesAgo * 60_000).toISOString();
+  const heating = {topicRoot: "home", area: "House", name: "heating" as const, label: "Heating", publishState: true, discovery: true, frozen: true,
+    discoveryPrefix: "homeassistant", nodeId: "h1", idScheme: "node" as const};
+  const water = {...heating, name: "hot-water" as const, label: "Hot water", frozen: false, cylinder: true, nodeId: "w1"};
+  const staleMs = 30 * 60_000;
+  const shown = (report: Partial<ChannelReport>, last = at(1)) => shownReport({reading: null, online: true, lastReportedAt: last, ...report} as ChannelReport, nowMs, staleMs);
+  const published = (config: typeof heating | typeof water, report: Partial<ChannelReport>, last = at(1)) => Object.fromEntries(heatingStateOutputs(config, shown(report, last))
+    .filter(({topic}) => /\/(room-temperature|calling)\/state$/.test(topic)).map(({topic, payload}) => [topic, payload]));
+  const room = (temperatureC: number, minutesAgo: number) => ({temperatureC, available: true, observedAt: at(minutesAgo)});
+  // The independent room sensor's while current, preferred over the receiver's; to one decimal.
+  assert.deepEqual(published(heating, {reading: {temperatureC: 18.4, running: true}, room: room(19.26, 5)}),
+    {"home/house/heating/calling/state": "ON", "home/house/heating/room-temperature/state": "19.3"});
+  // Its room sensor stale: the receiver's own.
+  assert.deepEqual(published(heating, {reading: {temperatureC: 18.44, running: false}, room: room(19.2, 45)}),
+    {"home/house/heating/calling/state": "OFF", "home/house/heating/room-temperature/state": "18.4"});
+  assert.equal(roomTemperatureShown(shown({reading: {temperatureC: 18.4}, room: {...room(19, 1), available: false}})), 18.4);
+  // Unknown: no reading, no running said; or the receiver's reporting stale or offline.
+  assert.deepEqual(published(heating, {reading: null}), {"home/house/heating/calling/state": "None", "home/house/heating/room-temperature/state": "None"});
+  assert.deepEqual(published(heating, {reading: {temperatureC: 18.4, running: null}}),
+    {"home/house/heating/calling/state": "None", "home/house/heating/room-temperature/state": "18.4"});
+  assert.deepEqual(published(heating, {reading: {temperatureC: 18.4, running: true}}, at(45)),
+    {"home/house/heating/calling/state": "None", "home/house/heating/room-temperature/state": "None"});
+  assert.deepEqual(published(heating, {reading: {temperatureC: 18.4, running: true}, online: false}),
+    {"home/house/heating/calling/state": "None", "home/house/heating/room-temperature/state": "None"});
+  // A current room sensor still gives the room, with the receiver stale; calling stays unknown.
+  assert.deepEqual(published(heating, {reading: {temperatureC: 18.4, running: true}, room: room(19, 5)}, at(45)),
+    {"home/house/heating/calling/state": "None", "home/house/heating/room-temperature/state": "19"});
+  // Hot water: Calling for heat only.
+  assert.deepEqual(published(water, {reading: {running: true}}), {"home/house/hot-water/calling/state": "ON"});
+
+  // Announced, always, by the existing schemes; their topics retained, so cleared with the rest.
+  const entity = (config: typeof heating | typeof water, name: string) =>
+    heatingDiscovery(config).map(({topic, payload}) => ({topic, ...JSON.parse(payload)})).find((entry) => entry.name === name);
+  const temperature = entity(heating, "Room temperature");
+  assert.deepEqual([temperature.topic, temperature.unique_id, temperature.device_class, temperature.state_class,
+    temperature.unit_of_measurement, temperature.suggested_display_precision, temperature.state_topic],
+  ["homeassistant/sensor/nrha_h1_heating_room_temperature/config", "nrha_h1_heating_room_temperature", "temperature",
+    "measurement", "°C", 1, "home/house/heating/room-temperature/state"]);
+  for (const [config, id, base] of [[heating, "nrha_h1_heating_calling", "home/house/heating"], [water, "nrha_w1_hot_water_calling", "home/house/hot-water"]] as const) {
+    const calling = entity(config, "Calling for heat");
+    assert.deepEqual([calling.topic, calling.unique_id, calling.device_class, calling.state_topic, calling.payload_on, calling.payload_off],
+      [`homeassistant/binary_sensor/${id}/config`, id, "heat", `${base}/calling/state`, "ON", "OFF"]);
+    assert.ok(heatingRetainedTopics(config).includes(`${base}/calling/state`));
+  }
+  assert.equal(entity(water, "Room temperature"), undefined);
+  assert.ok(heatingRetainedTopics(heating).includes("home/house/heating/room-temperature/state"));
+  assert.ok(!heatingRetainedTopics(water).some((topic) => topic.endsWith("/room-temperature/state")));
 });
