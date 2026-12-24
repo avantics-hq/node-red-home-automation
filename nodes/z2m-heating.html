@@ -62,7 +62,11 @@
     <code>temperatureC</code> is the receiver's own nominal value, not the cylinder's. A field the receiver hasn't
     reported is <code>null</code>. <code>msg.payload</code> is
     <code>running</code>, and <code>msg.topic</code> the friendly name.</p>
-  <p>Its weekly schedule (<code>weekly_schedule_&lt;channel&gt;</code>, which may come one day a message) is kept day by day, and
+  <p>Its weekly schedule (<code>weekly_schedule_&lt;channel&gt;</code>, which may come one day a message) is kept day by day. It
+    reads it too, with a <code>/get</code> of <code>weekly_schedule_&lt;channel&gt;</code>, never a write: on start, once the
+    receiver is online, for each channel whose week is incomplete (once a start); and daily, a day after it was last read
+    (spread by up to an hour), to catch changes made on the receiver. Never while the receiver is offline, and never more
+    than once an hour a channel, whether or not it answers. And
     what it says at local time is sent on the channel's output as <code>msg.heating = {kind: "schedule", channel,
     currentSetpointC, currentOff, nextSetpointC, nextOff, nextChangeAt, week, observedAt}</code>, a 1 °C step said as off (its setpoint
     <code>null</code>, <code>currentOff</code> or <code>nextOff</code> true), whenever that changes: when a schedule arrives, and at
@@ -93,7 +97,7 @@
       channel, heat takes <code>setpointC</code> too, else the receiver's own setpoint while it holds a real one;</li>
     <li><code>setpointC</code>: 5 to 32 °C in half degrees (the heat channel only);</li>
     <li><code>boost: {minutes, setpointC}</code>: 1 to 360 minutes, the setpoint optional and on the heat channel only; on
-      the water channel 60 minutes at least (this receiver boosts hot water for no less: shorter is refused);</li>
+      the water channel exactly 60 minutes (this receiver boosts hot water for no other length: any other is refused);</li>
     <li><code>hold: {setpointC, until}</code> (heat only): set as a boost to <code>until</code>, its minutes rounded up, at most
       360; refused when <code>until</code> has passed or is further off; confirmed only once its setpoint reads back too;</li>
     <li><code>endBoost: true</code>: back to the mode it had before the boost, which clears the hold.</li>
@@ -105,7 +109,7 @@
     with the setpoint before the duration this kind of receiver was seen to drop a half-degree boost setpoint to its base
     within about 5 s, never heating; with the duration first it holds. It never writes a hold for ever (65535), and refuses a boost or hold while the channel is off (on this kind of
     receiver one written while off was seen never to end), or while its mode isn't known yet (no reading since it started). Ending a boost goes back to the mode it showed before it: auto (the
-    schedule) or heat. Then it reads them back with a <code>/get</code> every 5 s, and judges what
+    schedule), or heat at its setpoint, whether a person set that or a confirmed request did. Then it reads them back with a <code>/get</code> every 5 s, and judges what
     the receiver said after each read-back, never Zigbee2MQTT's cached state or its echo of the set. It's sent again if not
     confirmed in 30 s, 3 times in all, then failed. A boost or hold with a setpoint is confirmed only once that setpoint
     has read back and held for 10 s: a receiver of this kind was seen taking a boost's setpoint and going back to its
@@ -120,7 +124,7 @@
     What becomes of each goes out on the channel's output: <code>msg.heating = {kind: "result", channel, id, generation,
     request, outcome, reason, origin, requestReason, ask, attempt, observed, observedAt}</code> (<code>origin</code> and
     <code>requestReason</code>: the request's <code>origin</code>, a flow's without one, and its <code>reason</code>), <code>outcome</code> one of <code>sent</code>,
-    <code>retry</code>, <code>confirmed</code>, <code>failed</code> (<code>reason</code> <code>setpoint-not-kept</code>,
+    <code>retry</code>, <code>confirmed</code>, <code>failed</code> (<code>reason</code> <code>setpoint-not-kept</code>, <code>duration-differs</code>,
     <code>read-back-differs</code> or <code>no-read-back</code>), <code>superseded</code> or <code>refused</code>, and <code>observed</code> the channel as read
     back. A request that isn't valid is refused: its status says <code>request refused</code>, with a warning once per deploy,
     and nothing is sent.</p>

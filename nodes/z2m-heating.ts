@@ -7,7 +7,8 @@
 // it back.
 
 import type {Node, NodeDef, NodeInitializer} from "node-red";
-import {CHANNELS, heatingStatus, normaliseZ2mHeatingConfig, transitionZ2mHeating, z2mHeatingTopics, type Z2mHeatingConfig, type Z2mHeatingEvent, type Z2mHeatingState} from "../lib/z2m-heating";
+import {CHANNELS, heatingStatus, normaliseZ2mHeatingConfig, scheduleReadWakeAt, transitionZ2mHeating, z2mHeatingTopics, type Z2mHeatingConfig, type Z2mHeatingEvent,
+  type Z2mHeatingState} from "../lib/z2m-heating";
 import {formatClock} from "../lib/wall-clock";
 import {invalidConfig, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deadlineTimer} from "./deadline-timer";
@@ -58,8 +59,9 @@ const registerZ2mHeating: NodeInitializer = (RED) => {
           return mine.length ? mine : null;
         }));
       }
-      // Its schedules' next change (or midnight), and a request's next read-back or deadline: acted on then, with no message.
-      const due = Math.min(requestsWakeAt(result.state) ?? Infinity,
+      // Its schedules' next change (or midnight), a request's next read-back or deadline, and its next daily schedule read:
+      // acted on then, with no message.
+      const due = Math.min(requestsWakeAt(result.state) ?? Infinity, scheduleReadWakeAt(result.state, receiver) ?? Infinity,
         ...CHANNELS.map((channel) => result.state.schedules[channel] ? scheduleRecheckAt(result.state.schedules[channel]!, Date.now()) ?? Infinity : Infinity));
       scheduleTimer.at(Number.isFinite(due) ? due : null);
       const status = heatingStatus(result.state, (at) => formatClock(new Date(at).getHours() * 60 + new Date(at).getMinutes()));

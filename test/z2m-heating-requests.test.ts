@@ -10,7 +10,7 @@ import test from "node:test";
 import {transitionZ2mHeating, type Z2mHeatingEvent, type Z2mHeatingState} from "../lib/z2m-heating";
 import {parseRequest, type HeatingResult} from "../lib/heating-requests";
 import {currentTarget} from "../lib/heating-target";
-import {SETPOINT_SETTLE_MS, WATER_BOOST_MIN_MINUTES, writeFor} from "../lib/z2m-heating-requests";
+import {SETPOINT_SETTLE_MS, WATER_BOOST_MINUTES, writeFor} from "../lib/z2m-heating-requests";
 import {HYGIENE_BOOST_MINUTES} from "../lib/heating-policies";
 
 const config = {baseTopic: "z2m", friendlyName: "boiler/receiver"};
@@ -34,8 +34,14 @@ function receiver() {
     report: (fields: Record<string, unknown>, seconds: number) => step({kind: "message", topic: "z2m/boiler/receiver", payload: JSON.stringify(fields)}, seconds),
     request: (request: Record<string, unknown>, seconds: number) => step({kind: "request", request: {kind: "request", ...request}}, seconds),
     tick: (seconds: number) => step({kind: "tick"}, seconds),
+    availability: (online: boolean, seconds: number) => step({kind: "message", topic: "z2m/boiler/receiver/availability", payload: JSON.stringify({state: online ? "online" : "offline"})}, seconds),
+    start: (seconds: number) => step({kind: "start"}, seconds),
     sets: () => published.filter(({topic}) => topic === "z2m/boiler/receiver/set").map(({payload}) => payload),
-    gets: () => published.filter(({topic}) => topic === "z2m/boiler/receiver/get").map(({payload}) => payload),
+    // Its read-backs and reads, its schedule reads aside (scheduleGets).
+    gets: () => published.filter(({topic, payload}) => topic === "z2m/boiler/receiver/get" && !Object.keys(payload).some((key) => key.startsWith("weekly_schedule")))
+      .map(({payload}) => payload),
+    scheduleGets: () => published.filter(({topic, payload}) => topic === "z2m/boiler/receiver/get" && Object.keys(payload).some((key) => key.startsWith("weekly_schedule")))
+      .map(({payload}) => payload),
     outcomes: () => results.map(({outcome, reason}) => reason ? `${outcome} (${reason})` : outcome)
   };
 }
@@ -64,10 +70,10 @@ test("each request is one /set of the documented endpoint properties; never a ho
     {system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: 1, temperature_setpoint_hold_duration_heat: 30, occupied_heating_setpoint_heat: 22});
   assert.deepEqual(sent({channel: "heat", boost: {minutes: 60}}), {system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: 1, temperature_setpoint_hold_duration_heat: 60});
   assert.deepEqual(sent({channel: "water", boost: {minutes: 60}}), {system_mode_water: "emergency_heating", temperature_setpoint_hold_water: 1, temperature_setpoint_hold_duration_water: 60});
-  assert.deepEqual(sent({channel: "water", boost: {minutes: 120}}), {system_mode_water: "emergency_heating", temperature_setpoint_hold_water: 1, temperature_setpoint_hold_duration_water: 120});
-  // This kind of receiver boosts hot water for 60 minutes at least: shorter is refused, never written. The heating keeps any length.
-  assert.deepEqual(sent({channel: "water", boost: {minutes: 30}}), {refused: "this receiver boosts hot water for 60 minutes at least"});
-  assert.deepEqual(sent({channel: "water", boost: {minutes: 59}}), {refused: "this receiver boosts hot water for 60 minutes at least"});
+  // This kind of receiver boosts hot water for exactly 60 minutes: any other length is refused, never written. The heating keeps any length.
+  for (const minutes of [30, 59, 61, 90, 120]) {
+    assert.deepEqual(sent({channel: "water", boost: {minutes}}), {refused: "this receiver boosts hot water for exactly 60 minutes"}, String(minutes));
+  }
   assert.deepEqual(sent({channel: "heat", boost: {minutes: 30, setpointC: 22}}),
     {system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: 1, occupied_heating_setpoint_heat: 22, temperature_setpoint_hold_duration_heat: 30});
   // No reading yet, so its mode not known: a boost or a hold isn't written (it may be off); a mode is.
@@ -222,7 +228,7 @@ test("a restart mid-request: the request in hand is saved with its state, and ca
   const started = transitionZ2mHeating(saved, {kind: "start"}, config, new Date(START + 2000));
   assert.equal(started.state.requests.heat?.id, "z");
   const read = transitionZ2mHeating(started.state, {kind: "tick"}, config, new Date(START + 5000));
-  assert.deepEqual(read.publications.map(({topic}) => topic), ["z2m/boiler/receiver/get"]);
+  assert.deepEqual(read.publications.filter(({payload}) => !String(payload).includes("weekly_schedule")).map(({topic}) => topic), ["z2m/boiler/receiver/get"]);
   const heard = transitionZ2mHeating(read.state, {kind: "message", topic: "z2m/boiler/receiver", payload: JSON.stringify(heatOff)}, config, new Date(START + 6000));
   const done = transitionZ2mHeating(heard.state, {kind: "tick"}, config, new Date(START + 10_000));
   assert.deepEqual(done.results.map(({outcome}) => outcome), ["confirmed"]);
@@ -301,7 +307,7 @@ test("a request restored after its deadline passed while Node-RED was down is dr
   assert.deepEqual(started.results, []);
   const ticked = transitionZ2mHeating(started.state, {kind: "tick"}, config, new Date(START + 8 * 3_600_000 + 5000));
   assert.deepEqual(ticked.results.map(({id, outcome, reason}) => [id, outcome, reason]), [["late", "failed", "Node-RED was down"]]);
-  assert.deepEqual(ticked.publications, [], "nothing sent late");
+  assert.deepEqual(ticked.publications.filter(({topic}) => topic.endsWith("/set")), [], "nothing sent late");
   const again = transitionZ2mHeating(ticked.state, {kind: "tick"}, config, new Date(START + 8 * 3_600_000 + 10000));
   assert.deepEqual(again.results, [], "said once");
 });
@@ -433,15 +439,53 @@ test("a heating boost or hold is confirmed only once its setpoint has held for t
   assert.equal(repeat.sets().length, 1);
 });
 
-test("a hot water boost under 60 minutes is refused by the device node, with its reason, as a result the hot water node shows; hygiene's boost is within it", () => {
+test("a hot water boost other than 60 minutes is refused by the device node, with its reason, as a result the hot water node shows; hygiene's boost is 60", () => {
   const r = receiver();
   r.report({...heatOff, system_mode_water: "heat", temperature_setpoint_hold_water: false}, 0);
-  r.request({channel: "water", id: "w30", generation: 1, boost: {minutes: 30}}, 1);
-  assert.deepEqual(r.outcomes(), ["refused (this receiver boosts hot water for 60 minutes at least)"]);
+  r.request({channel: "water", id: "w120", generation: 1, boost: {minutes: 120}}, 1);
+  assert.deepEqual(r.outcomes(), ["refused (this receiver boosts hot water for exactly 60 minutes)"]);
   assert.deepEqual(r.sets(), []);
   r.request({channel: "water", id: "w60", generation: 2, boost: {minutes: 60}}, 2);
   assert.equal(r.sets().length, 1);
-  assert.ok(HYGIENE_BOOST_MINUTES >= WATER_BOOST_MIN_MINUTES, "hygiene asks no shorter boost than the receiver takes");
+  assert.equal(HYGIENE_BOOST_MINUTES, WATER_BOOST_MINUTES, "hygiene asks the one boost the receiver takes");
+});
+
+test("a boost's minutes left read back near those asked confirm it; other minutes (not null) don't: it fails, duration-differs", () => {
+  const water = (asked: number, readBack: number | null) => {
+    const r = receiver();
+    r.report({...heatOff, system_mode_water: "heat", temperature_setpoint_hold_water: false}, 0);
+    r.request({channel: "water", id: "w", generation: 1, boost: {minutes: asked}}, 0);
+    for (let seconds = 5; seconds <= 90; seconds += 5) {
+      r.tick(seconds);
+      r.report({system_mode_water: "emergency_heating", temperature_setpoint_hold_water: true, temperature_setpoint_hold_duration_water: readBack}, seconds + 1);
+    }
+    return r.outcomes();
+  };
+  // 60 asked, 59 read back (it counts down): confirmed.
+  assert.deepEqual(water(60, 59), ["sent", "confirmed"]);
+  // Unreadable minutes: no evidence either way, confirmed by mode and hold as before.
+  assert.deepEqual(water(60, null), ["sent", "confirmed"]);
+  // The heating: 30 asked, read back 60 (another length): not confirmed as asked.
+  const heat = receiver();
+  heat.report({...heatOff, system_mode_heat: "heat", temperature_setpoint_hold_heat: false, occupied_heating_setpoint_heat: 20}, 0);
+  heat.request({channel: "heat", id: "h", generation: 1, boost: {minutes: 30, setpointC: 22}}, 0);
+  for (let seconds = 5; seconds <= 90; seconds += 5) {
+    heat.tick(seconds);
+    heat.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: 60,
+      occupied_heating_setpoint_heat: 22}, seconds + 1);
+  }
+  assert.ok(!heat.outcomes().includes("confirmed"));
+  assert.equal(heat.outcomes().at(-1), "failed (duration-differs)");
+  // 30 asked and kept (30, then 29): confirmed.
+  const kept = receiver();
+  kept.report({...heatOff, system_mode_heat: "heat", temperature_setpoint_hold_heat: false, occupied_heating_setpoint_heat: 20}, 0);
+  kept.request({channel: "heat", id: "k", generation: 1, boost: {minutes: 30, setpointC: 22}}, 0);
+  for (let seconds = 5; seconds <= 30; seconds += 5) {
+    kept.tick(seconds);
+    kept.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: seconds < 15 ? 30 : 29,
+      occupied_heating_setpoint_heat: 22}, seconds + 1);
+  }
+  assert.deepEqual(kept.outcomes(), ["sent", "confirmed"]);
 });
 
 test("a half-degree boost the receiver drops to its base about 5 s later fails setpoint-not-kept: the settle makes it a visible failure", () => {
@@ -458,4 +502,81 @@ test("a half-degree boost the receiver drops to its base about 5 s later fails s
   assert.equal(r.outcomes().at(-1), "failed (setpoint-not-kept)");
   // Written in the 8.0 order: the duration before the setpoint.
   assert.deepEqual(Object.keys(r.sets()[0]!), ["system_mode_heat", "temperature_setpoint_hold_heat", "temperature_setpoint_hold_duration_heat", "occupied_heating_setpoint_heat"]);
+});
+
+test("its schedules are read, never written: on start for an incomplete week once it's online, daily after, never while offline, never more than once an hour", () => {
+  const week = {days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], transitions: [{heating_setpoint: 1, time: 0}, {heating_setpoint: 20, time: 390}]};
+  const both = {...heatOff, system_mode_water: "heat", temperature_setpoint_hold_water: false};
+  const hour = 3600;
+  const r = receiver();
+  // Not online yet (nothing heard): no read.
+  r.tick(1);
+  assert.deepEqual(r.scheduleGets(), []);
+  // Online with both channels, their weeks incomplete (only Saturday's water known, say): one read per channel.
+  r.report({...both, weekly_schedule_water: {days: ["Saturday"], transitions: [{heating_setpoint: 99, time: 360}, {heating_setpoint: 1, time: 480}]}}, 2);
+  assert.deepEqual(r.scheduleGets(), [{weekly_schedule_heat: ""}, {weekly_schedule_water: ""}]);
+  // The receiver doesn't answer: never asked again this start, however often it reports or ticks (no retry storm).
+  for (let seconds = 10; seconds <= 6 * hour; seconds += 600) {
+    r.report(both, seconds);
+    r.tick(seconds + 1);
+  }
+  assert.equal(r.scheduleGets().length, 2);
+  // Its heating week arrives: complete, read now.
+  r.report({weekly_schedule_heat: week}, 6 * hour + 5);
+  assert.deepEqual(r.sets(), [], "reads only: nothing written");
+  // A day after (and its spread, under an hour): read again, each channel once.
+  r.tick(31 * hour);
+  assert.deepEqual(r.scheduleGets().slice(2).map((payload) => Object.keys(payload)[0]).sort(), ["weekly_schedule_heat", "weekly_schedule_water"]);
+  r.tick(31 * hour + 60);
+  assert.equal(r.scheduleGets().length, 4, "once each");
+  // Offline: no read, even when one is due.
+  r.availability(false, 40 * hour);
+  r.tick(60 * hour);
+  assert.equal(r.scheduleGets().length, 4);
+  // A restart with both weeks complete and read lately: none.
+  const complete = receiver();
+  complete.report({...both, weekly_schedule_heat: week, weekly_schedule_water: week}, 0);
+  const askedFirst = complete.scheduleGets().length;
+  complete.start(60);
+  complete.report(both, 61);
+  complete.tick(62);
+  assert.equal(complete.scheduleGets().length, askedFirst, "complete weeks read lately: no read on start");
+  // A receiver with the heat channel only: only it is read.
+  const heatOnly = receiver();
+  heatOnly.report(heatOff, 0);
+  assert.deepEqual(heatOnly.scheduleGets(), [{weekly_schedule_heat: ""}]);
+});
+
+test("ending a boost that started from manual heat set by a request goes back to heat at its setpoint, not to the schedule", () => {
+  const r = receiver();
+  // Auto at first (the schedule's 19 °C).
+  r.report({system_mode_heat: "heat", temperature_setpoint_hold_heat: false, temperature_setpoint_hold_duration_heat: 0, occupied_heating_setpoint_heat: 19}, 0);
+  // Mode heat at 20.5, confirmed; the receiver then reports nothing more until something changes.
+  r.request({channel: "heat", id: "m", generation: 1, mode: "heat", setpointC: 20.5}, 1);
+  r.tick(6);
+  r.report({system_mode_heat: "heat", temperature_setpoint_hold_heat: true, occupied_heating_setpoint_heat: 20.5}, 7);
+  r.tick(11);
+  assert.equal(r.outcomes().at(-1), "confirmed");
+  // A boost to 21.5, held: confirmed.
+  r.request({channel: "heat", id: "b", generation: 2, boost: {minutes: 30, setpointC: 21.5}}, 20);
+  for (let seconds = 25; seconds <= 50; seconds += 5) {
+    r.tick(seconds);
+    r.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: 30, occupied_heating_setpoint_heat: 21.5},
+      seconds + 1);
+  }
+  assert.equal(r.outcomes().at(-1), "confirmed");
+  // Ended: back to manual heat at 20.5, as it was before the boost.
+  r.request({channel: "heat", id: "e", generation: 3, endBoost: true}, 60);
+  assert.deepEqual(r.sets().at(-1), {system_mode_heat: "heat", temperature_setpoint_hold_heat: 1, occupied_heating_setpoint_heat: 20.5});
+  // From the schedule (auto), ending one still goes back to the schedule.
+  const auto = receiver();
+  auto.report({system_mode_heat: "heat", temperature_setpoint_hold_heat: false, temperature_setpoint_hold_duration_heat: 0, occupied_heating_setpoint_heat: 19}, 0);
+  auto.request({channel: "heat", id: "b", generation: 1, boost: {minutes: 30, setpointC: 21.5}}, 1);
+  for (let seconds = 5; seconds <= 30; seconds += 5) {
+    auto.tick(seconds);
+    auto.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: 30, occupied_heating_setpoint_heat: 21.5},
+      seconds + 1);
+  }
+  auto.request({channel: "heat", id: "e", generation: 2, endBoost: true}, 40);
+  assert.deepEqual(auto.sets().at(-1), {system_mode_heat: "heat", temperature_setpoint_hold_heat: 0, temperature_setpoint_hold_duration_heat: 0});
 });
