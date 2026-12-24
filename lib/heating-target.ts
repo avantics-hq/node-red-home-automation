@@ -35,6 +35,9 @@ export interface TargetReading {
   displayMode?: unknown;
   boost?: unknown;
   boostMinutesLeft?: unknown;
+  // A hold made on the receiver itself: heat with the hold on and minutes left.
+  hold?: unknown;
+  holdDurationMin?: unknown;
 }
 
 // The node's own last hold or boost, with its end: what a boost's target
@@ -78,7 +81,14 @@ export function currentTarget(reading: TargetReading | null, scheduled: Schedule
     return {setpointC, source: own?.kind === "hold" ? "hold" : "boost", offBySchedule: false, until};
   }
   if (reading.displayMode === "off") return none("off");
-  if (reading.displayMode === "heat") return {setpointC: number(reading.setpointC), source: "heat", offBySchedule: false, until: null};
+  if (reading.displayMode === "heat") {
+    // A hold made on the receiver: heat with the hold on and the minutes it has left. With no minutes, manual heat.
+    const minutes = number(reading.holdDurationMin);
+    if (reading.hold === true && minutes !== null && minutes > 0) {
+      return {setpointC: number(reading.setpointC), source: "hold", offBySchedule: false, until: new Date(nowMs + minutes * 60_000).toISOString()};
+    }
+    return {setpointC: number(reading.setpointC), source: "heat", offBySchedule: false, until: null};
+  }
   if (reading.displayMode === "auto") {
     if (!scheduled) return none("schedule");
     if (scheduled.currentOff === true) return none("schedule", true);
@@ -109,6 +119,31 @@ export function targetChange(setpointC: number, target: TargetNow, scheduled: Sc
 
 // The longest hold asked for: to the schedule's next change, or 6 hours if that's further.
 export const HOLD_MAX_MINUTES = 360;
+
+// The one override state every client reads: what is overriding the
+// schedule now, its target and when it ends (null when that can't be read).
+// From the target now (currentTarget, so one classifier): its source, with
+// the node's own record telling its hold from a boost. Hot water has no
+// hold: its heat with the hold on is manual. Unknown with no reading, or
+// while reporting is a problem (stale or offline).
+export type OverrideState = "schedule" | "manual" | "hold" | "boost" | "off" | "unknown";
+
+export interface OverrideNow {
+  state: OverrideState;
+  targetC: number | null;
+  endsAt: string | null;
+}
+
+export function overrideNow(target: TargetNow, problem: boolean | null, channel: "heat" | "water"): OverrideNow {
+  const unknown: OverrideNow = {state: "unknown", targetC: null, endsAt: null};
+  if (problem !== false) return unknown;
+  const source = target.source;
+  const state: OverrideState | null = source === "schedule" ? "schedule" : source === "heat" ? "manual" : source === "off" ? "off"
+    : source === "boost" ? "boost" : source === "hold" ? (channel === "water" ? "manual" : "hold") : null;
+  if (!state) return unknown;
+  const timed = state === "hold" || state === "boost";
+  return {state, targetC: state === "off" ? null : target.setpointC, endsAt: timed ? target.until : null};
+}
 
 // What Heat and the heating Boost heat to: the current target if there is
 // one, else Heat target (the setting).

@@ -97,7 +97,8 @@
   <p>Each is one <code>&lt;base&gt;/&lt;name&gt;/set</code> of the channel's properties as Zigbee2MQTT documents them for the
     receiver: <code>system_mode</code>, <code>temperature_setpoint_hold</code> and, for heat and a boost,
     <code>occupied_heating_setpoint</code> and a boost's <code>temperature_setpoint_hold_duration</code>, suffixed with the
-    channel. It never writes a hold for ever (65535), and refuses a boost or hold while the channel is off (on this kind of
+    channel, written in that order: Zigbee2MQTT writes a set's properties as given, and a setpoint written after the
+    duration may reset it on this kind of receiver, so the duration goes last. It never writes a hold for ever (65535), and refuses a boost or hold while the channel is off (on this kind of
     receiver one written while off was seen never to end), or while its mode isn't known yet (no reading since it started). Ending a boost goes back to the mode it showed before it: auto (the
     schedule) or heat. Then it reads them back with a <code>/get</code> every 5 s, and judges what
     the receiver said after each read-back, never Zigbee2MQTT's cached state or its echo of the set. It's sent again if not

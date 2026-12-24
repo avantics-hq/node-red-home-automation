@@ -361,3 +361,21 @@ test("a request's origin and reason are carried into its results; without one it
   odd.request({channel: "heat", id: "o3", generation: 1, origin: "control", mode: "off"}, 1);
   assert.equal(odd.results.length, 1);
 });
+
+test("a boost or a hold writes its duration last, after the setpoint: the order Zigbee2MQTT writes a set's keys in", () => {
+  // Zigbee2MQTT writes a set's keys in payload order. On this kind of receiver a
+  // setpoint written after the duration may reset it, so the duration goes last,
+  // as the receiver's own wall control writes it.
+  const keys = (request: Record<string, unknown>) => {
+    const parsed = parseRequest({id: "r", generation: 1, ...request});
+    assert.ok("request" in parsed, JSON.stringify(parsed));
+    const write = writeFor(parsed.request, {mode: "heat", setpointC: null} as never, undefined, Date.parse("2026-12-24T10:00:00.000Z"));
+    assert.ok("write" in write, JSON.stringify(write));
+    return Object.keys(write.write);
+  };
+  assert.deepEqual(keys({channel: "heat", boost: {minutes: 30, setpointC: 22}}),
+    ["system_mode_heat", "temperature_setpoint_hold_heat", "occupied_heating_setpoint_heat", "temperature_setpoint_hold_duration_heat"]);
+  assert.deepEqual(keys({channel: "heat", hold: {setpointC: 21, until: "2026-12-24T11:00:00.000Z"}}),
+    ["system_mode_heat", "temperature_setpoint_hold_heat", "occupied_heating_setpoint_heat", "temperature_setpoint_hold_duration_heat"]);
+  assert.deepEqual(keys({channel: "water", boost: {minutes: 30}}), ["system_mode_water", "temperature_setpoint_hold_water", "temperature_setpoint_hold_duration_water"]);
+});
