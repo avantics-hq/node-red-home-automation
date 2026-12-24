@@ -137,7 +137,9 @@
     (unknown) while the receiver hasn't said. <b>Override</b> (<code>override/state</code>: <code>schedule</code>,
     <code>manual</code>, <code>boost</code>, <code>off</code> or <code>unknown</code>; hot water has no hold, so heat is manual),
     with <code>target_c</code> and <code>ends_at</code> attributes on <code>override/attributes</code>, and <b>Override ends</b>
-    (<code>override-ends/state</code>, <code>None</code> when not known), always announced. And a <b>Cylinder temperature</b> sensor (°C), on <code>cylinder-temperature/state</code>: <code>None</code> until the
+    (<code>override-ends/state</code>, <code>None</code> when not known), always announced. <b>Calling for heat</b>
+    (<code>calling/state</code>): <code>ON</code> while the receiver's hot water runs, <code>OFF</code> while idle,
+    <code>None</code> while unknown or while its reporting is a problem. And a <b>Cylinder temperature</b> sensor (°C), on <code>cylinder-temperature/state</code>: <code>None</code> until the
     probe's first reading.</p>
   <h3>Ready at</h3>
   <p>Empty by default: no readiness is said. Set it (20 to 80 °C) and, with a cylinder probe, it says when the hot water will be

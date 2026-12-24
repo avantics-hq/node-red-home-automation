@@ -134,6 +134,11 @@
     <code>unknown</code> (no reading, or its reporting a problem). Its attributes (<code>override/attributes</code>):
     <code>target_c</code> and <code>ends_at</code>, <code>null</code> when not known. <b>Override ends</b>
     (<code>override-ends/state</code>): a timestamp, <code>None</code> when the end can't be read. Both always announced.</p>
+  <p><b>Calling for heat</b> (<code>calling/state</code>, a binary sensor): <code>ON</code> while the receiver's heating runs,
+    <code>OFF</code> while idle. <b>Room temperature</b> (<code>room-temperature/state</code>, °C to one decimal): the room
+    temperature the node goes by, the independent room sensor's while it gives a current reading, else the receiver's own.
+    Each <code>None</code> while unknown, or while the receiver's reporting is a problem (stale or offline). Always
+    announced.</p>
   <h3>Frozen after</h3>
   <p>Hours, with no default (empty: off). A receiver sends its room temperature when it changes by 0.1 °C and at least
     hourly, so one that keeps reporting while that temperature hasn't moved for this long has a frozen reading: a stuck sensor,
