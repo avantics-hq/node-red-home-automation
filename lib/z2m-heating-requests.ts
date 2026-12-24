@@ -52,6 +52,9 @@ export const REQUEST_TIMING: RequestTiming = {confirmationTimeoutMs: 30_000, pol
 // nothing. 10 s is two read-backs past the first match.
 export const SETPOINT_SETTLE_MS = 10_000;
 
+// The shortest hot water boost this kind of receiver carries out.
+export const WATER_BOOST_MIN_MINUTES = 60;
+
 
 // What a read-back must show: the mode and hold, and a setpoint where asked,
 // for at least settleMs (absent: confirmed at the first match).
@@ -152,6 +155,12 @@ export function writeFor(request: HeatingRequest, reading: ChannelReading | null
   }
   // The duration is written last, as the receiver's own wall control writes
   // it; on this receiver the order hasn't been shown to matter.
+  // This kind of receiver boosts hot water for 60 minutes at least: a
+  // 30-minute boost read back 0, then 60, its echo of 30, then 59. Shorter is
+  // refused rather than reported as what it isn't.
+  if ("boost" in request && channel === "water" && request.boost.minutes < WATER_BOOST_MIN_MINUTES) {
+    return {refused: `this receiver boosts hot water for ${WATER_BOOST_MIN_MINUTES} minutes at least`};
+  }
   if ("hold" in request) {
     const minutes = Math.ceil((Date.parse(request.hold.until) - nowMs) / 60_000);
     if (minutes < 1) return {refused: "the hold's until has passed"};

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {parseRequest} from "../lib/heating-requests";
-import {commandStatus, controlAsk, controlSetTopics, ownRequest} from "../lib/heating-controls";
+import {commandStatus, controlAsk, controlSetTopics, ownRequest, removedControlTopics} from "../lib/heating-controls";
 import {currentTarget, heatTargetSetting, heatTo, overrideNow, targetChange, targetStatus} from "../lib/heating-target";
 import {cylinderInput, heatingDiscovery, heatingRetainedTopics, roomTemperatureShown, heatingStateOutputs, modeStatus, shownReport, staleAt, transitionCylinder, reportingProblem, transitionChannelReport, type ChannelReport} from "../lib/heating-reporting";
 
@@ -184,7 +184,11 @@ test("the controls: hot water has Mode, Boost and End boost, no Setpoint; a cont
     discoveryPrefix: "homeassistant", nodeId: "w1", idScheme: "node" as const};
   const commanding = heatingDiscovery(water).map(({payload}) => JSON.parse(payload)).filter((entity) => "command_topic" in entity);
   assert.deepEqual(commanding.map(({name, command_topic}) => [name, command_topic]), [["Mode", "home/house/hot-water/mode/set"],
-    ["Boost 30 min", "home/house/hot-water/boost/set"], ["Boost 60 min", "home/house/hot-water/boost/set"], ["End boost", "home/house/hot-water/end-boost/set"]]);
+    ["Boost 60 min", "home/house/hot-water/boost/set"], ["End boost", "home/house/hot-water/end-boost/set"]]);
+  // Its old Boost 30 min is cleared as it starts; the heating's 30 and 60 too.
+  assert.deepEqual(removedControlTopics(water), ["homeassistant/button/nrha_w1_hot_water_boost_30/config"]);
+  assert.deepEqual(removedControlTopics({...water, name: "heating" as const, nodeId: "h1"}),
+    ["homeassistant/button/nrha_h1_heating_boost_30/config", "homeassistant/button/nrha_h1_heating_boost_60/config"]);
   assert.deepEqual(controlSetTopics(water), ["home/house/hot-water/mode/set", "home/house/hot-water/boost/set", "home/house/hot-water/end-boost/set"]);
   const heat = {topicRoot: "home", area: "House", name: "heating" as const};
   assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", "off"), {ask: {mode: "off"}});

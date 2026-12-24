@@ -13,9 +13,14 @@ import {discoveryEntry, type PublishingDevice, type RetainedText} from "./publis
 import {homeTopic} from "./topic-names";
 import {describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingOrigin, type HeatingResult} from "./heating-requests";
 
-// The hot water's Boost buttons, in minutes. The heating has none: a button
-// sends a fixed payload, and a heating boost needs its temperature too.
-export const BOOST_BUTTONS = [30, 60] as const;
+// The hot water's Boost buttons, in minutes: one, 60, the shortest hot water
+// boost a receiver of the kind it's used with takes (its device node refuses
+// shorter). The heating has none: a button sends a fixed payload, and a
+// heating boost needs its temperature too.
+export const BOOST_BUTTONS = [60] as const;
+// The Boost buttons announced before, cleared as the node starts: the
+// heating's 30 and 60, and the hot water's 30.
+const REMOVED_BOOST_BUTTONS = {heating: [30, 60], "hot-water": [30]} as const;
 // The longest boost: a receiver boosts no longer.
 export const BOOST_MAX_MINUTES = 360;
 const END_BOOST_PRESS = "PRESS";
@@ -72,11 +77,11 @@ export function controlEntries(config: Parameters<typeof discoveryEntry>[0] & Co
   ];
 }
 
-// The heating's Boost buttons it no longer announces: cleared as it starts,
-// whatever it recorded publishing (a store may have been lost).
+// The Boost buttons it no longer announces: cleared as it starts, whatever
+// it recorded publishing (a store may have been lost).
 export function removedControlTopics(config: Parameters<typeof discoveryEntry>[0] & ControlsConfig): string[] {
-  if (config.name !== "heating") return [];
-  return BOOST_BUTTONS.map((minutes) => discoveryEntity(config, "button", `heating_boost_${minutes}`).topic);
+  const id = config.name.replace("-", "_");
+  return REMOVED_BOOST_BUTTONS[config.name].map((minutes) => discoveryEntity(config, "button", `${id}_boost_${minutes}`).topic);
 }
 
 // The last request the node knows of, from its controls or anyone's, and

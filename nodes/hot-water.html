@@ -113,15 +113,16 @@
     availability, <code>{kind: "availability", channel: "water", online, observedAt}</code>. <code>msg.payload</code> is
     <code>running</code> (or <code>online</code>).</p>
   <h3>Controls</h3>
-  <p>With a Broker, always announced with discovery: a <b>Mode</b> select (auto, heat or off), <b>Boost 30 min</b> and <b>Boost 60 min</b> buttons and an
+  <p>With a Broker, always announced with discovery: a <b>Mode</b> select (auto, heat or off), a <b>Boost 60 min</b> button and an
     <b>End boost</b> button, on <code>home/&lt;area&gt;/hot-water/…/set</code>. Each becomes a request on the second output
     (<code>msg.heating = {kind: "request", channel: "water", id, generation, …}</code>): wire it into the zigbee2mqtt heating
     node's input, which sets the receiver and confirms it by reading it back. The result comes back with its readings, is passed on, and
     shows on the status: <code>boost 30 min: confirmed</code>, or <code>failed (no-read-back)</code>. A control's payload that can't be
     a request is refused, said once. Once this is wired, disable or hide the receiver's own Zigbee2MQTT climate entity in Home
     Assistant, so only one path commands it.</p>
-  <p>No setpoint: the receiver's hot water channel is on or off, with a fixed setpoint of its own, so its Boost buttons ask only
-    for minutes.</p>
+  <p>No setpoint: the receiver's hot water channel is on or off, with a fixed setpoint of its own, so its Boost asks only
+    for minutes: 60 or more, since the receiver boosts hot water for 60 minutes at least, and the zigbee2mqtt heating node
+    refuses a shorter one (shown here as a refused request). There's no Boost 30 min button.</p>
   <p>Its requests say who asked (<code>origin</code>: <code>control</code> for its controls, <code>hygiene</code> or <code>frost</code>
     for its policies, with their <code>reason</code>). Each change of a policy's state goes on the first output as
     <code>msg.heating = {kind: "policy", policy, channel, from, to, reason, at}</code>, dry run's decisions included, once per change.</p>
