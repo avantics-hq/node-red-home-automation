@@ -494,12 +494,12 @@ test("recovery adopts one clean physical profile without issuing commands", () =
   assert.equal(result.state.desired?.recovered, true);
   assert.deepEqual([result.state.transitionStartedAt, result.state.transitionCompletedAt], [null, at(1).toISOString()]);
   assert.equal(result.state.metrics.lastTransitionMs ?? null, null);
-  const snapshot = theatreSnapshot(result.state, "test");
+  const snapshot = theatreSnapshot(result.state, "test", activityProfiles);
   assert.equal(snapshot.recovered, true);
   // A request after it is a transition again, timed, and not recovered.
   const requested = apply(result.state, {kind: "intent", requestId: "after-recovery", generation: 2, activity: "off"}, 2);
   assert.equal(requested.state.desired?.recovered, undefined);
-  assert.equal(theatreSnapshot(requested.state, "test").recovered, false);
+  assert.equal(theatreSnapshot(requested.state, "test", activityProfiles).recovered, false);
   assert.equal(requested.state.transitionStartedAt, at(2).toISOString());
 });
 

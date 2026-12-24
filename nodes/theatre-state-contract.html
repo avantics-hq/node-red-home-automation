@@ -113,7 +113,10 @@
   <p>Bridges non-retained MQTT activity requests to the theatre controller and publishes retained controller truth.</p>
   <p>A flow sends a request as <code>msg.theatre = {kind: "request", requestId, activity}</code>. Home Assistant's
     arrive on <code>&lt;base&gt;/request</code> with a request ID and activity, read from its Broker. Retained requests are inert. Complete <code>msg.theatre</code> state snapshots publish, each topic only when it changes beyond its times (a steady activity publishes nothing new), desired, current, phase, transition (started and completed times and degraded targets, shown as the
-    Phase sensor's attributes in Home Assistant), failure, readiness, operational SLO and per-target health topics. </p>
+    Phase sensor's attributes in Home Assistant), failure, readiness, operational SLO and per-target health topics, and
+    <code>&lt;base&gt;/profiles</code>: <code>{"activities": {"&lt;activity&gt;": {"display", "source", "avrSource"}}}</code>,
+    each activity's display mode, the <code>sourceId</code> it activates and its AVR source from the activity controller's
+    profiles, <code>null</code> where a profile sets none. With discovery, they are the Requested activity select's attributes.</p>
   <p>With discovery, a contract added since node IDs suggests its <b>Area</b> to Home Assistant for its device, and
     Home Assistant creates an area of that name if none exists. With no area, its entity IDs come from the
     <b>Display name</b> and no area is suggested.</p>

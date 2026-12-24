@@ -4,7 +4,7 @@
 // target last reported, its metrics, and the snapshot it publishes.
 
 import type {TargetStatus} from "./target-state";
-import {TARGETS, type ActivityProfiles, type TheatreTarget} from "./theatre-profiles";
+import {TARGETS, publishedActivities, type ActivityProfiles, type PublishedActivity, type TheatreTarget} from "./theatre-profiles";
 
 export type {TargetStatus};
 
@@ -268,9 +268,12 @@ export interface TheatreSnapshot {
   failure: TheatreFailure | null;
   degraded: Array<{target: TheatreTarget; reason: string}>;
   metrics: TheatreMetrics;
+  // Each configured activity's display, source and AVR source, for Home
+  // Assistant (lib/theatre-profiles.ts publishedActivities).
+  activities: Record<string, PublishedActivity>;
 }
 
-export function theatreSnapshot(state: TheatreState, area: string): TheatreSnapshot {
+export function theatreSnapshot(state: TheatreState, area: string, activityProfiles: ActivityProfiles): TheatreSnapshot {
   return {
     kind: "state",
     area,
@@ -287,6 +290,7 @@ export function theatreSnapshot(state: TheatreState, area: string): TheatreSnaps
     targets: emptyTargets(state.targets),
     failure: state.failure ? {...state.failure} : null,
     degraded: state.degraded.map((entry) => ({...entry})),
-    metrics: createMetrics(state.metrics)
+    metrics: createMetrics(state.metrics),
+    activities: publishedActivities(activityProfiles)
   };
 }

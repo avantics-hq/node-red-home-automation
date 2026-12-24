@@ -12,6 +12,7 @@ import {
   type TheatreStateContractState,
   type TheatreStateSnapshot
 } from "../lib/theatre-state-contract";
+import {normaliseActivityProfiles, transitionTheatre, type ActivityProfiles, type TheatreState} from "../lib/theatre-activity-controller";
 
 const config: TheatreStateContractConfig = {
   area: "lounge",
@@ -174,7 +175,7 @@ test("controller snapshots publish retained desired, current, phase, failure and
     theatre: snapshot()
   }, config, at(2));
 
-  assert.equal(result.publications.length, 14);
+  assert.equal(result.publications.length, 15);
   assert.equal(result.publications.every(({retain}) => retain), true);
   const byTopic = Object.fromEntries(result.publications.map(({topic, payload}) => [topic, payload]));
   assert.deepEqual(JSON.parse(byTopic["home/lounge/theatre/desired"]!), {
@@ -206,6 +207,42 @@ test("controller snapshots publish retained desired, current, phase, failure and
   assert.throws(() => transitionTheatreStateContract(undefined, {
     theatre: {...snapshot(), targets: null}
   }, config, at(2)), /targets must be an object/);
+});
+
+test("each activity's display and source, from the controller's profiles, are the activity select's attributes; a redeploy with other profiles publishes them again", () => {
+  const profiles = (tvSource: string) => normaliseActivityProfiles({
+    off: {display: {mode: "off"}, avr: {power: "standby"}, source: {action: "deactivate", readiness: "optional"},
+      lighting: {profile: "off"}, backlighting: {power: "off"}},
+    tv_streamer: {display: {mode: "tv"}, avr: {power: "on", source: tvSource}, source: {action: "activate", sourceId: "streamer", readiness: "required"},
+      lighting: {profile: "tv"}, backlighting: {power: "on"}}
+  });
+  // The controller starts with its profiles; its snapshot reaches the contract.
+  const started = (activityProfiles: ActivityProfiles, saved?: TheatreState) =>
+    transitionTheatre(saved, {theatre: {kind: "startup"}}, {area: "lounge", activityProfiles}, at(0));
+  const first = started(profiles("shield"));
+  const contract = transitionTheatreStateContract(undefined, {theatre: first.events[0]!.theatre as TheatreStateSnapshot}, config, at(1));
+  const attributes = contract.publications.find(({topic}) => topic === "home/lounge/theatre/profiles");
+  assert.equal(attributes?.retain, true);
+  assert.deepEqual(JSON.parse(attributes!.payload), {activities: {
+    off: {display: "off", source: null, avrSource: null},
+    tv_streamer: {display: "tv", source: "streamer", avrSource: "shield"}
+  }});
+  // The select reads them as its attributes.
+  const startup = transitionTheatreStateContract(undefined, {theatreStateContract: {kind: "startup"}}, config, at(0)).publications;
+  const select = startup.find(({topic}) => topic.includes("/select/") && topic.endsWith("_theatre_activity/config"));
+  assert.equal(select && JSON.parse(select.payload).json_attributes_topic, "home/lounge/theatre/profiles");
+  // The same profiles again: nothing new to publish for them.
+  const again = transitionTheatreStateContract(contract.state, {theatre: started(profiles("shield"), first.state).events[0]!.theatre as TheatreStateSnapshot},
+    config, at(2));
+  assert.equal(again.publications.some(({topic}) => topic === "home/lounge/theatre/profiles"), false);
+  // Redeployed with the TV on another AVR source: published again.
+  const redeployed = transitionTheatreStateContract(again.state,
+    {theatre: started(profiles("playstation"), first.state).events[0]!.theatre as TheatreStateSnapshot}, config, at(3));
+  const changed = redeployed.publications.find(({topic}) => topic === "home/lounge/theatre/profiles");
+  assert.deepEqual(JSON.parse(changed!.payload).activities.tv_streamer, {display: "tv", source: "streamer", avrSource: "playstation"});
+  // A snapshot a flow built, without them: not known.
+  const flowBuilt = transitionTheatreStateContract(undefined, {theatre: snapshot()}, config, at(2));
+  assert.equal(flowBuilt.publications.find(({topic}) => topic === "home/lounge/theatre/profiles")?.payload, JSON.stringify({activities: null}));
 });
 
 test("stale controller snapshots cannot overwrite a newer requested generation", () => {

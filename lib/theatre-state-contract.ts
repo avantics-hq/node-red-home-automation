@@ -185,6 +185,8 @@ const STATE_TOPICS: Array<[TheatreTopicName, (event: TheatreStateSnapshot, slo: 
   }],
   ["slo", (_event, slo) => slo],
   ["slo/breach", (_event, slo) => (slo.status === "breached" ? "ON" : "OFF")],
+  // The activity select's attributes: {activities: {<name>: {display, source, avrSource}}}, read-only.
+  ["profiles", (event) => ({activities: event.activities ?? null})],
   ...TARGETS.map((target): [TheatreTopicName, (event: TheatreStateSnapshot) => unknown] => [
     `health/${target}`,
     (event) => event.targets[target] || {
