@@ -365,10 +365,10 @@ test("a request's origin and reason are carried into its results; without one it
   assert.equal(odd.results.length, 1);
 });
 
-test("a boost or a hold writes its duration last, after the setpoint, as the receiver's own wall control writes it", () => {
-  // Zigbee2MQTT writes a set's keys in payload order. The duration is written last,
-  // as the receiver's own wall control writes it; on this receiver the order hasn't
-  // been shown to matter.
+test("a boost or a hold writes its duration before its setpoint, the order this receiver keeps a half-degree setpoint in", () => {
+  // Zigbee2MQTT writes a set's keys in payload order. With the setpoint before the
+  // duration, this kind of receiver was seen to drop a half-degree boost setpoint to
+  // its base within about 5 s, never heating; with the duration first it holds.
   const keys = (request: Record<string, unknown>) => {
     const parsed = parseRequest({id: "r", generation: 1, ...request});
     assert.ok("request" in parsed, JSON.stringify(parsed));
@@ -376,10 +376,10 @@ test("a boost or a hold writes its duration last, after the setpoint, as the rec
     assert.ok("write" in write, JSON.stringify(write));
     return Object.keys(write.write);
   };
-  assert.deepEqual(keys({channel: "heat", boost: {minutes: 30, setpointC: 22}}),
-    ["system_mode_heat", "temperature_setpoint_hold_heat", "occupied_heating_setpoint_heat", "temperature_setpoint_hold_duration_heat"]);
-  assert.deepEqual(keys({channel: "heat", hold: {setpointC: 21, until: "2026-12-24T11:00:00.000Z"}}),
-    ["system_mode_heat", "temperature_setpoint_hold_heat", "occupied_heating_setpoint_heat", "temperature_setpoint_hold_duration_heat"]);
+  assert.deepEqual(keys({channel: "heat", boost: {minutes: 30, setpointC: 21.5}}),
+    ["system_mode_heat", "temperature_setpoint_hold_heat", "temperature_setpoint_hold_duration_heat", "occupied_heating_setpoint_heat"]);
+  assert.deepEqual(keys({channel: "heat", hold: {setpointC: 21.5, until: "2026-12-24T11:00:00.000Z"}}),
+    ["system_mode_heat", "temperature_setpoint_hold_heat", "temperature_setpoint_hold_duration_heat", "occupied_heating_setpoint_heat"]);
   assert.deepEqual(keys({channel: "water", boost: {minutes: 60}}), ["system_mode_water", "temperature_setpoint_hold_water", "temperature_setpoint_hold_duration_water"]);
 });
 
@@ -442,4 +442,20 @@ test("a hot water boost under 60 minutes is refused by the device node, with its
   r.request({channel: "water", id: "w60", generation: 2, boost: {minutes: 60}}, 2);
   assert.equal(r.sets().length, 1);
   assert.ok(HYGIENE_BOOST_MINUTES >= WATER_BOOST_MIN_MINUTES, "hygiene asks no shorter boost than the receiver takes");
+});
+
+test("a half-degree boost the receiver drops to its base about 5 s later fails setpoint-not-kept: the settle makes it a visible failure", () => {
+  const r = receiver();
+  r.report({...heatOff, system_mode_heat: "heat", temperature_setpoint_hold_heat: false, occupied_heating_setpoint_heat: 20}, 0);
+  r.request({channel: "heat", id: "half", generation: 1, boost: {minutes: 30, setpointC: 21.5}}, 0);
+  // 21.5 reads back, then about 5 s later the receiver's base 20, the boost's mode and minutes kept: every attempt.
+  for (let seconds = 5; seconds <= 90; seconds += 5) {
+    r.tick(seconds);
+    r.report({system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: 30,
+      occupied_heating_setpoint_heat: seconds % 30 === 5 ? 21.5 : 20}, seconds + 1);
+  }
+  assert.ok(!r.outcomes().includes("confirmed"));
+  assert.equal(r.outcomes().at(-1), "failed (setpoint-not-kept)");
+  // Written in the 8.0 order: the duration before the setpoint.
+  assert.deepEqual(Object.keys(r.sets()[0]!), ["system_mode_heat", "temperature_setpoint_hold_heat", "temperature_setpoint_hold_duration_heat", "occupied_heating_setpoint_heat"]);
 });

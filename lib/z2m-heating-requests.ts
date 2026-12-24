@@ -153,8 +153,11 @@ export function writeFor(request: HeatingRequest, reading: ChannelReading | null
     // Not known yet (no reading since a restart): it may be off, so not now.
     if (mode === null) return {refused: "the channel's mode isn't known yet: wait for a reading"};
   }
-  // The duration is written last, as the receiver's own wall control writes
-  // it; on this receiver the order hasn't been shown to matter.
+  // Written in order, the duration before the setpoint: Zigbee2MQTT writes a
+  // set's keys in the order given, and with the setpoint before the duration
+  // this kind of receiver was seen to drop a half-degree boost setpoint to its
+  // base within about 5 s, never heating (2026-12-24); with the duration first
+  // it holds.
   // This kind of receiver boosts hot water for 60 minutes at least: a
   // 30-minute boost read back 0, then 60, its echo of 30, then 59. Shorter is
   // refused rather than reported as what it isn't.
@@ -166,17 +169,16 @@ export function writeFor(request: HeatingRequest, reading: ChannelReading | null
     if (minutes < 1) return {refused: "the hold's until has passed"};
     if (minutes > 360) return {refused: "the hold's until is more than 360 minutes ahead, longer than this receiver can boost"};
     return {
-      write: {[p("system_mode")]: "emergency_heating", [p("temperature_setpoint_hold")]: 1, [p("occupied_heating_setpoint")]: request.hold.setpointC,
-        [p("temperature_setpoint_hold_duration")]: minutes},
+      write: {[p("system_mode")]: "emergency_heating", [p("temperature_setpoint_hold")]: 1, [p("temperature_setpoint_hold_duration")]: minutes,
+        [p("occupied_heating_setpoint")]: request.hold.setpointC},
       // A hold is a target: confirmed only once its setpoint reads back, and stays.
       expected: {mode: "emergency_heating", hold: true, setpointC: request.hold.setpointC, settleMs: SETPOINT_SETTLE_MS}
     };
   }
   if ("boost" in request) {
     return {
-      write: {[p("system_mode")]: "emergency_heating", [p("temperature_setpoint_hold")]: 1,
-        ...(request.boost.setpointC !== undefined ? {[p("occupied_heating_setpoint")]: request.boost.setpointC} : {}),
-        [p("temperature_setpoint_hold_duration")]: request.boost.minutes},
+      write: {[p("system_mode")]: "emergency_heating", [p("temperature_setpoint_hold")]: 1, [p("temperature_setpoint_hold_duration")]: request.boost.minutes,
+        ...(request.boost.setpointC !== undefined ? {[p("occupied_heating_setpoint")]: request.boost.setpointC} : {})},
       // The mode and hold, and a heating boost's setpoint, which must stay:
       // a boost the receiver doesn't hold the setpoint for heats nothing. Its
       // duration isn't checked: a receiver may not read it back.
