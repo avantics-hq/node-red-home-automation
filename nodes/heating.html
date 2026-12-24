@@ -103,7 +103,13 @@
     (<code>msg.heating = {kind: "request", channel: "heat", id, generation, …}</code>): wire it into the zigbee2mqtt heating
     node's input, which sets the receiver and confirms it by reading it back. The result comes back with its readings, is passed on, and
     shows on the status: <code>boost 30 min at 22°C: confirmed</code>, or <code>failed (no-read-back)</code>. A control's payload that can't be
-    a request is refused, said once per deploy for each control. A boost or hold is confirmed only once the receiver has
+    a request is refused, said once per deploy for each control. <b>Last request</b> (<code>request/state</code>, retained
+    JSON <code>{id, requestId, request, origin, outcome, reason, at}</code>) is the last request, whoever made it, and what
+    became of it (<code>requested</code>, <code>sending</code>, <code>retry</code>, <code>confirmed</code>,
+    <code>failed</code>, <code>refused</code> or <code>superseded</code>), refused controls included; <code>None</code>
+    before any. A frontend sends <code>"requestId"</code> (1 to 64 characters) with a boost and waits for it with a final
+    outcome; the answer comes within 90 s (up to 3 sends, 30 s each). The other controls take plain payloads and carry no
+    requestId. A boost or hold is confirmed only once the receiver has
     held its setpoint for 10 s. One the receiver didn't keep (it failed with <code>setpoint-not-kept</code>, or, confirmed,
     the receiver later goes back to its schedule's off) is ended by the node itself, once: an <code>endBoost</code> request with
     <code>origin</code> <code>node</code> and <code>reason</code> <code>setpoint-not-kept</code>, a note on its status and a

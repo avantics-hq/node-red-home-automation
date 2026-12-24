@@ -35,7 +35,7 @@ import {
   type HeatingPublishingConfig
 } from "../lib/heating-reporting";
 import {publishingChoice} from "../lib/home-assistant-setting";
-import {commandFromResult, commandStatus, controlAsk, controlSetTopics, ownRequest, removedControlTopics, restoreCommand} from "../lib/heating-controls";
+import {commandFromResult, commandStatus, controlAsk, controlSetTopics, ownRequest, refusedControl, removedControlTopics, restoreCommand} from "../lib/heating-controls";
 import {heatTargetSetting, heatTo, overrideNotKept, targetChange, targetStatus, type Override} from "../lib/heating-target";
 import {FROST_ROOM_MAX_AGE_MS, asked, dryRunSetting, frostBelowSetting, frostStep, frostTemperature, hygienePolicySetting, hygieneStep, policyTraces, restorePolicy,
   type HygieneSettings, type PolicyState} from "../lib/heating-policies";
@@ -180,6 +180,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         ...(state.warmupRoom ? {warmupRoom: state.warmupRoom} : {}), ...(state.scheduled !== undefined ? {scheduled: state.scheduled} : {}),
         ...(state.hygieneLastAt !== undefined ? {hygieneLastAt: state.hygieneLastAt} : {}), ...(state.cooling ? {cooling: state.cooling} : {}),
         ...(state.cylinderDay !== undefined ? {cylinderDay: state.cylinderDay} : {}), ...(state.command !== undefined ? {command: state.command} : {}),
+        ...(state.refused !== undefined ? {refused: state.refused} : {}),
         ...(state.hygienePolicy ? {hygienePolicy: state.hygienePolicy} : {}), ...(state.frostPolicy ? {frostPolicy: state.frostPolicy} : {}),
         ...(state.override ? {override: state.override} : {})});
       // Its report as of now: what the status and Home Assistant show.
@@ -278,6 +279,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
             // Who asked, and why: the policy, with its reason.
             const own = ownRequest(spec.channel, node.id, step.ask, restoreCommand(next.command), nowMs, now.toISOString(), policy, step.shown.reason);
             next.command = own.command;
+            next.refused = null;
             requests.push(own.request);
             traces.push(...own.traces);
             return asked(step.state, own.request.id, nowMs, step.ask);
@@ -320,7 +322,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           const override = report.override ?? null;
           if (!overrideNotKept(override, report.reading, restoreCommand(report.command), now.getTime())) return {state: report, request: null, traces: []};
           const own = ownRequest(spec.channel, node.id, {endBoost: true}, restoreCommand(report.command), now.getTime(), now.toISOString(), "node", SETPOINT_NOT_KEPT);
-          return {state: {...report, command: own.command, override: {...override!, notKept: true}}, request: own.request as Record<string, unknown> | null,
+          return {state: {...report, command: own.command, refused: null, override: {...override!, notKept: true}}, request: own.request as Record<string, unknown> | null,
             ended: override!, offPeriod: report.scheduled?.currentOff === true, traces: [...own.traces,
               {event: "override", outcome: "not-kept", reason: SETPOINT_NOT_KEPT, details: {id: override!.id ?? null, setpointC: override!.setpointC}}]};
         });
@@ -334,6 +336,10 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       }
 
       function settle(send: Send, given: ChannelReport = asReport(saved())) {
+        // What came in, published as it came (a request's failure, say), before the node acts on it.
+        const arrived = shownNow(given);
+        if (heatingShownChanged(lastShown, arrived)) lifecycle.publish(send, heatingStateOutputs(publishing, arrived));
+        lastShown = arrived;
         const ended = endNotKept(send);
         const report = applyPolicies(send) ?? ended ?? given;
         const now = shownNow(report);
@@ -412,9 +418,19 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         if (!control) return false;
         // A Target change: a request by mode, or refused (heating off, no end known).
         const asked = "target" in control ? targetChange(control.target, shown.target, shown.rates.scheduled, Date.now()) : control;
+        const requestId = "requestId" in control ? control.requestId ?? null : null;
+        // Refused before it became a request: kept as the last request too, so a frontend sees why.
+        const refuse = (reason: string) => {
+          const topic = msg.topic as string;
+          const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined, now) =>
+            ({state: {...(state ?? {}), refused: refusedControl(publishing, topic, msg.payload, reason, requestId, now.toISOString())},
+              traces: [{event: "control", outcome: "refused", reason, details: {topic, requestId}}]}));
+          settle(send, asReport(result.state));
+        };
         if ("refused" in asked) {
           // Once per deploy for each control: a refused Boost never hides a refused Mode.
           tell(`control-refused:${msg.topic}`, `a ${spec.label.toLowerCase()} control was refused: ${asked.refused}`, "control refused", {topic: msg.topic});
+          refuse(asked.refused);
           return true;
         }
         const ask = asked.ask;
@@ -424,12 +440,15 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           tell(off ? "boost-refused" : "boost-unknown", `a ${spec.label.toLowerCase()} control was refused: ` +
             (off ? "boost needs the channel on: it's off" : "the channel's mode isn't known yet: wait for a reading"),
             off ? "boost refused: it's off" : "boost refused: mode not known yet", {topic: msg.topic});
+          refuse(off ? "boost needs the channel on: it's off" : "the channel's mode isn't known yet: wait for a reading");
           return true;
         }
         const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined, now) => {
           const next: Partial<ChannelReport> = {...(state ?? {})};
-          const own = ownRequest(spec.channel, node.id, ask, restoreCommand(next.command), now.getTime(), now.toISOString());
+          const own = ownRequest(spec.channel, node.id, ask, restoreCommand(next.command), now.getTime(), now.toISOString(), "control", null, requestId);
           next.command = own.command;
+          // A request now: the last request, past any refusal before it.
+          next.refused = null;
           // A hold or a heating boost: its target and end, for the Target while it runs.
           const id = own.request.id;
           if ("hold" in ask) next.override = {setpointC: ask.hold.setpointC, until: ask.hold.until, kind: "hold", id};

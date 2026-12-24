@@ -94,14 +94,53 @@ export interface CommandRecord {
   reason: string | null;
   at: string;
   generation: number;
+  // Who asked (a control, a policy, the node, a flow), and the caller's own
+  // id for it (a JSON control's requestId), to find its answer by.
+  origin?: HeatingOrigin | null;
+  requestId?: string | null;
 }
 
 export function restoreCommand(saved: unknown): CommandRecord | null {
   const value = saved && typeof saved === "object" ? saved as Partial<CommandRecord> : null;
   return value && typeof value.request === "string" && typeof value.outcome === "string" && typeof value.at === "string" && typeof value.generation === "number"
     ? {id: typeof value.id === "string" ? value.id : null, request: value.request, outcome: value.outcome, reason: typeof value.reason === "string" ? value.reason : null,
-      at: value.at, generation: value.generation}
+      at: value.at, generation: value.generation, origin: typeof value.origin === "string" ? value.origin : null,
+      requestId: typeof value.requestId === "string" ? value.requestId : null}
     : null;
+}
+
+// A control refused before it became a request (its payload not one, or
+// the channel off): what was sent, and why. Kept beside the last request
+// rather than in its place, so a policy's request in hand is never lost to
+// it; the newer of the two is the last request published.
+export function refusedControl(config: ControlsConfig, setTopic: string, payload: unknown, reason: string, requestId: string | null, at: string): CommandRecord {
+  const control = setTopic.split("/").at(-2) ?? setTopic;
+  const said = typeof payload === "string" ? payload.trim() : JSON.stringify(payload) ?? String(payload);
+  return {id: null, request: `${control} ${said}`, outcome: "refused", reason, at, generation: 0, origin: "control", requestId};
+}
+
+// The last request, whoever made it: the newer of the last request and a
+// refused control (a refusal wins a tie: it came after).
+export function lastRequest(command: CommandRecord | null, refused: CommandRecord | null): CommandRecord | null {
+  if (!refused) return command;
+  if (!command) return refused;
+  return Date.parse(refused.at) >= Date.parse(command.at) ? refused : command;
+}
+
+// As published, for a frontend to wait on its own answer: requested,
+// sending, retry, confirmed, failed, refused (or superseded by a newer one).
+export function lastRequestJson(record: CommandRecord): Record<string, unknown> {
+  return {id: record.id, requestId: record.requestId ?? null, request: record.request, origin: record.origin ?? null,
+    outcome: record.outcome === "sent" ? "sending" : record.outcome, reason: record.reason, at: record.at};
+}
+
+// A caller's requestId: a string of at most 64 characters, or none.
+export const REQUEST_ID_MAX = 64;
+function requestIdOf(value: unknown): {requestId: string | null} | {refused: string} {
+  const raw = value && typeof value === "object" && !Array.isArray(value) ? (value as {requestId?: unknown}).requestId : undefined;
+  if (raw === undefined || raw === null) return {requestId: null};
+  if (typeof raw !== "string" || raw.length < 1 || raw.length > REQUEST_ID_MAX) return {refused: `a requestId is a string of 1 to ${REQUEST_ID_MAX} characters`};
+  return {requestId: raw};
 }
 
 // A control's set message as a request, or why it can't be one.
@@ -110,7 +149,7 @@ export function restoreCommand(saved: unknown): CommandRecord | null {
 // node turns into a request by mode. Hot water has no target (its
 // receiver's is fixed).
 export function controlAsk(config: ControlsConfig, setTopic: string, payload: unknown, heatC: number | null = null):
-  {ask: HeatingAsk} | {target: number} | {refused: string} | null {
+  {ask: HeatingAsk; requestId?: string | null} | {target: number} | {refused: string; requestId?: string | null} | null {
   const text = typeof payload === "string" ? payload.trim() : typeof payload === "number" ? String(payload) : "";
   const heating = config.name === "heating" && heatC !== null;
   if (setTopic === modeSetTopic(config)) {
@@ -134,7 +173,7 @@ export function controlAsk(config: ControlsConfig, setTopic: string, payload: un
 // A heating boost: {"minutes": 1 to 360, "setpointC": a target in half
 // degrees}, both needed. Never a bare number: what it would heat to isn't said.
 const HEATING_BOOST = `a heating boost is JSON {"minutes": 1 to ${BOOST_MAX_MINUTES}, "setpointC": 5 to 32 °C in half degrees}`;
-function heatingBoost(payload: unknown): {ask: HeatingAsk} | {refused: string} {
+function heatingBoost(payload: unknown): {ask: HeatingAsk; requestId: string | null} | {refused: string; requestId: string | null} {
   let value: unknown = payload;
   if (typeof payload === "string") {
     try {
@@ -144,33 +183,38 @@ function heatingBoost(payload: unknown): {ask: HeatingAsk} | {refused: string} {
     }
   }
   const said = typeof payload === "string" ? payload.trim() : JSON.stringify(payload) ?? String(payload);
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {refused: `${HEATING_BOOST}, not ${JSON.stringify(said)}`};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {refused: `${HEATING_BOOST}, not ${JSON.stringify(said)}`, requestId: null};
+  // The caller's own id, optional, echoed on the last request.
+  const id = requestIdOf(value);
+  if ("refused" in id) return {refused: id.refused, requestId: null};
+  const {requestId} = id;
   const {minutes, setpointC} = value as {minutes?: unknown; setpointC?: unknown};
   const missing = [minutes === undefined ? "minutes" : "", setpointC === undefined ? "setpointC" : ""].filter(Boolean);
-  if (missing.length) return {refused: `${HEATING_BOOST}: ${missing.join(" and ")} missing`};
+  if (missing.length) return {refused: `${HEATING_BOOST}: ${missing.join(" and ")} missing`, requestId};
   if (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 1 || minutes > BOOST_MAX_MINUTES) {
-    return {refused: `${HEATING_BOOST}: minutes ${JSON.stringify(minutes)} isn't one`};
+    return {refused: `${HEATING_BOOST}: minutes ${JSON.stringify(minutes)} isn't one`, requestId};
   }
-  if (typeof setpointC !== "number" || !halfDegrees(setpointC)) return {refused: `${HEATING_BOOST}: setpointC ${JSON.stringify(setpointC)} isn't one`};
-  return {ask: {boost: {minutes, setpointC}}};
+  if (typeof setpointC !== "number" || !halfDegrees(setpointC)) return {refused: `${HEATING_BOOST}: setpointC ${JSON.stringify(setpointC)} isn't one`, requestId};
+  return {ask: {boost: {minutes, setpointC}}, requestId};
 }
 
 // A request of the node's own: a generation newer than any it gave
 // before, and than any before a restart that lost its context (the time).
 // origin and reason: who asked, and why (a control, or a policy with its reason).
 export function ownRequest(channel: HeatingChannel, nodeId: string, ask: HeatingAsk, last: CommandRecord | null, nowMs: number, at: string,
-  origin: HeatingOrigin = "control", reason: string | null = null) {
+  origin: HeatingOrigin = "control", reason: string | null = null, requestId: string | null = null) {
   const generation = Math.max((last?.generation ?? 0) + 1, nowMs);
   const id = `${nodeId}-${generation}`;
   const request = {kind: "request", channel, id, generation, origin, ...(reason ? {reason} : {}), ...ask};
-  const command: CommandRecord = {id, request: describeRequest(ask), outcome: "requested", reason: null, at, generation};
+  const command: CommandRecord = {id, request: describeRequest(ask), outcome: "requested", reason: null, at, generation, origin, requestId};
   const traces: TraceEntry[] = [{event: "control", outcome: "requested", reason: null, details: {request: command.request, id}}];
   return {request, command, traces};
 }
 
 // A result from the zigbee2mqtt heating node, for this channel: kept to show.
 export function commandFromResult(result: HeatingResult, last: CommandRecord | null): CommandRecord {
-  return {id: result.id, request: result.request, outcome: result.outcome, reason: result.reason, at: result.observedAt, generation: last?.generation ?? 0};
+  return {id: result.id, request: result.request, outcome: result.outcome, reason: result.reason, at: result.observedAt, generation: last?.generation ?? 0,
+    origin: result.origin ?? null, requestId: last && last.id === result.id ? last.requestId ?? null : null};
 }
 
 // What the status says of it: "boost 30 min: confirmed".

@@ -28,7 +28,7 @@ import {endLearning, learnFromReading, readyEstimate, readyRecheckAt, restoreLea
 import {convertUnit, parseReading} from "./readings";
 import {homeTopic} from "./topic-names";
 import type {HeatingChannel} from "./heating-requests";
-import {controlEntries, restoreCommand, targetStateTopic, type CommandRecord} from "./heating-controls";
+import {controlEntries, lastRequest, lastRequestJson, restoreCommand, targetStateTopic, type CommandRecord} from "./heating-controls";
 import {currentTarget, overrideNow, type Override, type OverrideNow, type TargetNow} from "./heating-target";
 import {halfDegrees} from "./heating-requests";
 import {restorePolicy, type FrostState, type HygieneState, type PolicyShown, type PolicyState} from "./heating-policies";
@@ -75,6 +75,8 @@ export interface ChannelReport {
   cylinderDay?: CylinderDay | null;
   // The last request it knows of, and what became of it (lib/heating-controls.ts).
   command?: CommandRecord | null;
+  // The last control refused before it became a request (refusedControl).
+  refused?: CommandRecord | null;
   // The heating node's own last hold or boost, with its end (lib/heating-target.ts).
   override?: Override | null;
   // The hygiene (hot water) and frost (heating) policies: what each keeps,
@@ -170,6 +172,7 @@ function restoreReport(saved: Partial<ChannelReport> | undefined): ChannelReport
     ...(saved?.cooling !== undefined ? {cooling: restoreCooling(saved.cooling)} : {}),
     ...(saved?.cylinderDay !== undefined ? {cylinderDay: restoreCylinderDay(saved.cylinderDay)} : {}),
     ...(saved?.command !== undefined ? {command: restoreCommand(saved.command)} : {}),
+    ...(saved?.refused !== undefined ? {refused: restoreCommand(saved.refused)} : {}),
     ...(saved?.override && typeof saved.override.setpointC === "number" && typeof saved.override.until === "string" ? {override: {setpointC: saved.override.setpointC, until: saved.override.until, ...(saved.override.kind === "hold" || saved.override.kind === "boost" ? {kind: saved.override.kind} : {}),
       ...(typeof saved.override.id === "string" ? {id: saved.override.id} : {}), ...(saved.override.notKept === true ? {notKept: true} : {})}} : {}),
     ...(saved?.hygienePolicy ? {hygienePolicy: {state: restorePolicy(saved.hygienePolicy.state), shown: restoreShown(saved.hygienePolicy.shown)}} : {}),
@@ -337,6 +340,7 @@ export const heatingBoostMinutesTopic = (config: HeatingPublishingConfig) => top
 export const overrideTopic = (config: HeatingPublishingConfig) => topic(config, "override/state");
 export const roomTemperatureTopic = (config: HeatingPublishingConfig) => topic(config, "room-temperature/state");
 export const callingTopic = (config: HeatingPublishingConfig) => topic(config, "calling/state");
+export const lastRequestTopic = (config: HeatingPublishingConfig) => topic(config, "request/state");
 export const overrideAttributesTopic = (config: HeatingPublishingConfig) => topic(config, "override/attributes");
 export const overrideEndsTopic = (config: HeatingPublishingConfig) => topic(config, "override-ends/state");
 export const cylinderTemperatureTopic = (config: HeatingPublishingConfig) => topic(config, "cylinder-temperature/state");
@@ -401,6 +405,17 @@ export function heatingDiscovery(config: HeatingPublishingConfig): RetainedText[
     discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_override_ends`, name: "Override ends", fields: {
       device_class: "timestamp",
       state_topic: overrideEndsTopic(config)
+    }}),
+    // The channel's last request and what became of it, for a frontend to
+    // wait on its own answer: the outcome, with the rest as attributes.
+    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_last_request`, name: "Last request", fields: {
+      device_class: "enum",
+      options: ["requested", "sending", "retry", "confirmed", "failed", "refused", "superseded"],
+      icon: "mdi:message-reply-text",
+      state_topic: lastRequestTopic(config),
+      value_template: "{% if value_json is defined and value_json.outcome is defined %}{{ value_json.outcome }}{% else %}None{% endif %}",
+      json_attributes_topic: lastRequestTopic(config),
+      json_attributes_template: "{% if value_json is defined and value_json.outcome is defined %}{{ value_json | tojson }}{% else %}{}{% endif %}"
     }}),
     // Whether the channel calls for heat now: the receiver's running.
     discoveryEntry(config, device, availability, {component: "binary_sensor", id: `${id}_calling`, name: "Calling for heat", fields: {
@@ -504,6 +519,8 @@ export function heatingStateOutputs(config: HeatingPublishingConfig, report: Sho
     ...modeOutputs(config, report.reading, overrideOf(config, report)),
     ...overrideOutputs(config, overrideOf(config, report)),
     // Unknown (None) while the receiver hasn't said, or its reporting is a problem, as Override is.
+    // The last request, whoever made it, or a refused control: None before any.
+    retainedText(lastRequestTopic(config), ((last) => last ? JSON.stringify(lastRequestJson(last)) : "None")(lastRequest(report.command ?? null, report.refused ?? null))),
     retainedText(callingTopic(config), report.problem !== false || typeof report.reading?.running !== "boolean" ? "None" : report.reading.running ? "ON" : "OFF"),
     ...(config.name === "heating" ? [retainedText(roomTemperatureTopic(config), shownNumber(roomTemperatureShown(report)))] : []),
     // The Target control: the target now, by mode (lib/heating-target.ts);
@@ -608,6 +625,7 @@ export function heatingShownChanged(before: ShownReport, after: ShownReport): bo
   if (JSON.stringify([before.hygienePolicy?.shown ?? null, before.frostPolicy?.shown ?? null]) !==
     JSON.stringify([after.hygienePolicy?.shown ?? null, after.frostPolicy?.shown ?? null])) return true;
   if (JSON.stringify(before.target) !== JSON.stringify(after.target)) return true;
+  if (JSON.stringify([before.command ?? null, before.refused ?? null]) !== JSON.stringify([after.command ?? null, after.refused ?? null])) return true;
   // Calling for heat and the receiver's room temperature too.
   return [...MODE_FIELDS, "setpointC", "running", "temperatureC"].some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
 }
@@ -616,7 +634,7 @@ const heating = publishingNode<ShownReport, HeatingPublishingConfig>({
   entries: heatingDiscovery,
   availabilityTopic: heatingAvailabilityTopic,
   stateTopics: (config) => [heatingLastReportedTopic(config), heatingReportingTopic(config), heatingModeTopic(config), heatingBoostTopic(config),
-    heatingBoostMinutesTopic(config), overrideTopic(config), overrideAttributesTopic(config), overrideEndsTopic(config), callingTopic(config),
+    heatingBoostMinutesTopic(config), overrideTopic(config), overrideAttributesTopic(config), overrideEndsTopic(config), callingTopic(config), lastRequestTopic(config),
     ...(config.name === "heating" ? [roomTemperatureTopic(config)] : []), ...(config.name === "heating" ? [targetStateTopic(config)] : []), ...(config.cylinder ? [cylinderTemperatureTopic(config), readyAtTopic(config), readyTopic(config)] : []),
     onTodayTopic(config), onSevenDaysTopic(config), cyclesTodayTopic(config),
     ...(config.frozen ? [temperatureFrozenTopic(config), roomTemperatureChangedTopic(config), warmupRateTopic(config), nextScheduleChangeTopic(config)] : []),

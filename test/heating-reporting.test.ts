@@ -196,8 +196,8 @@ test("the controls: hot water has Mode, Boost and End boost, no Setpoint; a cont
   assert.deepEqual(controlAsk(heat, "home/house/heating/target/set", "20.5"), {target: 20.5});
   assert.match(String((controlAsk(heat, "home/house/heating/target/set", "1") as {refused: string}).refused), /5 to 32 °C in half degrees/);
   assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", "heat", 21), {ask: {mode: "heat", setpointC: 21}});
-  assert.deepEqual(controlAsk(heat, "home/house/heating/boost/set", '{"minutes": 30, "setpointC": 22}', 21), {ask: {boost: {minutes: 30, setpointC: 22}}});
-  assert.deepEqual(controlAsk(heat, "home/house/heating/boost/set", {minutes: 360, setpointC: 5}), {ask: {boost: {minutes: 360, setpointC: 5}}});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/boost/set", '{"minutes": 30, "setpointC": 22}', 21), {ask: {boost: {minutes: 30, setpointC: 22}}, requestId: null});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/boost/set", {minutes: 360, setpointC: 5}), {ask: {boost: {minutes: 360, setpointC: 5}}, requestId: null});
   // Never inferred: a bare number, either missing, out of range or a quarter degree is refused, naming what's needed.
   const boostRefused = (payload: unknown) => String((controlAsk(heat, "home/house/heating/boost/set", payload, 21) as {refused?: string}).refused);
   const needed = /a heating boost is JSON \{"minutes": 1 to 360, "setpointC": 5 to 32 °C in half degrees\}/;
