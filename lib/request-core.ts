@@ -29,6 +29,8 @@ export interface Pending<Op extends string = string> {
   attempt: number;
   deadlineAt: number;
   nextAt: number;
+  // Since when fresh readings have satisfied it, while they still do (settledReading).
+  satisfiedSince?: number | null;
 }
 
 // What a controller keeps of its request loop.
@@ -110,6 +112,22 @@ export function readingFreshness(observedMs: number, requestedAtMs: number, last
   if (observedMs < requestedAtMs) return "before-request";
   if (lastObservedMs !== null && observedMs < lastObservedMs) return "out-of-order";
   return "fresh";
+}
+
+// Whether a fresh reading settles the request: it satisfies it, and readings
+// have satisfied it for at least settleMs (0: at once). One that doesn't
+// starts the wait again, so a target that takes the values and then drops
+// them is never confirmed. Pass what it returns to judgeReading as satisfied.
+export function settledReading<Op extends string>(slot: RequestSlot<Op>, satisfied: boolean, nowMs: number, settleMs: number): boolean {
+  const pending = slot.pending;
+  if (!pending) return satisfied;
+  if (!satisfied) {
+    pending.satisfiedSince = null;
+    return false;
+  }
+  const since = pending.satisfiedSince ?? nowMs;
+  pending.satisfiedSince = since;
+  return nowMs - since >= settleMs;
 }
 
 // A fresh reading against the request: it satisfies it (confirmed); or it

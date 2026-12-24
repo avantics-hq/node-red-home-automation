@@ -89,7 +89,8 @@
       <code>"heat"</code> (on, held) or <code>"off"</code>; on the heat
       channel, heat takes <code>setpointC</code> too, else the receiver's own setpoint while it holds a real one;</li>
     <li><code>setpointC</code>: 5 to 32 °C in half degrees (the heat channel only);</li>
-    <li><code>boost: {minutes, setpointC}</code>: 1 to 360 minutes, the setpoint optional and on the heat channel only;</li>
+    <li><code>boost: {minutes, setpointC}</code>: 1 to 360 minutes, the setpoint optional and on the heat channel only; on
+      the water channel 60 minutes at least (this receiver boosts hot water for no less: shorter is refused);</li>
     <li><code>hold: {setpointC, until}</code> (heat only): set as a boost to <code>until</code>, its minutes rounded up, at most
       360; refused when <code>until</code> has passed or is further off; confirmed only once its setpoint reads back too;</li>
     <li><code>endBoost: true</code>: back to the mode it had before the boost, which clears the hold.</li>
@@ -97,13 +98,17 @@
   <p>Each is one <code>&lt;base&gt;/&lt;name&gt;/set</code> of the channel's properties as Zigbee2MQTT documents them for the
     receiver: <code>system_mode</code>, <code>temperature_setpoint_hold</code> and, for heat and a boost,
     <code>occupied_heating_setpoint</code> and a boost's <code>temperature_setpoint_hold_duration</code>, suffixed with the
-    channel, written in that order: the duration is written last, as the receiver's own wall control writes it; on this
-    receiver the order hasn't been shown to matter. It never writes a hold for ever (65535), and refuses a boost or hold while the channel is off (on this kind of
+    channel, written in that order, the duration before the setpoint: Zigbee2MQTT writes a set's properties as given, and
+    with the setpoint before the duration this kind of receiver was seen to drop a half-degree boost setpoint to its base
+    within about 5 s, never heating; with the duration first it holds. It never writes a hold for ever (65535), and refuses a boost or hold while the channel is off (on this kind of
     receiver one written while off was seen never to end), or while its mode isn't known yet (no reading since it started). Ending a boost goes back to the mode it showed before it: auto (the
     schedule) or heat. Then it reads them back with a <code>/get</code> every 5 s, and judges what
     the receiver said after each read-back, never Zigbee2MQTT's cached state or its echo of the set. It's sent again if not
-    confirmed in 30 s, 3 times in all, then failed. A boost is confirmed by its mode and hold; its minutes left and setpoint
-    are reported as read back, which a receiver may give as <code>null</code>.</p>
+    confirmed in 30 s, 3 times in all, then failed. A boost or hold with a setpoint is confirmed only once that setpoint
+    has read back and held for 10 s: a receiver of this kind was seen taking a boost's setpoint and going back to its
+    schedule's 1 °C about 5 s later, keeping the boost's mode, so the boost heated nothing. One that doesn't stay fails
+    with <code>setpoint-not-kept</code>. A boost with no setpoint (hot water's) is confirmed by its mode and hold; its
+    minutes left are reported as read back, which a receiver may give as <code>null</code>.</p>
   <p><code>generation</code> is a whole number: a newer one supersedes a request in hand; an older one, or another with the
     same generation, is refused; the same request again is ignored. A request in hand is kept across a restart and carries on,
     unless its deadline passed while Node-RED was down: then it's dropped with a failed result, never sent late, sent just
@@ -112,8 +117,8 @@
     What becomes of each goes out on the channel's output: <code>msg.heating = {kind: "result", channel, id, generation,
     request, outcome, reason, origin, requestReason, ask, attempt, observed, observedAt}</code> (<code>origin</code> and
     <code>requestReason</code>: the request's <code>origin</code>, a flow's without one, and its <code>reason</code>), <code>outcome</code> one of <code>sent</code>,
-    <code>retry</code>, <code>confirmed</code>, <code>failed</code> (<code>reason</code> <code>read-back-differs</code> or
-    <code>no-read-back</code>), <code>superseded</code> or <code>refused</code>, and <code>observed</code> the channel as read
+    <code>retry</code>, <code>confirmed</code>, <code>failed</code> (<code>reason</code> <code>setpoint-not-kept</code>,
+    <code>read-back-differs</code> or <code>no-read-back</code>), <code>superseded</code> or <code>refused</code>, and <code>observed</code> the channel as read
     back. A request that isn't valid is refused: its status says <code>request refused</code>, with a warning once per deploy,
     and nothing is sent.</p>
   <p>The <b>heating</b> and <b>hot water</b> nodes' Home Assistant controls send these requests: wire their second output into

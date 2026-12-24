@@ -40,17 +40,23 @@ export type HeatingAsk =
   | {hold: {setpointC: number; until: string}}
   | {endBoost: true};
 
-// Who asked, and why: a Home Assistant control, a policy, or a flow wired
-// in by a user (a request without an origin). Carried into its results, so
-// a result says what it answers.
-export type HeatingOrigin = "control" | "hygiene" | "frost" | "flow";
+// Who asked, and why: a Home Assistant control, a policy, the heating node
+// itself (ending its own boost or hold the receiver didn't keep), or a flow
+// wired in by a user (a request without an origin). Carried into its
+// results, so a result says what it answers.
+export type HeatingOrigin = "control" | "hygiene" | "frost" | "node" | "flow";
+
+// A failed boost's or hold's reason when the receiver took its mode and hold
+// but didn't keep its setpoint; also the reason the heating node gives for
+// ending one.
+export const SETPOINT_NOT_KEPT = "setpoint-not-kept";
 
 // What a request asks, in a word: for a result, and a history.
 export type AskKind = "mode" | "setpoint" | "boost" | "hold" | "endBoost";
 export function askKind(request: HeatingAsk): AskKind {
   return "boost" in request ? "boost" : "hold" in request ? "hold" : "endBoost" in request ? "endBoost" : "mode" in request ? "mode" : "setpoint";
 }
-export const ORIGINS: readonly HeatingOrigin[] = ["control", "hygiene", "frost", "flow"];
+export const ORIGINS: readonly HeatingOrigin[] = ["control", "hygiene", "frost", "node", "flow"];
 
 export type HeatingRequest = {channel: HeatingChannel; id: string; generation: number; origin: HeatingOrigin; reason: string | null} & HeatingAsk;
 

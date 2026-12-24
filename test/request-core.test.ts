@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import {EventEmitter} from "node:events";
 import test from "node:test";
 import type {Node} from "node-red";
-import {commandResult, judgeReading, readingFreshness, requestArrival, requestWakeAt, resetRequest, sendOperation, tickRequest, type RequestSlot, type RequestTiming} from "../lib/request-core";
+import {commandResult, judgeReading, readingFreshness, requestArrival, requestWakeAt, resetRequest, sendOperation, tickRequest, type RequestSlot, type RequestTiming, settledReading} from "../lib/request-core";
 import {requestTimer} from "../nodes/request-timer";
 
 const timing: RequestTiming = {confirmationTimeoutMs: 5000, pollMs: 1000, maxAttempts: 2};
@@ -121,4 +121,27 @@ test("its timer wakes at the next read-back or the deadline, whichever first, an
   (node as unknown as EventEmitter).emit("close", false, () => {});
   t.mock.timers.tick(10_000);
   assert.equal(woken, 1, "cleared on close");
+});
+
+test("settled: confirmed only once satisfying readings have held for settleMs; one that doesn't starts the wait again", () => {
+  const t = target();
+  sendOperation(t.slot, "set", 1, 0, timing, t.publish);
+  // 0: at once, as before.
+  assert.equal(settledReading(t.slot, true, 1000, 0), true);
+  const u = target();
+  sendOperation(u.slot, "set", 1, 0, timing, u.publish);
+  assert.equal(settledReading(u.slot, true, 1000, 2000), false);
+  assert.equal(settledReading(u.slot, true, 2000, 2000), false);
+  // Dropped: the wait starts again from the next match.
+  assert.equal(settledReading(u.slot, false, 2500, 2000), false);
+  assert.equal(settledReading(u.slot, true, 3000, 2000), false);
+  assert.equal(settledReading(u.slot, true, 4900, 2000), false);
+  assert.equal(settledReading(u.slot, true, 5000, 2000), true);
+  assert.equal(judgeReading(u.slot, true, false, false), "confirmed");
+  // Sent again: a match before the send says nothing of it.
+  const v = target();
+  sendOperation(v.slot, "set", 1, 0, timing, v.publish);
+  settledReading(v.slot, true, 1000, 2000);
+  sendOperation(v.slot, "set", 2, 1500, timing, v.publish);
+  assert.equal(settledReading(v.slot, true, 2500, 2000), false);
 });
