@@ -140,9 +140,8 @@ export function writeFor(request: HeatingRequest, reading: ChannelReading | null
     // Not known yet (no reading since a restart): it may be off, so not now.
     if (mode === null) return {refused: "the channel's mode isn't known yet: wait for a reading"};
   }
-  // The duration is written last, after the setpoint: Zigbee2MQTT writes a
-  // set's keys in order, and a setpoint written after the duration may reset
-  // it on this kind of receiver (its own wall control writes the duration last).
+  // The duration is written last, as the receiver's own wall control writes
+  // it; on this receiver the order hasn't been shown to matter.
   if ("hold" in request) {
     const minutes = Math.ceil((Date.parse(request.hold.until) - nowMs) / 60_000);
     if (minutes < 1) return {refused: "the hold's until has passed"};

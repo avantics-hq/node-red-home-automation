@@ -362,10 +362,10 @@ test("a request's origin and reason are carried into its results; without one it
   assert.equal(odd.results.length, 1);
 });
 
-test("a boost or a hold writes its duration last, after the setpoint: the order Zigbee2MQTT writes a set's keys in", () => {
-  // Zigbee2MQTT writes a set's keys in payload order. On this kind of receiver a
-  // setpoint written after the duration may reset it, so the duration goes last,
-  // as the receiver's own wall control writes it.
+test("a boost or a hold writes its duration last, after the setpoint, as the receiver's own wall control writes it", () => {
+  // Zigbee2MQTT writes a set's keys in payload order. The duration is written last,
+  // as the receiver's own wall control writes it; on this receiver the order hasn't
+  // been shown to matter.
   const keys = (request: Record<string, unknown>) => {
     const parsed = parseRequest({id: "r", generation: 1, ...request});
     assert.ok("request" in parsed, JSON.stringify(parsed));
