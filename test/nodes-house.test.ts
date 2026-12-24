@@ -1536,3 +1536,59 @@ test("the week through the heating node: a schedule reading's week is kept and p
   await receive(heating, {heating: {kind: "reported", channel: "heat", observedAt: new Date().toISOString(), lastSeenAt: null}});
   assert.deepEqual(JSON.parse(published()!.payload), week);
 });
+
+test("every control takes a requestId as JSON, echoed on its Last request: a Target in auto becomes a hold carrying it to setpoint-not-kept; plain forms unchanged (8.2.1)", async (t) => {
+  process.env.TZ = "Europe/London";
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: new Date(2026, 11, 24, 16, 0).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-ids", broker);
+  const heating = new (runtime(registerHeating).Constructor)({id: "heating-ids", area: "House", homeAssistant: "discovery", broker: "broker-ids"});
+  t.after(() => close(heating));
+  assert.deepEqual(heating.errors, []);
+  broker.connect();
+  await settle();
+  const history = () => broker.published.filter(({topic, payload}) => topic === "home/house/heating/request/state" && payload !== "None").map(({payload}) => JSON.parse(payload));
+  const last = () => history().at(-1)!;
+  const requests = () => (heating.sent as Array<Array<{heating: Record<string, unknown>} | null>>).map((envelope) => Array.isArray(envelope) ? envelope[1] : null)
+    .filter(Boolean).map((msg) => msg!.heating);
+  const send = async (msg: Record<string, unknown>) => (heating.sent as unknown[]).push(...await receive<unknown>(heating, msg));
+  const press = async (path: string, payload: string) => {
+    broker.deliver(`home/house/heating/${path}/set`, payload);
+    await settle();
+  };
+  const result = (request: Record<string, unknown>, outcome: string, reason: string | null) => ({heating: {kind: "result", channel: "heat", id: request.id,
+    generation: request.generation, request: "?", outcome, reason, origin: "control", observedAt: new Date().toISOString()}});
+  // On auto, with the schedule's next change at 22:00.
+  await send({heating: {kind: "observed", channel: "heat", temperatureC: 18, running: false, mode: "heat", hold: false, holdDurationMin: 0, displayMode: "auto",
+    boost: false, boostMinutesLeft: null, setpointC: 20, targetOff: false, observedAt: new Date().toISOString(), lastSeenAt: null}});
+  await send({heating: {kind: "schedule", channel: "heat", observedAt: new Date().toISOString(), currentSetpointC: 20, nextSetpointC: 16,
+    nextChangeAt: new Date(2026, 11, 24, 22, 0).toISOString(), currentOff: false, nextOff: false}});
+  // A Target as JSON: a hold until 22:00, its requestId on the request's Last request.
+  await press("target", JSON.stringify({target: 21.5, requestId: "t-1"}));
+  const hold = requests().at(-1)!;
+  assert.ok("hold" in hold);
+  assert.deepEqual([last().requestId, last().outcome, last().id], ["t-1", "requested", hold.id]);
+  // The receiver didn't keep it: failed, setpoint-not-kept, still with its id.
+  await send(result(hold, "failed", "setpoint-not-kept"));
+  assert.ok(history().some((entry) => entry.id === hold.id && entry.outcome === "failed" && entry.reason === "setpoint-not-kept" && entry.requestId === "t-1"));
+  // Mode as JSON, confirmed, with its id; then plain text, as before, with none.
+  await press("mode", JSON.stringify({mode: "auto", requestId: "m-1"}));
+  const mode = requests().at(-1)!;
+  assert.deepEqual(mode.mode, "auto");
+  await send(result(mode, "confirmed", null));
+  assert.deepEqual([last().outcome, last().requestId], ["confirmed", "m-1"]);
+  await press("mode", "auto");
+  assert.deepEqual([last().outcome, last().requestId], ["requested", null]);
+  // End boost as JSON and as PRESS.
+  await press("end-boost", JSON.stringify({requestId: "e-1"}));
+  assert.deepEqual(["endBoost" in requests().at(-1)!, last().requestId], [true, "e-1"]);
+  await press("end-boost", "PRESS");
+  assert.deepEqual(["endBoost" in requests().at(-1)!, last().requestId], [true, null]);
+  // Refused at parse, with its id where it can be read; an over-long id refused without one.
+  const asked = requests().length;
+  await press("target", JSON.stringify({target: 21.3, requestId: "t-2"}));
+  assert.deepEqual([last().outcome, last().requestId, last().reason], ["refused", "t-2", "a target is 5 to 32 °C in half degrees, not \"21.3\""]);
+  await press("mode", JSON.stringify({mode: "auto", requestId: "x".repeat(65)}));
+  assert.deepEqual([last().outcome, last().requestId, last().reason], ["refused", null, "a requestId is a string of 1 to 64 characters"]);
+  assert.equal(requests().length, asked, "nothing asked for either");
+});

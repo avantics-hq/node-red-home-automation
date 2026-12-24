@@ -191,11 +191,11 @@ test("the controls: hot water has Mode, Boost and End boost, no Setpoint; a cont
     ["homeassistant/button/nrha_h1_heating_boost_30/config", "homeassistant/button/nrha_h1_heating_boost_60/config"]);
   assert.deepEqual(controlSetTopics(water), ["home/house/hot-water/mode/set", "home/house/hot-water/boost/set", "home/house/hot-water/end-boost/set"]);
   const heat = {topicRoot: "home", area: "House", name: "heating" as const};
-  assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", "off"), {ask: {mode: "off"}});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", "off"), {ask: {mode: "off"}, requestId: null});
   // The Target changes the target; Heat carries Heat target; a heating Boost its own temperature and minutes, as JSON; hot water's Boost only minutes.
-  assert.deepEqual(controlAsk(heat, "home/house/heating/target/set", "20.5"), {target: 20.5});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/target/set", "20.5"), {target: 20.5, requestId: null});
   assert.match(String((controlAsk(heat, "home/house/heating/target/set", "1") as {refused: string}).refused), /5 to 32 °C in half degrees/);
-  assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", "heat", 21), {ask: {mode: "heat", setpointC: 21}});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", "heat", 21), {ask: {mode: "heat", setpointC: 21}, requestId: null});
   assert.deepEqual(controlAsk(heat, "home/house/heating/boost/set", '{"minutes": 30, "setpointC": 22}', 21), {ask: {boost: {minutes: 30, setpointC: 22}}, requestId: null});
   assert.deepEqual(controlAsk(heat, "home/house/heating/boost/set", {minutes: 360, setpointC: 5}), {ask: {boost: {minutes: 360, setpointC: 5}}, requestId: null});
   // Never inferred: a bare number, either missing, out of range or a quarter degree is refused, naming what's needed.
@@ -207,9 +207,25 @@ test("the controls: hot water has Mode, Boost and End boost, no Setpoint; a cont
   }
   assert.match(boostRefused('{"minutes": 30}'), /setpointC missing/);
   assert.match(boostRefused("{}"), /minutes and setpointC missing/);
-  assert.deepEqual(controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/boost/set", "30", 21), {ask: {boost: {minutes: 30}}});
-  assert.deepEqual(controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/mode/set", "heat", 21), {ask: {mode: "heat"}});
-  assert.deepEqual(controlAsk(heat, "home/house/heating/end-boost/set", "PRESS"), {ask: {endBoost: true}});
+  assert.deepEqual(controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/boost/set", "30", 21), {ask: {boost: {minutes: 30}}, requestId: null});
+  assert.deepEqual(controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/mode/set", "heat", 21), {ask: {mode: "heat"}, requestId: null});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/end-boost/set", "PRESS"), {ask: {endBoost: true}, requestId: null});
+  // Each control also takes JSON with its field and an optional requestId (additive: the plain forms above still work).
+  const waterControls = {...heat, name: "hot-water" as const};
+  assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", '{"mode": "auto", "requestId": "m1"}'), {ask: {mode: "auto"}, requestId: "m1"});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", {mode: "heat", requestId: "m2"}, 21), {ask: {mode: "heat", setpointC: 21}, requestId: "m2"});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/target/set", '{"target": 21.5, "requestId": "t1"}'), {target: 21.5, requestId: "t1"});
+  assert.deepEqual(controlAsk(water, "home/house/hot-water/boost/set", '{"minutes": 60, "requestId": "w1"}'), {ask: {boost: {minutes: 60}}, requestId: "w1"});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/end-boost/set", '{"requestId": "e1"}'), {ask: {endBoost: true}, requestId: "e1"});
+  assert.deepEqual(controlAsk(water, "home/house/hot-water/end-boost/set", '{}'), {ask: {endBoost: true}, requestId: null});
+  // Refused with its id where it can be read: a value the control doesn't take, or its field missing.
+  assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", '{"mode": "warm", "requestId": "m3"}'), {refused: 'a mode is auto, heat or off, not "warm"', requestId: "m3"});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/target/set", '{"target": 21.3, "requestId": "t2"}'), {refused: 'a target is 5 to 32 °C in half degrees, not "21.3"', requestId: "t2"});
+  assert.deepEqual(controlAsk(water, "home/house/hot-water/boost/set", '{"requestId": "w2"}'), {refused: 'as JSON, this control needs "minutes"', requestId: "w2"});
+  // An over-long requestId, refused; JSON that doesn't parse is taken as text, and refused as such.
+  assert.deepEqual(controlAsk(heat, "home/house/heating/end-boost/set", JSON.stringify({requestId: "x".repeat(65)})),
+    {refused: "a requestId is a string of 1 to 64 characters", requestId: null});
+  assert.deepEqual(controlAsk(heat, "home/house/heating/mode/set", '{"mode": "auto"'), {refused: 'a mode is auto, heat or off, not "{\\"mode\\": \\"auto\\""', requestId: null});
   assert.match(String((controlAsk(heat, "home/house/heating/target/set", "warm") as {refused: string}).refused), /a target is 5 to 32 °C in half degrees, not "warm"/);
   assert.match(String((controlAsk({...heat, name: "hot-water"}, "home/house/hot-water/boost/set", "") as {refused: string}).refused), /whole number of minutes/);
   // Hot water takes no setpoint: its topic isn't one of its controls.

@@ -123,6 +123,10 @@
   <p>No setpoint: the receiver's hot water channel is on or off, with a fixed setpoint of its own, so its Boost asks only
     for minutes: exactly 60, since the receiver boosts hot water for 60 minutes whatever is written, and the zigbee2mqtt
     heating node refuses any other length (shown here as a refused request). There's no Boost 30 min button.</p>
+  <p>Each control also takes JSON with an optional <code>"requestId"</code> (1 to 64 characters), echoed on its
+    <b>Last request</b> so a frontend can wait for its own answer: <code>{"mode": "auto", "requestId"}</code>,
+    <code>{"minutes": 60, "requestId"}</code> on <code>boost/set</code>, and <code>{"requestId"}</code> on
+    <code>end-boost/set</code>. The plain forms work as before.</p>
   <p>Its requests say who asked (<code>origin</code>: <code>control</code> for its controls, <code>hygiene</code> or <code>frost</code>
     for its policies, with their <code>reason</code>). Each change of a policy's state goes on the first output as
     <code>msg.heating = {kind: "policy", policy, channel, from, to, reason, at}</code>, dry run's decisions included, once per change.</p>

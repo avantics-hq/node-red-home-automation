@@ -149,25 +149,63 @@ function requestIdOf(value: unknown): {requestId: string | null} | {refused: str
 // node turns into a request by mode. Hot water has no target (its
 // receiver's is fixed).
 export function controlAsk(config: ControlsConfig, setTopic: string, payload: unknown, heatC: number | null = null):
-  {ask: HeatingAsk; requestId?: string | null} | {target: number} | {refused: string; requestId?: string | null} | null {
-  const text = typeof payload === "string" ? payload.trim() : typeof payload === "number" ? String(payload) : "";
+  {ask: HeatingAsk; requestId?: string | null} | {target: number; requestId?: string | null} | {refused: string; requestId?: string | null} | null {
   const heating = config.name === "heating" && heatC !== null;
   if (setTopic === modeSetTopic(config)) {
-    if (text === "heat" && heating) return {ask: {mode: "heat", setpointC: heatC!}};
-    return text === "auto" || text === "heat" || text === "off" ? {ask: {mode: text}} : {refused: `a mode is auto, heat or off, not ${JSON.stringify(text)}`};
+    const given = controlPayload(payload, "mode");
+    if ("refused" in given) return given;
+    const {text, requestId} = given;
+    if (text === "heat" && heating) return {ask: {mode: "heat", setpointC: heatC!}, requestId};
+    return text === "auto" || text === "heat" || text === "off" ? {ask: {mode: text}, requestId}
+      : {refused: `a mode is auto, heat or off, not ${JSON.stringify(text)}`, requestId};
   }
   if (config.name === "heating" && setTopic === targetSetTopic(config)) {
+    const given = controlPayload(payload, "target");
+    if ("refused" in given) return given;
+    const {text, requestId} = given;
     const value = Number(text);
-    return text !== "" && halfDegrees(value) ? {target: value} : {refused: `a target is 5 to 32 °C in half degrees, not ${JSON.stringify(text)}`};
+    return text !== "" && halfDegrees(value) ? {target: value, requestId} : {refused: `a target is 5 to 32 °C in half degrees, not ${JSON.stringify(text)}`, requestId};
   }
   if (setTopic === boostSetTopic(config)) {
     if (config.name === "heating") return heatingBoost(payload);
+    const given = controlPayload(payload, "minutes");
+    if ("refused" in given) return given;
+    const {text, requestId} = given;
     const minutes = Number(text);
-    if (text === "" || !Number.isInteger(minutes)) return {refused: `a boost is a whole number of minutes, not ${JSON.stringify(text)}`};
-    return {ask: {boost: {minutes}}};
+    if (text === "" || !Number.isInteger(minutes)) return {refused: `a boost is a whole number of minutes, not ${JSON.stringify(text)}`, requestId};
+    return {ask: {boost: {minutes}}, requestId};
   }
-  if (setTopic === endBoostSetTopic(config)) return {ask: {endBoost: true}};
+  if (setTopic === endBoostSetTopic(config)) {
+    // Any press ends it, as before; JSON may carry a requestId.
+    const given = controlPayload(payload, null);
+    return "refused" in given ? given : {ask: {endBoost: true}, requestId: given.requestId};
+  }
   return null;
+}
+
+// A control's payload, for every control but the heating's boost (its own
+// JSON): plain, as before (text, or a number), or a JSON object with the
+// control's field (field null: none needed) and an optional requestId. JSON
+// that doesn't parse is taken as plain text, and refused as any value the
+// control doesn't take.
+function controlPayload(payload: unknown, field: string | null): {text: string; requestId: string | null} | {refused: string; requestId: string | null} {
+  let value: unknown = payload;
+  if (typeof payload === "string" && payload.trim().startsWith("{")) {
+    try {
+      value = JSON.parse(payload);
+    } catch {
+      value = payload;
+    }
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {text: typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "", requestId: null};
+  }
+  const id = requestIdOf(value);
+  if ("refused" in id) return {refused: id.refused, requestId: null};
+  if (field === null) return {text: "", requestId: id.requestId};
+  const given = (value as Record<string, unknown>)[field];
+  if (given === undefined) return {refused: `as JSON, this control needs ${JSON.stringify(field)}`, requestId: id.requestId};
+  return {text: typeof given === "string" ? given.trim() : typeof given === "number" ? String(given) : JSON.stringify(given), requestId: id.requestId};
 }
 
 // A heating boost: {"minutes": 1 to 360, "setpointC": a target in half

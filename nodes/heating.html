@@ -107,9 +107,11 @@
     JSON <code>{id, requestId, request, origin, outcome, reason, at}</code>) is the last request, whoever made it, and what
     became of it (<code>requested</code>, <code>sending</code>, <code>retry</code>, <code>confirmed</code>,
     <code>failed</code>, <code>refused</code> or <code>superseded</code>), refused controls included; <code>None</code>
-    before any. A frontend sends <code>"requestId"</code> (1 to 64 characters) with a boost and waits for it with a final
-    outcome; the answer comes within 90 s (up to 3 sends, 30 s each). The other controls take plain payloads and carry no
-    requestId. A boost or hold is confirmed only once the receiver has
+    before any. A frontend sends an optional <code>"requestId"</code> (1 to 64 characters) with any control, as JSON, and
+    waits for it with a final outcome; the answer comes within 90 s (up to 3 sends, 30 s each). Each control takes JSON
+    beside its plain form, which works as before: <code>{"mode": "heat", "requestId"}</code>, <code>{"target": 21.5,
+    "requestId"}</code> (a change in auto is a hold, the id kept to its last outcome), <code>{"minutes", "setpointC",
+    "requestId"}</code> on <code>boost/set</code>, and <code>{"requestId"}</code> on <code>end-boost/set</code>. A boost or hold is confirmed only once the receiver has
     held its setpoint for 10 s. One the receiver didn't keep (it failed with <code>setpoint-not-kept</code>, or, confirmed,
     the receiver later goes back to its schedule's off) is ended by the node itself, once: an <code>endBoost</code> request with
     <code>origin</code> <code>node</code> and <code>reason</code> <code>setpoint-not-kept</code>, a note on its status and a
