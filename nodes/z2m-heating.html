@@ -64,9 +64,12 @@
     <code>running</code>, and <code>msg.topic</code> the friendly name.</p>
   <p>Its weekly schedule (<code>weekly_schedule_&lt;channel&gt;</code>, which may come one day a message) is kept day by day, and
     what it says at local time is sent on the channel's output as <code>msg.heating = {kind: "schedule", channel,
-    currentSetpointC, currentOff, nextSetpointC, nextOff, nextChangeAt, observedAt}</code>, a 1 °C step said as off (its setpoint
+    currentSetpointC, currentOff, nextSetpointC, nextOff, nextChangeAt, week, observedAt}</code>, a 1 °C step said as off (its setpoint
     <code>null</code>, <code>currentOff</code> or <code>nextOff</code> true), whenever that changes: when a schedule arrives, and at
     each change and midnight on its own timer. With no schedule for today, all three are <code>null</code>.
+    <code>week</code> is the whole 7-day schedule as last read, <code>{source: "receiver", days, readAt}</code>: Monday first,
+    every day from <code>"00:00"</code> carried over from the day before, off with no setpoint for a 1 °C step, and on the
+    water channel each step on or off; <code>null</code> until every day has been read. Nothing is written to the receiver.
     <code>msg.payload</code> is <code>currentSetpointC</code>.</p>
   <p>A report that changed nothing still says so: <code>msg.heating = {kind: "reported", channel, observedAt}</code>, so a
     consumer (a <b>heating</b> or <b>hot water</b> node) knows when it last reported.</p>

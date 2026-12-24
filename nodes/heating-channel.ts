@@ -180,7 +180,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         ...(state.warmupRoom ? {warmupRoom: state.warmupRoom} : {}), ...(state.scheduled !== undefined ? {scheduled: state.scheduled} : {}),
         ...(state.hygieneLastAt !== undefined ? {hygieneLastAt: state.hygieneLastAt} : {}), ...(state.cooling ? {cooling: state.cooling} : {}),
         ...(state.cylinderDay !== undefined ? {cylinderDay: state.cylinderDay} : {}), ...(state.command !== undefined ? {command: state.command} : {}),
-        ...(state.refused !== undefined ? {refused: state.refused} : {}),
+        ...(state.refused !== undefined ? {refused: state.refused} : {}), ...(state.week !== undefined ? {week: state.week} : {}),
         ...(state.hygienePolicy ? {hygienePolicy: state.hygienePolicy} : {}), ...(state.frostPolicy ? {frostPolicy: state.frostPolicy} : {}),
         ...(state.override ? {override: state.override} : {})});
       // Its report as of now: what the status and Home Assistant show.

@@ -180,3 +180,43 @@ export interface HeatingTarget {
   setpointC: number | null;
   targetOff: boolean | null;
 }
+
+// A channel's 7-day schedule, read-only: whose plan it is ("receiver": the
+// receiver's own; "node": a later plan kept in Node-RED, the same shape), each
+// day Monday first, and when it was last read. Each step lasts until the
+// next; every day's first is "00:00", carried over from the day before, so a
+// consumer never works out midnight. An off period is off: true with
+// setpointC null; a step that is on but has no setpoint (hot water) has
+// setpointC null and off false.
+export const WEEK_DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
+export type WeekDayName = typeof WEEK_DAYS[number];
+export interface WeekStep {
+  from: string;
+  setpointC: number | null;
+  off: boolean;
+}
+export interface HeatingWeek {
+  source: "receiver" | "node";
+  days: Array<{day: WeekDayName; steps: WeekStep[]}>;
+  readAt: string;
+}
+
+// A week as received: the shape above, or null (not read yet, or not one).
+export function restoreWeek(value: unknown): HeatingWeek | null {
+  if (!value || typeof value !== "object") return null;
+  const week = value as Partial<HeatingWeek>;
+  if ((week.source !== "receiver" && week.source !== "node") || typeof week.readAt !== "string" || !Number.isFinite(Date.parse(week.readAt))) return null;
+  if (!Array.isArray(week.days) || week.days.length !== 7) return null;
+  const days = week.days.map((entry, index) => {
+    const day = entry as {day?: unknown; steps?: unknown};
+    if (day?.day !== WEEK_DAYS[index] || !Array.isArray(day.steps) || !day.steps.length) return null;
+    const steps = day.steps.map((raw) => {
+      const step = raw as Partial<WeekStep>;
+      const ok = typeof step?.from === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(step.from) && typeof step.off === "boolean" &&
+        (step.setpointC === null || (typeof step.setpointC === "number" && Number.isFinite(step.setpointC))) && !(step.off && step.setpointC !== null);
+      return ok ? {from: step.from!, setpointC: step.setpointC!, off: step.off!} : null;
+    });
+    return steps.every(Boolean) && steps[0]!.from === "00:00" ? {day: WEEK_DAYS[index]!, steps: steps as WeekStep[]} : null;
+  });
+  return days.every(Boolean) ? {source: week.source, days: days as HeatingWeek["days"], readAt: week.readAt} : null;
+}

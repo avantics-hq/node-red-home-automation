@@ -30,7 +30,7 @@ import {homeTopic} from "./topic-names";
 import type {HeatingChannel} from "./heating-requests";
 import {controlEntries, lastRequest, lastRequestJson, restoreCommand, targetStateTopic, type CommandRecord} from "./heating-controls";
 import {currentTarget, overrideNow, type Override, type OverrideNow, type TargetNow} from "./heating-target";
-import {halfDegrees} from "./heating-requests";
+import {halfDegrees, restoreWeek, type HeatingWeek} from "./heating-requests";
 import {restorePolicy, type FrostState, type HygieneState, type PolicyShown, type PolicyState} from "./heating-policies";
 
 // The hold, boost and displayed mode both nodes pass on (lib/z2m-heating.ts
@@ -69,6 +69,8 @@ export interface ChannelReport {
   room?: RoomReading | null;
   warmupRoom?: ReadyLearning;
   scheduled?: ScheduleNow | null;
+  // The channel's whole week as its device node last said it, or null.
+  week?: HeatingWeek | null;
   // The hot water node: the last hygiene heat, its cool-down, and today's range.
   hygieneLastAt?: string | null;
   cooling?: CoolLearning;
@@ -168,6 +170,7 @@ function restoreReport(saved: Partial<ChannelReport> | undefined): ChannelReport
     ...(saved?.room !== undefined ? {room: restoreRoom(saved.room)} : {}),
     ...(saved?.warmupRoom !== undefined ? {warmupRoom: restoreLearning(saved.warmupRoom)} : {}),
     ...(saved?.scheduled !== undefined ? {scheduled: restoreScheduled(saved.scheduled)} : {}),
+    ...(saved?.week !== undefined ? {week: restoreWeek(saved.week)} : {}),
     ...(saved?.hygieneLastAt !== undefined ? {hygieneLastAt: typeof saved.hygieneLastAt === "string" ? saved.hygieneLastAt : null} : {}),
     ...(saved?.cooling !== undefined ? {cooling: restoreCooling(saved.cooling)} : {}),
     ...(saved?.cylinderDay !== undefined ? {cylinderDay: restoreCylinderDay(saved.cylinderDay)} : {}),
@@ -288,7 +291,8 @@ export function transitionChannelReport(saved: Partial<ChannelReport> | undefine
   if (kind === "schedule") {
     // What the receiver's schedule says, as its device node worked it out: kept to show, and passed on.
     report.scheduled = restoreScheduled(input);
-    out = {kind: "schedule", channel, ...report.scheduled, observedAt};
+    report.week = restoreWeek((input as {week?: unknown}).week);
+    out = {kind: "schedule", channel, ...report.scheduled, week: report.week, observedAt};
     traces.push({event: "schedule", outcome: "observed", reason: null, details: {...report.scheduled}});
   } else if (kind === "availability") {
     report.online = input.online === true;
@@ -341,6 +345,7 @@ export const overrideTopic = (config: HeatingPublishingConfig) => topic(config, 
 export const roomTemperatureTopic = (config: HeatingPublishingConfig) => topic(config, "room-temperature/state");
 export const callingTopic = (config: HeatingPublishingConfig) => topic(config, "calling/state");
 export const lastRequestTopic = (config: HeatingPublishingConfig) => topic(config, "request/state");
+export const scheduleTopic = (config: HeatingPublishingConfig) => topic(config, "schedule/state");
 export const overrideAttributesTopic = (config: HeatingPublishingConfig) => topic(config, "override/attributes");
 export const overrideEndsTopic = (config: HeatingPublishingConfig) => topic(config, "override-ends/state");
 export const cylinderTemperatureTopic = (config: HeatingPublishingConfig) => topic(config, "cylinder-temperature/state");
@@ -416,6 +421,16 @@ export function heatingDiscovery(config: HeatingPublishingConfig): RetainedText[
       value_template: "{% if value_json is defined and value_json.outcome is defined %}{{ value_json.outcome }}{% else %}None{% endif %}",
       json_attributes_topic: lastRequestTopic(config),
       json_attributes_template: "{% if value_json is defined and value_json.outcome is defined %}{{ value_json | tojson }}{% else %}{}{% endif %}"
+    }}),
+    // Its 7-day schedule, read-only: the state is when it was read, the week
+    // its attributes, both from the one retained JSON (None: not read yet).
+    discoveryEntry(config, device, availability, {component: "sensor", id: `${id}_schedule`, name: "Schedule", fields: {
+      device_class: "timestamp",
+      icon: "mdi:calendar-clock",
+      state_topic: scheduleTopic(config),
+      value_template: "{% if value_json is defined and value_json.readAt is defined %}{{ value_json.readAt }}{% else %}None{% endif %}",
+      json_attributes_topic: scheduleTopic(config),
+      json_attributes_template: "{% if value_json is defined and value_json.days is defined %}{{ {'source': value_json.source, 'days': value_json.days} | tojson }}{% else %}{}{% endif %}"
     }}),
     // Whether the channel calls for heat now: the receiver's running.
     discoveryEntry(config, device, availability, {component: "binary_sensor", id: `${id}_calling`, name: "Calling for heat", fields: {
@@ -521,6 +536,8 @@ export function heatingStateOutputs(config: HeatingPublishingConfig, report: Sho
     // Unknown (None) while the receiver hasn't said, or its reporting is a problem, as Override is.
     // The last request, whoever made it, or a refused control: None before any.
     retainedText(lastRequestTopic(config), ((last) => last ? JSON.stringify(lastRequestJson(last)) : "None")(lastRequest(report.command ?? null, report.refused ?? null))),
+    // The week as JSON, {source, days, readAt}; None until it's been read.
+    retainedText(scheduleTopic(config), report.week ? JSON.stringify({source: report.week.source, days: report.week.days, readAt: report.week.readAt}) : "None"),
     retainedText(callingTopic(config), report.problem !== false || typeof report.reading?.running !== "boolean" ? "None" : report.reading.running ? "ON" : "OFF"),
     ...(config.name === "heating" ? [retainedText(roomTemperatureTopic(config), shownNumber(roomTemperatureShown(report)))] : []),
     // The Target control: the target now, by mode (lib/heating-target.ts);
@@ -626,6 +643,7 @@ export function heatingShownChanged(before: ShownReport, after: ShownReport): bo
     JSON.stringify([after.hygienePolicy?.shown ?? null, after.frostPolicy?.shown ?? null])) return true;
   if (JSON.stringify(before.target) !== JSON.stringify(after.target)) return true;
   if (JSON.stringify([before.command ?? null, before.refused ?? null]) !== JSON.stringify([after.command ?? null, after.refused ?? null])) return true;
+  if (JSON.stringify(before.week ?? null) !== JSON.stringify(after.week ?? null)) return true;
   // Calling for heat and the receiver's room temperature too.
   return [...MODE_FIELDS, "setpointC", "running", "temperatureC"].some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
 }
@@ -634,7 +652,7 @@ const heating = publishingNode<ShownReport, HeatingPublishingConfig>({
   entries: heatingDiscovery,
   availabilityTopic: heatingAvailabilityTopic,
   stateTopics: (config) => [heatingLastReportedTopic(config), heatingReportingTopic(config), heatingModeTopic(config), heatingBoostTopic(config),
-    heatingBoostMinutesTopic(config), overrideTopic(config), overrideAttributesTopic(config), overrideEndsTopic(config), callingTopic(config), lastRequestTopic(config),
+    heatingBoostMinutesTopic(config), overrideTopic(config), overrideAttributesTopic(config), overrideEndsTopic(config), callingTopic(config), lastRequestTopic(config), scheduleTopic(config),
     ...(config.name === "heating" ? [roomTemperatureTopic(config)] : []), ...(config.name === "heating" ? [targetStateTopic(config)] : []), ...(config.cylinder ? [cylinderTemperatureTopic(config), readyAtTopic(config), readyTopic(config)] : []),
     onTodayTopic(config), onSevenDaysTopic(config), cyclesTodayTopic(config),
     ...(config.frozen ? [temperatureFrozenTopic(config), roomTemperatureChangedTopic(config), warmupRateTopic(config), nextScheduleChangeTopic(config)] : []),

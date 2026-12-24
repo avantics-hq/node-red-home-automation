@@ -152,6 +152,11 @@
     temperature the node goes by, the independent room sensor's while it gives a current reading, else the receiver's own.
     Each <code>None</code> while unknown, or while the receiver's reporting is a problem (stale or offline). Always
     announced.</p>
+  <p><b>Schedule</b> (<code>schedule/state</code>): the channel's 7-day schedule, read-only, as retained JSON
+    <code>{source, days, readAt}</code>: <code>source</code> <code>receiver</code>, the seven days Monday first, each day's
+    steps from <code>"00:00"</code> (carried over from the day before), an off period <code>off: true</code> with no setpoint,
+    never the receiver's 1 °C. <code>None</code> until every day has been read. In Home Assistant a timestamp sensor (when it
+    was read) with <code>source</code> and <code>days</code> as its attributes. Nothing is written to the receiver.</p>
   <h3>Frozen after</h3>
   <p>Hours, with no default (empty: off). A receiver sends its room temperature when it changes by 0.1 °C and at least
     hourly, so one that keeps reporting while that temperature hasn't moved for this long has a frozen reading: a stuck sensor,
