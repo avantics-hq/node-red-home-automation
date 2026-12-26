@@ -179,8 +179,8 @@ function isFresh(targetState: {observedAt: string}, nowMs: number, freshnessMs: 
   return isFreshAt(observationTime(targetState), nowMs, freshnessMs);
 }
 
-function stateEvent(state: TheatreState, area: string): TheatreOutput {
-  return {theatre: {...theatreSnapshot(state, area)}};
+function stateEvent(state: TheatreState, config: TheatreConfig): TheatreOutput {
+  return {theatre: {...theatreSnapshot(state, config.area, config.activityProfiles)}};
 }
 
 function statusFor(state: TheatreState) {
@@ -815,6 +815,6 @@ export function transitionTheatre(
     throw new Error("unknown theatre event kind");
   }
 
-  events.unshift(stateEvent(state, config.area));
+  events.unshift(stateEvent(state, config));
   return {state, commands, events, traces, status: statusFor(state)};
 }

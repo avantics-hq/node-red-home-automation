@@ -23,6 +23,8 @@ export type TheatreTopicName =
   | "metrics"
   | "slo"
   | "slo/breach"
+  // Each activity's display, source and AVR source: the activity select's attributes.
+  | "profiles"
   | `health/${TheatreTarget}`;
 
 // The one place a theatre topic is named, for discovery and state alike.
@@ -69,6 +71,7 @@ function theatreEntries(config: TheatreDiscoveryConfig) {
         value_template: "{{ value_json.activity if value_json else none }}",
         command_template: "{\"requestId\":\"ha-{{ now().strftime('%Y%m%d%H%M%S%f') }}\",\"activity\":\"{{ value }}\"}",
         options: config.activities,
+        json_attributes_topic: theatreTopic(baseTopic, "profiles"),
         optimistic: false,
         device: controllerDevice
       }

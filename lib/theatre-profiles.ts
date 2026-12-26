@@ -90,6 +90,25 @@ export function normaliseActivityProfiles(value: unknown): ActivityProfiles {
   return profiles;
 }
 
+// Each activity as it's published, read-only, so a card needn't repeat the
+// mapping: in the profiles' own terms, its display's mode, the sourceId its
+// source activates, and its AVR's source; each null where the profile sets
+// none, or sets something other than a name (an off activity's source).
+export interface PublishedActivity {
+  display: string | null;
+  source: string | null;
+  avrSource: string | null;
+}
+
+export function publishedActivities(profiles: ActivityProfiles): Record<string, PublishedActivity> {
+  const name = (value: unknown) => typeof value === "string" && value ? value : null;
+  return Object.fromEntries(Object.entries(profiles).map(([activity, profile]) => [activity, {
+    display: name(profile.display.mode),
+    source: profile.source.action === "activate" ? name(profile.source.sourceId) : null,
+    avrSource: name(profile.avr.source)
+  }]));
+}
+
 // Whether an observation shows every value a profile expects.
 export function matchesExpected(expected: unknown, observed: unknown): boolean {
   if (!expected || typeof expected !== "object" || Array.isArray(expected)) {
