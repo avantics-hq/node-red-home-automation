@@ -21,7 +21,7 @@ import {
   type RetainedText
 } from "./publishing-node";
 import {WARMUP_RULES, coolingRate, cylinderToday, endCooling, figuresRecheckAt, hoursSince, hygieneFromReading, learnCooling, observeCylinderDay, restoreCooling, restoreCylinderDay, warmupRate, type CoolLearning, type CylinderDay} from "./heating-figures";
-import type {ScheduleNow} from "./weekly-schedule";
+import {scheduleStepsAt, type ScheduleNow, type ScheduleSteps} from "./weekly-schedule";
 import {restoreRoom, roomNow, roomRecheckAt, takeRoom, type RoomInput, type RoomReading} from "./room-temperature";
 import {temperatureFrozen, frozenRecheckAt, observeRunning, restoreTemperatureWatch, restoreRuntime, runtimeFigures, runtimeRecheckAt, runtimeUnknown, watchTemperature, type TemperatureWatch, type Runtime, type RuntimeFigures} from "./heating-figures";
 import {endLearning, learnFromReading, readyEstimate, readyRecheckAt, restoreLearning, type ReadyEstimate, type ReadyLearning} from "./hot-water-ready";
@@ -29,7 +29,7 @@ import {convertUnit, parseReading} from "./readings";
 import {homeTopic} from "./topic-names";
 import type {HeatingChannel} from "./heating-requests";
 import {controlEntries, lastRequest, lastRequestJson, restoreCommand, targetStateTopic, type CommandRecord} from "./heating-controls";
-import {currentTarget, overrideNow, type Override, type OverrideNow, type TargetNow} from "./heating-target";
+import {currentTarget, overrideNow, type Override, type OverrideNow, type OverrideStep, type TargetNow} from "./heating-target";
 import {halfDegrees, restoreWeek, type HeatingWeek} from "./heating-requests";
 import {restorePolicy, type FrostState, type HygieneState, type PolicyShown, type PolicyState} from "./heating-policies";
 
@@ -177,7 +177,8 @@ function restoreReport(saved: Partial<ChannelReport> | undefined): ChannelReport
     ...(saved?.cylinderDay !== undefined ? {cylinderDay: restoreCylinderDay(saved.cylinderDay)} : {}),
     ...(saved?.command !== undefined ? {command: restoreCommand(saved.command)} : {}),
     ...(saved?.refused !== undefined ? {refused: restoreCommand(saved.refused)} : {}),
-    ...(saved?.override && typeof saved.override.setpointC === "number" && typeof saved.override.until === "string" ? {override: {setpointC: saved.override.setpointC, until: saved.override.until, ...(saved.override.kind === "hold" || saved.override.kind === "boost" ? {kind: saved.override.kind} : {}),
+    ...(saved?.override && typeof saved.override.setpointC === "number" && typeof saved.override.until === "string" ? {override: {setpointC: saved.override.setpointC, until: saved.override.until,
+      ...(typeof saved.override.from === "string" ? {from: saved.override.from} : {}), ...(saved.override.kind === "hold" || saved.override.kind === "boost" ? {kind: saved.override.kind} : {}),
       ...(typeof saved.override.id === "string" ? {id: saved.override.id} : {}), ...(saved.override.notKept === true ? {notKept: true} : {})}} : {}),
     ...(saved?.hygienePolicy ? {hygienePolicy: {state: restorePolicy(saved.hygienePolicy.state), shown: restoreShown(saved.hygienePolicy.shown)}} : {}),
     ...(saved?.frostPolicy ? {frostPolicy: {state: restorePolicy(saved.frostPolicy.state), shown: restoreShown(saved.frostPolicy.shown)}} : {})
@@ -218,7 +219,9 @@ export function staleAt(report: ChannelReport, staleMs: number): number | null {
 
 // What the node shows and publishes at a moment: its report with the
 // problem as of then.
-export type ShownReport = ChannelReport & {target: TargetNow; problem: boolean | null; readiness: ReadyEstimate | null; temperatureFrozen: boolean | null; figures: RuntimeFigures; rates: ShownRates};
+// scheduleSteps: the schedule's step then and the next, at real instants.
+export type ShownReport = ChannelReport & {target: TargetNow; scheduleSteps: ScheduleSteps | null; problem: boolean | null; readiness: ReadyEstimate | null;
+  temperatureFrozen: boolean | null; figures: RuntimeFigures; rates: ShownRates};
 
 // The learned rates and the schedule as of a moment: null until known.
 export interface ShownRates {
@@ -250,6 +253,7 @@ export function shownReport(report: ChannelReport, nowMs: number, staleMs: numbe
     ...report, problem, readiness,
     // The heat channel's target now (the heating node shows it).
     target: currentTarget(report.reading, report.scheduled ?? null, report.override ?? null, nowMs),
+    scheduleSteps: scheduleStepsAt(report.week ?? null, report.scheduled ?? null, nowMs),
     temperatureFrozen: temperatureFrozen(restoreTemperatureWatch(report.temperatureWatch), nowMs, frozenAfterMs, problem),
     figures: runtimeFigures(restoreRuntime(report.runtime), nowMs, staleMs),
     rates: {
@@ -597,7 +601,7 @@ export function roomTemperatureShown(report: ShownReport): number | null {
 
 // The override now, from the target (lib/heating-target.ts overrideNow).
 export function overrideOf(config: HeatingPublishingConfig, report: ShownReport): OverrideNow {
-  return overrideNow(report.target, report.problem, config.name === "heating" ? "heat" : "water", report.reading);
+  return overrideNow(report.target, report.problem, config.name === "heating" ? "heat" : "water", report.reading, report.scheduleSteps);
 }
 
 // Boost is on only for a real boost: a hold the node asked for, which the
@@ -613,14 +617,16 @@ function modeOutputs(config: HeatingPublishingConfig, reading: Record<string, un
   ];
 }
 
-// Override, its target, end and what follows as attributes (null when not
-// known), and Override ends (None when unknown).
+// Override, with now, then and next as its attributes, each {kind, target_c,
+// off, from, until} or null; and Override ends: a hold or boost's end (None
+// when unknown, or nothing is timed).
 function overrideOutputs(config: HeatingPublishingConfig, override: OverrideNow): RetainedText[] {
+  const attributes = (step: OverrideStep | null) => step && {kind: step.kind, target_c: step.targetC, off: step.off, from: step.from, until: step.until};
+  const timed = override.state === "hold" || override.state === "boost";
   return [
     retainedText(overrideTopic(config), override.state),
-    retainedText(overrideAttributesTopic(config), JSON.stringify({target_c: override.targetC, ends_at: override.endsAt,
-      then_mode: override.thenMode, then_target_c: override.thenTargetC})),
-    retainedText(overrideEndsTopic(config), override.endsAt ?? "None")
+    retainedText(overrideAttributesTopic(config), JSON.stringify({now: attributes(override.now), then: attributes(override.then), next: attributes(override.next)})),
+    retainedText(overrideEndsTopic(config), (timed ? override.now?.until : null) ?? "None")
   ];
 }
 
@@ -646,7 +652,7 @@ export function heatingShownChanged(before: ShownReport, after: ShownReport): bo
     JSON.stringify([after.hygienePolicy?.shown ?? null, after.frostPolicy?.shown ?? null])) return true;
   if (JSON.stringify(before.target) !== JSON.stringify(after.target)) return true;
   if (JSON.stringify([before.command ?? null, before.refused ?? null]) !== JSON.stringify([after.command ?? null, after.refused ?? null])) return true;
-  if (JSON.stringify(before.week ?? null) !== JSON.stringify(after.week ?? null)) return true;
+  if (JSON.stringify([before.week ?? null, before.scheduleSteps]) !== JSON.stringify([after.week ?? null, after.scheduleSteps])) return true;
   // Calling for heat and the receiver's room temperature too.
   return [...MODE_FIELDS, "setpointC", "running", "temperatureC"].some((field) => (before.reading?.[field] ?? null) !== (after.reading?.[field] ?? null));
 }

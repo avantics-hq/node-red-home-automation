@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {parseRequest} from "../lib/heating-requests";
+import {WEEK_DAYS, parseRequest, type HeatingWeek} from "../lib/heating-requests";
 import {commandStatus, controlAsk, controlSetTopics, ownRequest, removedControlTopics} from "../lib/heating-controls";
 import {currentTarget, heatTargetSetting, heatTo, overrideNow, targetChange, targetStatus} from "../lib/heating-target";
 import {cylinderInput, heatingDiscovery, heatingRetainedTopics, roomTemperatureShown, heatingStateOutputs, modeStatus, shownReport, staleAt, transitionCylinder, reportingProblem, transitionChannelReport, type ChannelReport} from "../lib/heating-reporting";
@@ -250,12 +250,12 @@ test("the Target: the real target now, by mode, never a receiver's 1 °C; changi
   const state = (reading: Record<string, unknown> | null, scheduled: typeof schedule | null = schedule) =>
     heatingStateOutputs(config, shownReport({reading, online: true, lastReportedAt: t(0), scheduled}, nowMs, 0)).find(({topic}) => topic.endsWith("/target/state"))!.payload;
   // By mode: auto the schedule's, heat the receiver's, a boost its own, off blank; never 1 °C.
-  assert.deepEqual(target({displayMode: "auto", setpointC: 19}), {setpointC: 20, source: "schedule", offBySchedule: false, until: null});
+  assert.deepEqual(target({displayMode: "auto", setpointC: 19}), {setpointC: 20, source: "schedule", offBySchedule: false, until: null, from: null});
   assert.deepEqual(target({displayMode: "auto", setpointC: null, targetOff: true}, {...schedule, currentSetpointC: null, currentOff: true}),
-    {setpointC: null, source: "schedule", offBySchedule: true, until: null});
-  assert.deepEqual(target({displayMode: "heat", setpointC: 20.5}), {setpointC: 20.5, source: "heat", offBySchedule: false, until: null});
+    {setpointC: null, source: "schedule", offBySchedule: true, until: null, from: null});
+  assert.deepEqual(target({displayMode: "heat", setpointC: 20.5}), {setpointC: 20.5, source: "heat", offBySchedule: false, until: null, from: null});
   assert.deepEqual(target({displayMode: "heat", boost: true, setpointC: null, boostMinutesLeft: null}, schedule, {setpointC: 21, until: "2026-12-23T09:00:00.000Z", kind: "hold"}),
-    {setpointC: 21, source: "hold", offBySchedule: false, until: "2026-12-23T09:00:00.000Z"});
+    {setpointC: 21, source: "hold", offBySchedule: false, until: "2026-12-23T09:00:00.000Z", from: null});
   assert.deepEqual(target({displayMode: "off", setpointC: null, targetOff: true}).setpointC, null);
   assert.deepEqual([state({displayMode: "auto"}), state({displayMode: "heat", setpointC: 20.5}), state({displayMode: "off", setpointC: null})], ["20", "20.5", "None"]);
   assert.equal(state({displayMode: "auto", setpointC: 1}, {...schedule, currentSetpointC: null, currentOff: true}), "None");
@@ -293,72 +293,42 @@ test("the Target: the real target now, by mode, never a receiver's 1 °C; changi
 });
 
 
-test("Override: one state from the target and the node's own record; its target and end; Boost on only for a real boost", () => {
+test("Override: one state from the target and the node's own record; Override ends only for a hold or boost; Boost on only for a real boost", () => {
   const nowMs = Date.parse("2026-12-24T10:00:00.000Z");
   const schedule = {currentSetpointC: 20, nextSetpointC: 16, nextChangeAt: "2026-12-24T16:30:00.000Z", currentOff: false, nextOff: false};
   const hold = {setpointC: 21, until: "2026-12-24T11:00:00.000Z", kind: "hold" as const};
-  const row = (reading: Record<string, unknown> | null, override: typeof hold | null = null, problem: boolean | null = false, channel: "heat" | "water" = "heat") =>
-    overrideNow(currentTarget(reading, schedule, override, nowMs), problem, channel, reading);
-  const nothingAfter = {thenMode: null, thenTargetC: null};
+  const state = (reading: Record<string, unknown> | null, override: typeof hold | null = null, problem: boolean | null = false, channel: "heat" | "water" = "heat") =>
+    overrideNow(currentTarget(reading, schedule, override, nowMs), problem, channel, reading, null).state;
   // heat with the hold off: the schedule (auto).
-  assert.deepEqual(row({displayMode: "auto", mode: "heat", hold: false}), {state: "schedule", targetC: 20, endsAt: null, ...nothingAfter});
-  // heat, hold on, minutes left: a hold made on the wall, ending in those minutes.
-  assert.deepEqual(row({displayMode: "heat", mode: "heat", hold: true, holdDurationMin: 45, setpointC: 22}),
-    {state: "hold", targetC: 22, endsAt: "2026-12-24T10:45:00.000Z", ...nothingAfter});
-  // heat, hold on, no minutes: manual heat, with no end.
-  assert.deepEqual(row({displayMode: "heat", mode: "heat", hold: true, holdDurationMin: null, setpointC: 19}), {state: "manual", targetC: 19, endsAt: null, ...nothingAfter});
-  assert.deepEqual(row({displayMode: "heat", mode: "heat", hold: true, holdDurationMin: 0, setpointC: 19}).state, "manual");
-  // emergency_heating: a boost; its end from the minutes left, or null when those can't be read.
-  assert.deepEqual(row({displayMode: "heat", mode: "emergency_heating", boost: true, hold: true, boostMinutesLeft: 30, setpointC: 23}),
-    {state: "boost", targetC: 23, endsAt: "2026-12-24T10:30:00.000Z", ...nothingAfter});
-  assert.deepEqual(row({displayMode: "heat", mode: "emergency_heating", boost: true, hold: true, boostMinutesLeft: null, setpointC: 23}),
-    {state: "boost", targetC: 23, endsAt: null, ...nothingAfter});
-  // emergency_heating the node asked for as a hold (its own record): a hold, with its target and end.
-  assert.deepEqual(row({displayMode: "heat", mode: "emergency_heating", boost: true, hold: true, boostMinutesLeft: null, setpointC: null}, hold),
-    {state: "hold", targetC: 21, endsAt: "2026-12-24T11:00:00.000Z", ...nothingAfter});
-  // off; no reading; a stale or offline receiver, or not yet known: unknown.
-  assert.deepEqual(row({displayMode: "off", mode: "off", targetOff: true}), {state: "off", targetC: null, endsAt: null, ...nothingAfter});
-  assert.deepEqual(row(null), {state: "unknown", targetC: null, endsAt: null, ...nothingAfter});
-  assert.deepEqual(row({displayMode: "auto", mode: "heat", hold: false}, null, true), {state: "unknown", targetC: null, endsAt: null, ...nothingAfter});
-  assert.deepEqual(row({displayMode: "auto", mode: "heat", hold: false}, null, null).state, "unknown");
-  assert.deepEqual(row({displayMode: null, mode: "heat", hold: null, setpointC: 18}).state, "unknown");
-  // Hot water has no hold: heat with the hold on is manual, minutes or not.
-  assert.deepEqual(row({displayMode: "heat", mode: "heat", hold: true, holdDurationMin: 45}, null, false, "water").state, "manual");
-
-  // What follows, as the device node's reading says: a boost from auto, then auto; from manual heat, heat at its target.
+  assert.equal(state({displayMode: "auto", mode: "heat", hold: false}), "schedule");
+  // heat, hold on, minutes left: a hold made on the wall; with no minutes, manual heat.
+  assert.equal(state({displayMode: "heat", mode: "heat", hold: true, holdDurationMin: 45, setpointC: 22}), "hold");
+  assert.equal(state({displayMode: "heat", mode: "heat", hold: true, holdDurationMin: null, setpointC: 19}), "manual");
+  assert.equal(state({displayMode: "heat", mode: "heat", hold: true, holdDurationMin: 0, setpointC: 19}), "manual");
+  // emergency_heating: a boost, or the node's own hold (its record).
   const boosting = {displayMode: "heat", mode: "emergency_heating", boost: true, hold: true, boostMinutesLeft: 30, setpointC: 23};
-  const after = (then: Record<string, unknown>, override: typeof hold | null = null, channel: "heat" | "water" = "heat") => {
-    const now = row({...boosting, ...then}, override, false, channel);
-    return {state: now.state, thenMode: now.thenMode, thenTargetC: now.thenTargetC};
-  };
-  assert.deepEqual(after({thenMode: "auto", thenSetpointC: null}), {state: "boost", thenMode: "auto", thenTargetC: null});
-  assert.deepEqual(after({thenMode: "heat", thenSetpointC: 20.5}), {state: "boost", thenMode: "heat", thenTargetC: 20.5});
-  assert.deepEqual(after({thenMode: "off", thenSetpointC: null}), {state: "boost", thenMode: "off", thenTargetC: null});
-  // Not known: null.
-  assert.deepEqual(after({thenMode: null, thenSetpointC: null}), {state: "boost", thenMode: null, thenTargetC: null});
-  // The node's own hold from auto: the schedule follows.
-  assert.deepEqual(after({thenMode: "auto", thenSetpointC: null}, hold), {state: "hold", thenMode: "auto", thenTargetC: null});
-  // Hot water's boost: its mode, never a target.
-  assert.deepEqual(after({thenMode: "heat", thenSetpointC: null}, null, "water"), {state: "boost", thenMode: "heat", thenTargetC: null});
-  // Nothing timed, or a stale receiver: null, whatever the reading carries.
-  assert.deepEqual(row({displayMode: "heat", mode: "heat", hold: true, setpointC: 19, thenMode: "auto"}), {state: "manual", targetC: 19, endsAt: null, ...nothingAfter});
-  assert.deepEqual(row({...boosting, thenMode: "auto"}, null, true), {state: "unknown", targetC: null, endsAt: null, ...nothingAfter});
+  assert.equal(state(boosting), "boost");
+  assert.equal(state({...boosting, boostMinutesLeft: null, setpointC: null}, hold), "hold");
+  // off; no reading; a stale or offline receiver, or not yet known: unknown.
+  assert.equal(state({displayMode: "off", mode: "off", targetOff: true}), "off");
+  assert.deepEqual([state(null), state({displayMode: "auto"}, null, true), state({displayMode: "auto"}, null, null), state({displayMode: null, mode: "heat", hold: null, setpointC: 18})],
+    ["unknown", "unknown", "unknown", "unknown"]);
+  // Hot water has no hold: heat with the hold on is manual, minutes or not.
+  assert.equal(state({displayMode: "heat", mode: "heat", hold: true, holdDurationMin: 45}, null, false, "water"), "manual");
 
-  // Published: Override, its attributes, Override ends; Boost on and its minutes only for a real boost.
+  // Published: Override and Override ends; Boost on and its minutes only for a real boost.
   const config = {topicRoot: "home", area: "House", name: "heating" as const, label: "Heating", publishState: true, discovery: true,
     discoveryPrefix: "homeassistant", nodeId: "h1", idScheme: "node" as const};
   const published = (reading: Record<string, unknown> | null, override: typeof hold | null = null) => Object.fromEntries(heatingStateOutputs(config,
     shownReport({reading, online: true, lastReportedAt: new Date(nowMs).toISOString(), scheduled: schedule, override}, nowMs, 0))
-    .filter(({topic}) => /\/(override|override-ends|boost|boost-minutes-left)\/|\/override\/attributes$/.test(topic)).map(({topic, payload}) => [topic.split("/").slice(3).join("/"), payload]));
+    .filter(({topic}) => /\/(override|override-ends|boost|boost-minutes-left)\/state$/.test(topic)).map(({topic, payload}) => [topic.split("/").slice(3).join("/"), payload]));
   const nodeHold = {displayMode: "heat", mode: "emergency_heating", boost: true, hold: true, boostMinutesLeft: 60, setpointC: 21, thenMode: "auto", thenSetpointC: null};
-  assert.deepEqual(published(nodeHold, hold), {"boost/state": "OFF", "boost-minutes-left/state": "None", "override/state": "hold",
-    "override/attributes": JSON.stringify({target_c: 21, ends_at: "2026-12-24T11:00:00.000Z", then_mode: "auto", then_target_c: null}),
-    "override-ends/state": "2026-12-24T11:00:00.000Z"});
-  assert.deepEqual(published({...nodeHold, thenMode: "heat", thenSetpointC: 20.5}), {"boost/state": "ON", "boost-minutes-left/state": "60", "override/state": "boost",
-    "override/attributes": JSON.stringify({target_c: 21, ends_at: "2026-12-24T11:00:00.000Z", then_mode: "heat", then_target_c: 20.5}),
-    "override-ends/state": "2026-12-24T11:00:00.000Z"});
-  assert.deepEqual(published(null), {"boost/state": "None", "boost-minutes-left/state": "None", "override/state": "unknown",
-    "override/attributes": JSON.stringify({target_c: null, ends_at: null, then_mode: null, then_target_c: null}), "override-ends/state": "None"});
+  assert.deepEqual(published(nodeHold, hold), {"boost/state": "OFF", "boost-minutes-left/state": "None", "override/state": "hold", "override-ends/state": "2026-12-24T11:00:00.000Z"});
+  assert.deepEqual(published(nodeHold), {"boost/state": "ON", "boost-minutes-left/state": "60", "override/state": "boost", "override-ends/state": "2026-12-24T11:00:00.000Z"});
+  // Under the schedule, now ends at its next change, but nothing overrides it: no Override ends.
+  assert.deepEqual(published({displayMode: "auto", mode: "heat", hold: false}), {"boost/state": "OFF", "boost-minutes-left/state": "None", "override/state": "schedule",
+    "override-ends/state": "None"});
+  assert.deepEqual(published(null), {"boost/state": "None", "boost-minutes-left/state": "None", "override/state": "unknown", "override-ends/state": "None"});
   // Announced for both channels, always: hot water's without hold.
   for (const [channel, options] of [["heating", ["schedule", "manual", "hold", "boost", "off", "unknown"]], ["hot-water", ["schedule", "manual", "boost", "off", "unknown"]]] as const) {
     const entities = heatingDiscovery({...config, name: channel, label: channel}).map(({payload}) => JSON.parse(payload));
@@ -368,6 +338,85 @@ test("Override: one state from the target and the node's own record; its target 
       ["enum", options, `home/house/${channel}/override/state`, `home/house/${channel}/override/attributes`]);
     assert.deepEqual([ends?.device_class, ends?.state_topic], ["timestamp", `home/house/${channel}/override-ends/state`]);
   }
+});
+
+test("Override's attributes: now, then and next, each {kind, target_c, off, from, until}, from the target, the node's own record and the week, by UK time", (context) => {
+  const before = process.env.TZ;
+  process.env.TZ = "Europe/London";
+  context.after(() => {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  });
+  // Every day: off, 20 °C at 06:30, 16 °C at 16:30, off at 22:00. Hot water: on 06:00 to 09:00 and 17:00 to 20:00.
+  const week = (steps: Array<[string, number | null, boolean]>): HeatingWeek =>
+    ({source: "receiver", readAt: "2026-12-20T00:00:00.000Z", days: WEEK_DAYS.map((day) => ({day, steps: steps.map(([from, setpointC, off]) => ({from, setpointC, off}))}))});
+  const heatWeek = week([["00:00", null, true], ["06:30", 20, false], ["16:30", 16, false], ["22:00", null, true]]);
+  const waterWeek = week([["00:00", null, true], ["06:00", null, false], ["09:00", null, true], ["17:00", null, false], ["20:00", null, true]]);
+  const heating = {topicRoot: "home", area: "House", name: "heating" as const, label: "Heating", publishState: true, discovery: true,
+    discoveryPrefix: "homeassistant", nodeId: "h1", idScheme: "node" as const};
+  const water = {...heating, name: "hot-water" as const, label: "Hot water", nodeId: "w1"};
+  // Thursday 24 December, 10:00 (GMT).
+  const nowMs = Date.parse("2026-12-24T10:00:00.000Z");
+  const at = (time: string, day = 24) => `2026-12-${day}T${time}:00.000Z`;
+  const scheduled = {currentSetpointC: 20, nextSetpointC: 16, nextChangeAt: at("16:30"), currentOff: false, nextOff: false};
+  type Report = Partial<ChannelReport> & {config?: typeof heating | typeof water; nowMs?: number; staleMs?: number};
+  const attributes = (reading: Record<string, unknown> | null, report: Report = {}) => {
+    const {config = heating, nowMs: when = nowMs, staleMs = 0, ...rest} = report;
+    const shown = shownReport({reading, online: true, lastReportedAt: new Date(when).toISOString(), scheduled, week: config === water ? waterWeek : heatWeek, ...rest} as ChannelReport,
+      when, staleMs);
+    return JSON.parse(heatingStateOutputs(config, shown).find(({topic}) => topic.endsWith("/override/attributes"))!.payload);
+  };
+  const step = (kind: string, target_c: number | null, off: boolean | null, from: string | null = null, until: string | null = null) => ({kind, target_c, off, from, until});
+  const auto = {displayMode: "auto", mode: "heat", hold: false};
+  const boosting = {displayMode: "heat", mode: "emergency_heating", boost: true, hold: true, boostMinutesLeft: 30, setpointC: 23};
+
+  // Under the schedule: now is the step in force, next the step after it.
+  assert.deepEqual(attributes(auto), {now: step("schedule", 20, false, at("06:30"), at("16:30")), then: null, next: step("schedule", 16, false, at("16:30"), at("22:00"))});
+  // An off step, over midnight: no target, off; until Friday's 06:30, not midnight.
+  const lateMs = Date.parse(at("23:00"));
+  assert.deepEqual(attributes({...auto, targetOff: true}, {nowMs: lateMs, scheduled: {currentSetpointC: null, nextSetpointC: 20, nextChangeAt: at("06:30", 25), currentOff: true, nextOff: false}}),
+    {now: step("schedule", null, true, at("22:00"), at("06:30", 25)), then: null, next: step("schedule", 20, false, at("06:30", 25), at("16:30", 25))});
+
+  // A boost from auto: then is the schedule's step now, with its target; next isn't said.
+  assert.deepEqual(attributes({...boosting, thenMode: "auto", thenSetpointC: null}),
+    {now: step("boost", 23, false, null, at("10:30")), then: step("schedule", 20, false, at("06:30"), at("16:30")), next: null});
+  // From manual heat at 20.5 °C: then manual 20.5; from off: then off.
+  assert.deepEqual(attributes({...boosting, thenMode: "heat", thenSetpointC: 20.5}).then, step("manual", 20.5, false));
+  assert.deepEqual(attributes({...boosting, thenMode: "off", thenSetpointC: null}).then, step("off", null, true));
+  // The node's own hold: from when it was asked for, until its end; then the schedule, as End boost.
+  const hold = {setpointC: 21, until: at("11:00"), from: at("09:30"), kind: "hold" as const, id: "h"};
+  assert.deepEqual(attributes({...boosting, boostMinutesLeft: 60, setpointC: 21, thenMode: "auto", thenSetpointC: null}, {override: hold}),
+    {now: step("hold", 21, false, at("09:30"), at("11:00")), then: step("schedule", 20, false, at("06:30"), at("16:30")), next: null});
+  // A hold made on the receiver itself: what follows it isn't known.
+  assert.deepEqual(attributes({displayMode: "heat", mode: "heat", hold: true, holdDurationMin: 45, setpointC: 22, thenMode: null, thenSetpointC: null}),
+    {now: step("hold", 22, false, null, at("10:45")), then: null, next: null});
+  // Manual and off: no end, nothing then or next, whatever the reading says follows.
+  assert.deepEqual(attributes({displayMode: "heat", mode: "heat", hold: true, setpointC: 19, thenMode: "auto"}), {now: step("manual", 19, false), then: null, next: null});
+  assert.deepEqual(attributes({displayMode: "off", mode: "off", targetOff: true}), {now: step("off", null, true), then: null, next: null});
+  // Without a week read, the schedule reading: what it doesn't say (when the step began, when the next ends) is null.
+  assert.deepEqual(attributes(auto, {week: null}), {now: step("schedule", 20, false, null, at("16:30")), then: null, next: step("schedule", 16, false, at("16:30"))});
+
+  // Stale, offline, or no reading: all null.
+  const none = {now: null, then: null, next: null};
+  assert.deepEqual(attributes(auto, {lastReportedAt: at("07:00"), staleMs: 30 * 60_000}), none);
+  assert.deepEqual(attributes({...boosting, thenMode: "auto"}, {online: false}), none);
+  assert.deepEqual(attributes(null), none);
+
+  // Hot water: never a target (its receiver's setpoint is fixed), and off tells an on step from an off one.
+  const waterScheduled = {currentSetpointC: 60, nextSetpointC: 60, nextChangeAt: at("17:00"), currentOff: true, nextOff: false};
+  assert.deepEqual(attributes(auto, {config: water, scheduled: waterScheduled}),
+    {now: step("schedule", null, true, at("09:00"), at("17:00")), then: null, next: step("schedule", null, false, at("17:00"), at("20:00"))});
+  assert.deepEqual(attributes(auto, {config: water, scheduled: {...waterScheduled, currentOff: false, nextOff: true}, nowMs: Date.parse(at("07:00"))}),
+    {now: step("schedule", null, false, at("06:00"), at("09:00")), then: null, next: step("schedule", null, true, at("09:00"), at("17:00"))});
+  assert.deepEqual(attributes({displayMode: "heat", mode: "emergency_heating", boost: true, hold: true, boostMinutesLeft: 60, setpointC: 60, thenMode: "heat", thenSetpointC: null},
+    {config: water, scheduled: waterScheduled}), {now: step("boost", null, false, null, at("11:00")), then: step("manual", null, false), next: null});
+
+  // Over the clock change: Saturday 24 October, 23:00 BST, off since 22:00 BST, until 06:30 GMT on Sunday.
+  const autumnMs = Date.parse("2026-10-24T22:00:00.000Z");
+  assert.deepEqual(attributes({...auto, targetOff: true}, {nowMs: autumnMs,
+    scheduled: {currentSetpointC: null, nextSetpointC: 20, nextChangeAt: "2026-10-25T06:30:00.000Z", currentOff: true, nextOff: false}}),
+  {now: step("schedule", null, true, "2026-10-24T21:00:00.000Z", "2026-10-25T06:30:00.000Z"), then: null,
+    next: step("schedule", 20, false, "2026-10-25T06:30:00.000Z", "2026-10-25T16:30:00.000Z")});
 });
 
 test("Room temperature (heating) and Calling for heat (both): the room temperature the node goes by, the channel's running; blank when unknown or stale; always announced", () => {

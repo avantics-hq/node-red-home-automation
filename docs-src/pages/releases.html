@@ -33,6 +33,18 @@
 <div class="code-block"><div class="code-label"><span>Terminal · from your Node-RED user directory</span></div><pre><code>npm install @avantics/node-red-home-automation@&lt;version&gt;</code></pre></div>
 <p>Each <a href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub Release</a> also attaches the package tarball and its SHA-256 checksum, which <strong>Manage palette → Install → Upload module</strong> accepts.</p>
 </section>
+<section id="v9"><h2>Version 9</h2>
+<h3>Next: 9.0</h3>
+<p><strong>Changed (breaking):</strong> the heating and hot water nodes’ <strong>Override</strong> attributes (<code>home/&lt;area&gt;/heating/override/attributes</code> and <code>home/&lt;area&gt;/hot-water/override/attributes</code>) are now <code>now</code>, <code>then</code> and <code>next</code>, three states in one shape, <code>{kind, target_c, off, from, until}</code>, with no alias for the old <code>target_c</code>, <code>ends_at</code>, <code>then_mode</code> and <code>then_target_c</code>. Dashboard cards and templates that read those stop working until changed. The Override state and <strong>Override ends</strong> are unchanged. See <a href="#upgrade-9">When you upgrade from 8.x</a>.</p>
+<ul>
+<li><strong>Added: now, then and next.</strong> <code>now</code> is what’s in charge, with its target and when it began and ends: under the schedule its step, until the schedule’s next change. <code>then</code> is what ending a hold or boost goes back to, its target resolved: from auto, the schedule’s step now with its temperature. <code>next</code> is what the schedule does at now’s end. A card formats all three the same way, for example “Schedule 19 °C until 22:00 · then off until 06:30” or “Boost 22 °C until 10:30 · then schedule 20 °C”. <code>off</code> says a state heats nothing, so hot water’s on and off steps, which have no target, can be told apart. What a hold or boost does when it runs out on its own hasn’t been seen on this receiver, so <code>next</code> is <code>null</code> during one.</li>
+</ul>
+<h3 id="upgrade-9">When you upgrade from 8.x</h3>
+<ul>
+<li><strong>Override’s attributes are replaced.</strong> In dashboard cards, templates and automations that read <code>override/attributes</code>: <code>target_c</code> is now <code>now.target_c</code>, <code>ends_at</code> is <code>now.until</code> (or the <strong>Override ends</strong> sensor, unchanged), <code>then_mode</code> is <code>then.kind</code> (<code>schedule</code> for auto, <code>manual</code> for heat, <code>off</code>), and <code>then_target_c</code> is <code>then.target_c</code>, which is now also the schedule’s temperature when a hold or boost goes back to auto. Under the schedule, <code>now.until</code> is the next change, where <code>ends_at</code> was <code>null</code>.</li>
+<li><strong>Nothing else to change.</strong> The device node’s readings still carry <code>thenMode</code> and <code>thenSetpointC</code>, and no setting or request changes.</li>
+</ul>
+</section>
 <section id="v8"><h2>Version 8</h2>
 <h3>8.3.0: what follows a boost, and the theatre’s activity profiles in Home Assistant</h3>
 <ul>
