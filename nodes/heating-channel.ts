@@ -451,9 +451,9 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           next.refused = null;
           // A hold or a heating boost: its target and end, for the Target while it runs.
           const id = own.request.id;
-          if ("hold" in ask) next.override = {setpointC: ask.hold.setpointC, until: ask.hold.until, kind: "hold", id};
+          if ("hold" in ask) next.override = {setpointC: ask.hold.setpointC, until: ask.hold.until, from: now.toISOString(), kind: "hold", id};
           else if ("boost" in ask && ask.boost.setpointC !== undefined) {
-            next.override = {setpointC: ask.boost.setpointC, until: new Date(now.getTime() + ask.boost.minutes * 60_000).toISOString(), kind: "boost", id};
+            next.override = {setpointC: ask.boost.setpointC, until: new Date(now.getTime() + ask.boost.minutes * 60_000).toISOString(), from: now.toISOString(), kind: "boost", id};
           }
           return {state: next, request: own.request as Record<string, unknown> | null, traces: own.traces};
         });

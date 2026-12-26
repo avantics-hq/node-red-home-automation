@@ -1391,7 +1391,7 @@ test("the heating node ends its own boost or hold the receiver didn't keep, once
   await a.sendAll(boosting(21.5));
   await a.sendAll(boosting(null));
   // Not shown as a running boost at a temperature the receiver isn't holding.
-  assert.deepEqual([a.override()["override/state"], JSON.parse(a.override()["override/attributes"]!).target_c, a.boostState()], ["unknown", null, "None"]);
+  assert.deepEqual([a.override()["override/state"], a.override()["override/attributes"], a.boostState()], ["unknown", JSON.stringify({now: null, then: null, next: null}), "None"]);
   await a.sendAll(result(boost, "failed", "setpoint-not-kept"));
   const end = a.requests().at(-1)!;
   assert.deepEqual({...end, id: "?", generation: "?"}, {kind: "request", channel: "heat", id: "?", generation: "?", origin: "node", reason: "setpoint-not-kept", endBoost: true});
@@ -1425,8 +1425,13 @@ test("the heating node ends its own boost or hold the receiver didn't keep, once
     // A person turns the wall thermostat to 23 °C during it: theirs, shown as read, never ended.
     await b.sendAll(boosting(23));
     assert.equal(b.requests().filter((request) => "endBoost" in request).length, 0, "a person's change: not ended");
-    const {target_c, then_mode, then_target_c} = JSON.parse(b.override()["override/attributes"]!);
-    assert.deepEqual([b.override()["override/state"], target_c, then_mode, then_target_c], ["hold" in own ? "hold" : "boost", 23, "auto", null]);
+    // Now: the person's 23 °C, from when the node asked; then: the schedule, as End boost, with what the node knows of it (the hold's schedule
+    // reading: its target and next change; nothing for the boost's); next: not said.
+    const kind = "hold" in own ? "hold" : "boost";
+    const {now, then, next} = JSON.parse(b.override()["override/attributes"]!);
+    assert.deepEqual([b.override()["override/state"], now.kind, now.target_c, now.off, now.from, then, next], [kind, kind, 23, false, new Date(2026, 11, 24, 11, 25).toISOString(),
+      ask ? {kind: "schedule", target_c: null, off: null, from: null, until: null}
+        : {kind: "schedule", target_c: 20, off: false, from: null, until: new Date(2026, 11, 24, 16, 30).toISOString()}, null]);
     // Back to the schedule's off: not kept, ended.
     await b.sendAll(boosting(null));
     assert.deepEqual(b.requests().filter((request) => "endBoost" in request).map(({origin, reason}) => [origin, reason]), [["node", "setpoint-not-kept"]]);

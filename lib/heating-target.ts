@@ -25,7 +25,7 @@
 
 import type {HeatingAsk} from "./heating-requests";
 import {SETPOINT_NOT_KEPT, halfDegrees} from "./heating-requests";
-import type {ScheduleNow} from "./weekly-schedule";
+import type {ScheduleNow, ScheduleStep, ScheduleSteps} from "./weekly-schedule";
 import {formatClock} from "./wall-clock";
 
 // The heat channel's reading, as the heating node keeps it.
@@ -45,6 +45,8 @@ export interface TargetReading {
 export interface Override {
   setpointC: number;
   until: string;
+  // When it was asked for; absent: not known.
+  from?: string;
   // A hold (a Target change), or a boost (a Boost control).
   kind?: "hold" | "boost";
   // Its request's id: its result and command are this request's.
@@ -83,8 +85,9 @@ export interface TargetNow {
   source: TargetSource;
   // The schedule's off period (auto, blank).
   offBySchedule: boolean;
-  // When a hold or boost ends, if known.
+  // When a hold or boost ends, if known, and when it began, if the node's own record says.
   until: string | null;
+  from: string | null;
 }
 
 const number = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -95,7 +98,7 @@ export function liveOverride(override: Override | null | undefined, nowMs: numbe
 }
 
 export function currentTarget(reading: TargetReading | null, scheduled: ScheduleNow | null, override: Override | null, nowMs: number): TargetNow {
-  const none = (source: TargetSource, offBySchedule = false): TargetNow => ({setpointC: null, source, offBySchedule, until: null});
+  const none = (source: TargetSource, offBySchedule = false): TargetNow => ({setpointC: null, source, offBySchedule, until: null, from: null});
   if (!reading) return none(null);
   const own = liveOverride(override, nowMs);
   if (reading.boost === true) {
@@ -106,24 +109,24 @@ export function currentTarget(reading: TargetReading | null, scheduled: Schedule
     const until = own?.until ?? (minutes !== null ? new Date(nowMs + minutes * 60_000).toISOString() : null);
     // The receiver's real target: off (its 1 °C) is blank, whatever was asked.
     const setpointC = reading.targetOff === true ? null : number(reading.setpointC) ?? own?.setpointC ?? null;
-    return {setpointC, source: own?.kind === "hold" ? "hold" : "boost", offBySchedule: false, until};
+    return {setpointC, source: own?.kind === "hold" ? "hold" : "boost", offBySchedule: false, until, from: own?.from ?? null};
   }
   if (reading.displayMode === "off") return none("off");
   if (reading.displayMode === "heat") {
     // A hold made on the receiver: heat with the hold on and the minutes it has left. With no minutes, manual heat.
     const minutes = number(reading.holdDurationMin);
     if (reading.hold === true && minutes !== null && minutes > 0) {
-      return {setpointC: number(reading.setpointC), source: "hold", offBySchedule: false, until: new Date(nowMs + minutes * 60_000).toISOString()};
+      return {setpointC: number(reading.setpointC), source: "hold", offBySchedule: false, until: new Date(nowMs + minutes * 60_000).toISOString(), from: null};
     }
-    return {setpointC: number(reading.setpointC), source: "heat", offBySchedule: false, until: null};
+    return {setpointC: number(reading.setpointC), source: "heat", offBySchedule: false, until: null, from: null};
   }
   if (reading.displayMode === "auto") {
     if (!scheduled) return none("schedule");
     if (scheduled.currentOff === true) return none("schedule", true);
-    return {setpointC: scheduled.currentSetpointC, source: "schedule", offBySchedule: false, until: null};
+    return {setpointC: scheduled.currentSetpointC, source: "schedule", offBySchedule: false, until: null, from: null};
   }
   const reported = number(reading.setpointC);
-  return reported === null ? none(null) : {setpointC: reported, source: "receiver", offBySchedule: false, until: null};
+  return reported === null ? none(null) : {setpointC: reported, source: "receiver", offBySchedule: false, until: null, from: null};
 }
 
 // A Target change: what to ask for, or why it can't be one.
@@ -149,40 +152,59 @@ export function targetChange(setpointC: number, target: TargetNow, scheduled: Sc
 export const HOLD_MAX_MINUTES = 360;
 
 // The one override state every client reads: what is overriding the
-// schedule now, its target and when it ends (null when that can't be read).
-// From the target now (currentTarget, so one classifier): its source, with
-// the node's own record telling its hold from a boost. Hot water has no
-// hold: its heat with the hold on is manual. Unknown with no reading, or
-// while reporting is a problem (stale or offline).
-// What follows a hold or boost: the mode ending it goes back to, and heat's
-// target, as the device node's reading says (thenMode, thenSetpointC); null
-// when that isn't known, or nothing is timed. A hold the node asked for is
-// carried out as a boost, so it's followed the same way: from auto, by the
-// schedule. A hold made on the receiver itself (heat with the hold on and
-// minutes left) isn't a boost, and what follows it isn't known: null.
+// schedule now. From the target now (currentTarget, so one classifier): its
+// source, with the node's own record telling its hold from a boost. Hot
+// water has no hold: its heat with the hold on is manual. Unknown with no
+// reading, or while reporting is a problem (stale or offline).
 export type OverrideState = "schedule" | "manual" | "hold" | "boost" | "off" | "unknown";
 
+// One state, as now, then and next say it: its kind, its target (null when
+// off, and always for hot water, whose receiver's setpoint is fixed), whether
+// it heats nothing, and from and until when. Each null where not known.
+export interface OverrideStep {
+  kind: Exclude<OverrideState, "unknown">;
+  targetC: number | null;
+  off: boolean | null;
+  from: string | null;
+  until: string | null;
+}
+
+// now: what's in charge; null when unknown. then: what ending a hold or
+// boost now (End boost) hands back to, as the device node's reading says
+// (thenMode, thenSetpointC), with the schedule's step now for auto; null
+// otherwise, or when not known (a hold made on the receiver itself isn't a
+// boost, and what follows it isn't known). next: what the schedule does at
+// now's end if nobody acts, under the schedule only: what a hold or boost
+// does when it runs out on its own hasn't been seen, so isn't said.
 export interface OverrideNow {
   state: OverrideState;
-  targetC: number | null;
-  endsAt: string | null;
-  thenMode: "auto" | "heat" | "off" | null;
-  thenTargetC: number | null;
+  now: OverrideStep | null;
+  then: OverrideStep | null;
+  next: OverrideStep | null;
 }
 
 export function overrideNow(target: TargetNow, problem: boolean | null, channel: "heat" | "water",
-  reading: {thenMode?: unknown; thenSetpointC?: unknown} | null): OverrideNow {
-  const unknown: OverrideNow = {state: "unknown", targetC: null, endsAt: null, thenMode: null, thenTargetC: null};
+  reading: {thenMode?: unknown; thenSetpointC?: unknown} | null, schedule: ScheduleSteps | null): OverrideNow {
+  const unknown: OverrideNow = {state: "unknown", now: null, then: null, next: null};
   if (problem !== false) return unknown;
   const source = target.source;
   const state: OverrideState | null = source === "schedule" ? "schedule" : source === "heat" ? "manual" : source === "off" ? "off"
     : source === "boost" ? "boost" : source === "hold" ? (channel === "water" ? "manual" : "hold") : null;
   if (!state) return unknown;
+  const step = (kind: OverrideStep["kind"], targetC: number | null, off: boolean | null, from: string | null = null, until: string | null = null): OverrideStep =>
+    ({kind, targetC: channel === "water" || off === true ? null : targetC, off, from, until});
+  const scheduleStep = (at: ScheduleStep | null | undefined) => step("schedule", at?.setpointC ?? null, at?.off ?? null, at?.from ?? null, at?.until ?? null);
   const timed = state === "hold" || state === "boost";
-  const then = reading?.thenMode;
-  const thenMode = timed && (then === "auto" || then === "heat" || then === "off") ? then : null;
-  return {state, targetC: state === "off" ? null : target.setpointC, endsAt: timed ? target.until : null,
-    thenMode, thenTargetC: thenMode === "heat" ? number(reading?.thenSetpointC) : null};
+  const now = state === "schedule" ? scheduleStep(schedule?.current)
+    : state === "off" ? step("off", null, true)
+    : timed ? step(state, target.setpointC, false, target.from, target.until)
+    : step("manual", target.setpointC, false);
+  const thenMode = timed ? reading?.thenMode : null;
+  const then = thenMode === "auto" ? scheduleStep(schedule?.current)
+    : thenMode === "heat" ? step("manual", number(reading?.thenSetpointC), false)
+    : thenMode === "off" ? step("off", null, true) : null;
+  const next = state === "schedule" && schedule?.next ? scheduleStep(schedule.next) : null;
+  return {state, now, then, next};
 }
 
 // What Heat and the heating Boost heat to: the current target if there is

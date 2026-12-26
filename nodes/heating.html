@@ -148,11 +148,14 @@
     <code>schedule</code> (auto), <code>manual</code> (heat with no end), <code>hold</code> (a hold to a time: the node's own,
     or one made on the receiver, heat with the hold on and minutes left), <code>boost</code>, <code>off</code>, or
     <code>unknown</code> (no reading, or its reporting a problem). Its attributes (<code>override/attributes</code>):
-    <code>target_c</code> and <code>ends_at</code>, and, for a hold or boost, what follows it: <code>then_mode</code>
-    (<code>auto</code>, the schedule; <code>heat</code>; or <code>off</code>), the mode ending it goes back to, and
-    <code>then_target_c</code>, heat's target; each <code>null</code> when not known. A hold the node asked for ends the
-    same way as a boost (from auto, back to the schedule); what follows a hold made on the receiver isn't known. <b>Override ends</b>
-    (<code>override-ends/state</code>): a timestamp, <code>None</code> when the end can't be read. Both always announced.</p>
+    <code>{now, then, next}</code>, each <code>{kind, target_c, off, from, until}</code> or <code>null</code>, any field
+    <code>null</code> when not known. <code>now</code>: what's in charge (the schedule's step until its next change, or a
+    hold or boost until its end); <code>null</code> while unknown. <code>then</code>: what ending a hold or boost now goes back
+    to, with its target (on auto, the schedule's step now); <code>null</code> otherwise, or when not known, as for a hold made
+    on the receiver. <code>next</code>: under the schedule, its next step; otherwise <code>null</code>, as what a hold or boost
+    does when it runs out on its own isn't assumed. <code>off</code> is true when it heats nothing. <b>Override ends</b>
+    (<code>override-ends/state</code>): a hold or boost's end, a timestamp; <code>None</code> when there's none or it can't
+    be read. Both always announced.</p>
   <p><b>Calling for heat</b> (<code>calling/state</code>, a binary sensor): <code>ON</code> while the receiver's heating runs,
     <code>OFF</code> while idle. <b>Room temperature</b> (<code>room-temperature/state</code>, °C to one decimal): the room
     temperature the node goes by, the independent room sensor's while it gives a current reading, else the receiver's own.

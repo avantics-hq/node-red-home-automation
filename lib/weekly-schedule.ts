@@ -6,7 +6,7 @@
 // into this (lib/z2m-heating.ts for Zigbee2MQTT's weekly_schedule).
 
 import {WEEK_DAYS, type HeatingWeek, type WeekStep} from "./heating-requests";
-import {formatClock, localDate, localInstant} from "./wall-clock";
+import {NOON, clockMinutes, formatClock, localDate, localInstant} from "./wall-clock";
 
 export const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 
@@ -61,6 +61,66 @@ export function scheduledNow(byDay: ScheduleByDay, nowMs: number): ScheduleNow {
     currentSetpointC: current ? current.setpointC : null,
     nextSetpointC: next ? next.transition.setpointC : null,
     nextChangeAt: next ? localInstant(date, next.transition.minute, next.offset).toISOString() : null
+  };
+}
+
+// A step of a channel's schedule at real instants: what it sets (off, or a
+// setpoint), from when, and until when (the next change). null where not
+// known.
+export interface ScheduleStep {
+  setpointC: number | null;
+  off: boolean | null;
+  from: string | null;
+  until: string | null;
+}
+
+// The step in force at an instant and the one after it.
+export interface ScheduleSteps {
+  current: ScheduleStep | null;
+  next: ScheduleStep | null;
+}
+
+// What a channel's week says around nowMs, by local time as scheduledNow
+// reads a schedule: each step at its clock time on its local date
+// (localInstant, so across a clock change), a day by its weekday at local
+// noon. A step that sets what the one before it set (a day's 00:00, carried
+// over midnight) is no change; a week that never changes has one step, with
+// no start or end. null: no week.
+export function weekStepsAt(week: HeatingWeek | null, nowMs: number): ScheduleSteps | null {
+  if (!week) return null;
+  const date = localDate(nowMs);
+  const changes: Array<{setpointC: number | null; off: boolean; at: number}> = [];
+  // Two weeks either side: a week that changes at all changes at least twice in one.
+  for (let offset = -8; offset <= 15; offset++) {
+    const weekday = WEEKDAYS[localInstant(date, NOON, offset).getDay()]!;
+    for (const step of week.days.find((day) => day.day === weekday)?.steps ?? []) {
+      const minute = clockMinutes(step.from);
+      const last = changes.at(-1);
+      if (minute === null || (last && last.setpointC === step.setpointC && last.off === step.off)) continue;
+      changes.push({setpointC: step.setpointC, off: step.off, at: localInstant(date, minute, offset).getTime()});
+    }
+  }
+  const later = changes.findIndex((change) => change.at > nowMs);
+  const index = later < 0 ? changes.length - 1 : later - 1;
+  if (index < 0) return null;
+  // The first is where the two weeks begin, not a change: before it, unknown.
+  const at = (position: number) => position > 0 && changes[position] ? new Date(changes[position]!.at).toISOString() : null;
+  const step = (position: number): ScheduleStep | null => changes[position]
+    ? {setpointC: changes[position]!.setpointC, off: changes[position]!.off, from: at(position), until: at(position + 1)} : null;
+  return {current: step(index), next: step(index + 1)};
+}
+
+// What a channel's schedule says around nowMs: from its week once read
+// (weekStepsAt); else from its schedule reading, which says the step now and
+// the next, but not when the step now began or when the next ends.
+export function scheduleStepsAt(week: HeatingWeek | null, scheduled: ScheduleNow | null, nowMs: number): ScheduleSteps | null {
+  const fromWeek = weekStepsAt(week, nowMs);
+  if (fromWeek || !scheduled) return fromWeek;
+  const step = (setpointC: number | null, off: boolean | null | undefined, from: string | null, until: string | null): ScheduleStep | null =>
+    off === true ? {setpointC: null, off: true, from, until} : setpointC === null ? null : {setpointC, off: off ?? null, from, until};
+  return {
+    current: step(scheduled.currentSetpointC, scheduled.currentOff, null, scheduled.nextChangeAt),
+    next: scheduled.nextChangeAt ? step(scheduled.nextSetpointC, scheduled.nextOff, scheduled.nextChangeAt, null) : null
   };
 }
 

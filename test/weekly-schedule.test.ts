@@ -5,7 +5,8 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {mergeSchedule, restoreSchedule, scheduleRecheckAt, scheduledNow} from "../lib/weekly-schedule";
+import {mergeSchedule, restoreSchedule, scheduleRecheckAt, scheduledNow, weekStepsAt} from "../lib/weekly-schedule";
+import {WEEK_DAYS, type HeatingWeek} from "../lib/heating-requests";
 
 function ukTime(t: {after(fn: () => void): void}) {
   const before = process.env.TZ;
@@ -15,6 +16,27 @@ function ukTime(t: {after(fn: () => void): void}) {
     else process.env.TZ = before;
   });
 }
+
+test("the week's step at an instant and the next, at real instants: a day's carried 00:00 is no change, and a step in the hour skipped in spring is an hour later", (t) => {
+  ukTime(t);
+  const week = (steps: Array<[string, number]>, sunday = steps): HeatingWeek => ({source: "receiver", readAt: "2026-03-01T00:00:00.000Z",
+    days: WEEK_DAYS.map((day) => ({day, steps: (day === "sunday" ? sunday : steps).map(([from, setpointC]) => ({from, setpointC, off: false}))}))});
+  // 16 °C, 20 °C at 07:00, 16 °C at 22:00; on Sunday, 20 °C at 01:30, in the hour skipped on 29 March.
+  const everyDay: Array<[string, number]> = [["00:00", 16], ["07:00", 20], ["22:00", 16]];
+  const spring = week(everyDay, [["00:00", 16], ["01:30", 20], ["22:00", 16]]);
+  // Saturday 28 March, 23:00 GMT: since 22:00, until Sunday's 01:30, which is 02:30 BST: 01:30 GMT.
+  assert.deepEqual(weekStepsAt(spring, Date.parse("2026-03-28T23:00:00.000Z")), {
+    current: {setpointC: 16, off: false, from: "2026-03-28T22:00:00.000Z", until: "2026-03-29T01:30:00.000Z"},
+    next: {setpointC: 20, off: false, from: "2026-03-29T01:30:00.000Z", until: "2026-03-29T21:00:00.000Z"}
+  });
+  // Midnight, carried from the day before, isn't a change: Monday 23:00 BST lasts until Tuesday's 07:00.
+  assert.deepEqual(weekStepsAt(week(everyDay), Date.parse("2026-06-01T22:00:00.000Z"))?.current,
+    {setpointC: 16, off: false, from: "2026-06-01T21:00:00.000Z", until: "2026-06-02T06:00:00.000Z"});
+  // A week that never changes: one step, with no start or end, and nothing next. No week: nothing.
+  assert.deepEqual(weekStepsAt(week([["00:00", 18]]), Date.parse("2026-06-01T12:00:00.000Z")),
+    {current: {setpointC: 18, off: false, from: null, until: null}, next: null});
+  assert.equal(weekStepsAt(null, Date.parse("2026-06-01T12:00:00.000Z")), null);
+});
 
 test("what the schedule says: current and next by local time; before today's first change, yesterday's last; nothing without today", (t) => {
   ukTime(t);

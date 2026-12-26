@@ -142,9 +142,9 @@
     (auto, heat or off), a <b>Boost</b> binary sensor and a <b>Boost minutes left</b> sensor; each <code>None</code>
     (unknown) while the receiver hasn't said. <b>Override</b> (<code>override/state</code>: <code>schedule</code>,
     <code>manual</code>, <code>boost</code>, <code>off</code> or <code>unknown</code>; hot water has no hold, so heat is manual),
-    with <code>target_c</code>, <code>ends_at</code> and, during a boost, <code>then_mode</code> (<code>auto</code>,
-    <code>heat</code> or <code>off</code>: what ending it goes back to) attributes on <code>override/attributes</code>
-    (<code>then_target_c</code> is always <code>null</code> for hot water; each <code>null</code> when not known), and <b>Override ends</b>
+    with <code>{now, then, next}</code> on <code>override/attributes</code>, as the heating node's: each
+    <code>{kind, target_c, off, from, until}</code> or <code>null</code>, <code>target_c</code> always <code>null</code> for hot
+    water, so <code>off</code> tells an on step from an off one; and <b>Override ends</b>
     (<code>override-ends/state</code>, <code>None</code> when not known), always announced. <b>Calling for heat</b>
     (<code>calling/state</code>): <code>ON</code> while the receiver's hot water runs, <code>OFF</code> while idle,
     <code>None</code> while unknown or while its reporting is a problem. <b>Last request</b>
