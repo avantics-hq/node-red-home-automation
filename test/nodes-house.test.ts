@@ -607,6 +607,24 @@ test("reporting freshness across a restart (#5a): a saved report within the sett
   assert.equal(wrong.errors.length, 1);
 });
 
+test("Stale after: a node without it, or with it empty, reads 70 minutes; one saved with 30 keeps 30", async (t) => {
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: new Date(2026, 11, 20, 12, 0).getTime()});
+  const {Constructor} = runtime(registerHeating);
+  const nodes = {absent: new Constructor({id: "stale-absent"}), empty: new Constructor({id: "stale-empty", staleMinutes: ""}),
+    saved: new Constructor({id: "stale-saved", staleMinutes: "30"})};
+  for (const node of Object.values(nodes)) {
+    t.after(() => close(node));
+    await receive(node, {heating: {kind: "reported", channel: "heat", observedAt: new Date().toISOString(), lastSeenAt: null}});
+  }
+  const stale = () => Object.fromEntries(Object.entries(nodes).map(([name, node]) => [name, (node.statuses.at(-1) as {text: string}).text.startsWith("not reporting")]));
+  t.mock.timers.tick(30 * 60_000);
+  assert.deepEqual(stale(), {absent: false, empty: false, saved: true});
+  t.mock.timers.tick(39 * 60_000);
+  assert.deepEqual(stale(), {absent: false, empty: false, saved: true});
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(stale(), {absent: true, empty: true, saved: true});
+});
+
 test("a retained receiver state, or a replay of it, refreshes no reporting (#5a)", async (t) => {
   t.mock.timers.enable({apis: ["Date"], now: new Date(2026, 11, 20, 12, 0).getTime()});
   const broker = fakeBroker();

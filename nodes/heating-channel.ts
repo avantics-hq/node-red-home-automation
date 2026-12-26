@@ -99,11 +99,10 @@ interface ChannelNodeConfig extends NodeDef {
   idScheme?: string | null;
 }
 
-// The default Stale after: three times Zigbee2MQTT's own availability
-// timeout for a mains device (10 minutes), so a receiver reporting at about
-// that rate can miss two reports without raising it; a few minutes would
-// be raised falsely by a receiver that goes several minutes between reports.
-export const STALE_MINUTES_DEFAULT = 30;
+// The default Stale after: just over an hour, for a receiver set to report
+// at least hourly, which can go most of an hour between reports while
+// nothing changes; 30 flagged those normal quiet spells as a problem.
+export const STALE_MINUTES_DEFAULT = 70;
 
 // compat: lasting-defaults
 // A node saved before the setting existed, or with it left empty, reads as
