@@ -35,7 +35,7 @@ import {
   type HeatingPublishingConfig
 } from "../lib/heating-reporting";
 import {publishingChoice} from "../lib/home-assistant-setting";
-import {commandFromResult, commandStatus, controlAsk, controlSetTopics, ownRequest, refusedControl, removedControlTopics, restoreCommand} from "../lib/heating-controls";
+import {boostInHand, boostSetTopic, commandFromResult, commandStatus, controlAsk, controlSetTopics, ownRequest, refusedControl, removedControlTopics, restoreCommand} from "../lib/heating-controls";
 import {heatTargetSetting, heatTo, overrideNotKept, targetChange, targetStatus, type Override} from "../lib/heating-target";
 import {FROST_ROOM_MAX_AGE_MS, asked, dryRunSetting, frostBelowSetting, frostStep, frostTemperature, hygienePolicySetting, hygieneStep, policyTraces, restorePolicy,
   type HygieneSettings, type PolicyState} from "../lib/heating-policies";
@@ -419,6 +419,14 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         // A Target change: a request by mode, or refused (heating off, no end known).
         const asked = "target" in control ? targetChange(control.target, shown.target, shown.rates.scheduled, Date.now()) : control;
         const requestId = "requestId" in control ? control.requestId ?? null : null;
+        // A Boost repeated with the requestId of the boost in hand: the same request, so nothing is asked again
+        // and nothing changes; its answer stays on Last request. Not a refusal: no warning.
+        if (msg.topic === boostSetTopic(publishing) && boostInHand(requestId, shown.command ?? null, shown.target.source === "boost")) {
+          const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined) =>
+            ({state: state ?? {}, traces: [{event: "control", outcome: "duplicate", reason: null, details: {topic: msg.topic, requestId, id: shown.command!.id}}]}));
+          settle(send, asReport(result.state));
+          return true;
+        }
         // Refused before it became a request: kept as the last request too, so a frontend sees why.
         const refuse = (reason: string) => {
           const topic = msg.topic as string;
