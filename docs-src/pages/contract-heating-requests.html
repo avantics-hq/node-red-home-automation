@@ -25,7 +25,8 @@
 <code>hold: {setpointC, until}</code>: aim for this target until this time (ISO), then return to normal; the heat channel only. An override, kept neutral: the heating node asks for one when its Target is changed on auto.<br>
 <code>endBoost: true</code>: back to what it did before the boost.</td></tr>
 </tbody></table></div>
-<p>A request that doesn’t fit this shape is refused: nothing is sent to the receiver, the device node says so on its status with a warning once per deploy, and a <code>refused</code> result goes back when its channel can be read.</p></section>
+<p>A request that doesn’t fit this shape is refused: nothing is sent to the receiver, the device node says so on its status with a warning once per deploy, and a <code>refused</code> result goes back when its channel can be read.</p>
+<p id="repeated-boost"><strong>A Boost repeated with the same <code>requestId</code> while that boost is pending or running is the same request: it isn’t asked for again.</strong> A boost is the one ask that isn’t a state: “for N minutes from now” arriving twice would move its end, and MQTT delivers at least once. So the heating and hot water nodes make no new request for a Boost control whose <code>requestId</code> (see <a href="node-heating.html#answer">waiting for a request’s answer</a>) is that of the channel’s last request, while that request is a boost still pending (asked for, sent or sent again) or running (confirmed, and the channel still boosts). A <code>requestId</code> names one request: other minutes under it change nothing. They trace it as a <code>duplicate</code>, not a refusal. Once that boost has failed, been superseded or ended, or with another id or none, a Boost is a new request.</p></section>
 <section id="result"><h2>A result</h2>
 <div class="code-block"><div class="code-label"><span>msg.heating · a result</span></div><pre><code>{
   kind: "result",

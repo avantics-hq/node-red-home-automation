@@ -7,6 +7,7 @@ import registerHeating from "../nodes/heating";
 import registerHotWater from "../nodes/hot-water";
 import registerZ2mHeating from "../nodes/z2m-heating";
 import {heatingRetainedTopics} from "../lib/heating-reporting";
+import {restoreCommand} from "../lib/heating-controls";
 import assert from "node:assert/strict";
 import {EventEmitter} from "node:events";
 import {resolve} from "node:path";
@@ -1445,6 +1446,103 @@ test("the heating node ends its own boost or hold the receiver didn't keep, once
   await d.sendAll(boosting(null));
   assert.equal(d.requests().length, 0);
   assert.equal(d.override()["override/state"], "boost");
+});
+
+test("a Boost repeated with the requestId of the boost in hand is the same request: not asked again, its end kept; after it ends or fails, or with another id or none, a new one (9.0)", async (t) => {
+  process.env.TZ = "Europe/London";
+  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: new Date(2026, 11, 26, 11, 0).getTime()});
+  const broker = fakeBroker();
+  builtNodes.set("broker-dup", broker);
+  const {Constructor} = runtime(registerHeating, {}, STORE);
+  const config = {id: "heating-dup", area: "House", homeAssistant: "discovery", broker: "broker-dup"};
+  const start = async () => {
+    const node = new Constructor(config);
+    assert.deepEqual(node.errors, []);
+    broker.connect();
+    await settle();
+    return node;
+  };
+  let heating = await start();
+  const requests = () => (heating.sent as Array<Array<{heating: Record<string, unknown>} | null>>).map((envelope) => Array.isArray(envelope) ? envelope[1] : null)
+    .filter(Boolean).map((msg) => msg!.heating);
+  const send = async (msg: Record<string, unknown>) => (heating.sent as unknown[]).push(...await receive<unknown>(heating, msg));
+  const boost = async (body: Record<string, unknown>, topic = "home/house/heating/boost/set") => {
+    broker.deliver(topic, JSON.stringify(body));
+    await settle();
+  };
+  const reading = (fields: Record<string, unknown> = {}) => ({heating: {kind: "observed", channel: "heat", temperatureC: 18, running: false, mode: "heat", hold: false,
+    holdDurationMin: 0, displayMode: "auto", boost: false, boostMinutesLeft: null, setpointC: 20, targetOff: false, observedAt: new Date().toISOString(), lastSeenAt: null, ...fields}});
+  const boosting = reading({mode: "emergency_heating", hold: true, displayMode: "heat", boost: true, boostMinutesLeft: 30, setpointC: 21.5, thenMode: "auto", thenSetpointC: null});
+  const result = (request: Record<string, unknown>, outcome: string, reason: string | null = null) => ({heating: {kind: "result", channel: "heat", id: request.id,
+    generation: request.generation, request: "boost 30 min at 21.5°C", outcome, reason, origin: "control", observedAt: new Date().toISOString()}});
+  const lastRequest = () => JSON.parse(broker.published.filter(({topic}) => topic === "home/house/heating/request/state").at(-1)!.payload) as Record<string, unknown>;
+  const ends = () => broker.published.filter(({topic}) => topic === "home/house/heating/override-ends/state").at(-1)?.payload;
+  const duplicates = (node: typeof heating) => ((node.context().get("trace") ?? []) as Array<{outcome: string; details: {requestId?: string}}>)
+    .filter(({outcome}) => outcome === "duplicate").map(({details}) => details.requestId);
+  await send(reading());
+
+  // Card X boosts; the same again while it's pending (asked, then sent): one request, one write. Its answer stays on Last request.
+  await boost({minutes: 30, setpointC: 21.5, requestId: "card-x"});
+  const first = requests().at(-1)!;
+  await boost({minutes: 30, setpointC: 21.5, requestId: "card-x"});
+  await send(result(first, "sent"));
+  // Other minutes under the same id: the same request, the first stands.
+  await boost({minutes: 90, setpointC: 22, requestId: "card-x"});
+  assert.equal(requests().length, 1);
+  assert.deepEqual([lastRequest().id, lastRequest().requestId, lastRequest().outcome], [first.id, "card-x", "sending"]);
+  // Confirmed and running: still one, and its end unchanged, five minutes later.
+  await send(result(first, "confirmed"));
+  await send(boosting);
+  const endsAt = ends();
+  assert.equal(endsAt, new Date(2026, 11, 26, 11, 30).toISOString());
+  t.mock.timers.tick(5 * 60_000);
+  await boost({minutes: 30, setpointC: 21.5, requestId: "card-x"});
+  assert.deepEqual([requests().length, ends(), lastRequest().outcome], [1, endsAt, "confirmed"]);
+  // Said as a duplicate, never as a refusal.
+  assert.deepEqual(duplicates(heating), ["card-x", "card-x", "card-x"]);
+  assert.deepEqual(heating.warnings, []);
+
+  // A redeploy keeps what's in hand, its ask kept with it: the same again is still the same request.
+  const saved: unknown = heating.context().get("state");
+  assert.ok(saved && typeof saved === "object" && "command" in saved);
+  assert.equal(restoreCommand(saved.command)?.ask, "boost");
+  await close(heating);
+  heating = await start();
+  t.after(() => close(heating));
+  await boost({minutes: 30, setpointC: 21.5, requestId: "card-x"});
+  assert.deepEqual([requests().length, duplicates(heating)], [0, ["card-x", "card-x", "card-x", "card-x"]]);
+
+  // It ends (the receiver back on its schedule): the same id is a new boost.
+  await send(reading());
+  await boost({minutes: 30, setpointC: 21.5, requestId: "card-x"});
+  assert.equal(requests().length, 1);
+  // It fails: the same id again is a new boost.
+  await send(result(requests().at(-1)!, "failed", "no-read-back"));
+  await boost({minutes: 30, setpointC: 21.5, requestId: "card-x"});
+  assert.equal(requests().length, 2);
+  // Another id while that one's in hand: a new boost, which supersedes it.
+  await boost({minutes: 30, setpointC: 21.5, requestId: "card-y"});
+  assert.deepEqual([requests().length, lastRequest().requestId], [3, "card-y"]);
+  // The same id on another control (a Mode carrying the boost's id): its own request.
+  await boost({mode: "heat", requestId: "card-y"}, "home/house/heating/mode/set");
+  assert.deepEqual([requests().length, "mode" in requests().at(-1)!], [4, true]);
+  // No id, twice: two boosts, as before.
+  await boost({minutes: 30, setpointC: 21.5});
+  await boost({minutes: 30, setpointC: 21.5});
+  assert.equal(requests().length, 6);
+  assert.deepEqual(heating.warnings, []);
+
+  // Hot water's Boost 60 the same way.
+  const water = new (runtime(registerHotWater).Constructor)({id: "water-dup", area: "House", homeAssistant: "discovery", broker: "broker-dup"});
+  t.after(() => close(water));
+  await settle();
+  const waterRequests = () => (water.sent as Array<Array<{heating: Record<string, unknown>} | null>>).map((envelope) => Array.isArray(envelope) ? envelope[1] : null)
+    .filter(Boolean).map((msg) => msg!.heating);
+  (water.sent as unknown[]).push(...await receive<unknown>(water, {heating: {kind: "observed", channel: "water", mode: "auto", running: false, hold: false, holdDurationMin: 0,
+    displayMode: "auto", boost: false, boostMinutesLeft: null, observedAt: new Date().toISOString(), lastSeenAt: null}}));
+  await boost({minutes: 60, requestId: "card-w"}, "home/house/hot-water/boost/set");
+  await boost({minutes: 60, requestId: "card-w"}, "home/house/hot-water/boost/set");
+  assert.deepEqual([waterRequests().length, duplicates(water), water.warnings], [1, ["card-w"], []]);
 });
 
 test("Last request: each channel's last request and its outcome, retained, for a frontend to wait on; refusals too; its requestId echoed; kept across a restart (8.1.1)", async (t) => {

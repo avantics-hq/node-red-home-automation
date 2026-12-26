@@ -127,7 +127,9 @@
   <p>Each control also takes JSON with an optional <code>"requestId"</code> (1 to 64 characters), echoed on its
     <b>Last request</b> so a frontend can wait for its own answer: <code>{"mode": "auto", "requestId"}</code>,
     <code>{"minutes": 60, "requestId"}</code> on <code>boost/set</code>, and <code>{"requestId"}</code> on
-    <code>end-boost/set</code>. The plain forms work as before.</p>
+    <code>end-boost/set</code>. The plain forms work as before. A Boost repeated with the same <code>requestId</code> while
+    that boost is pending or running is the same request: it isn't asked for again, and its end doesn't move; after it fails,
+    is superseded or ends, the same id is a new boost.</p>
   <p>Its requests say who asked (<code>origin</code>: <code>control</code> for its controls, <code>hygiene</code> or <code>frost</code>
     for its policies, with their <code>reason</code>). Each change of a policy's state goes on the first output as
     <code>msg.heating = {kind: "policy", policy, channel, from, to, reason, at}</code>, dry run's decisions included, once per change.</p>

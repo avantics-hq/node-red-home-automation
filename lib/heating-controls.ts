@@ -11,7 +11,7 @@ import type {TraceEntry} from "./bounded-trace";
 import {discoveryEntity} from "./ha-discovery";
 import {discoveryEntry, type PublishingDevice, type RetainedText} from "./publishing-node";
 import {homeTopic} from "./topic-names";
-import {describeRequest, halfDegrees, type HeatingAsk, type HeatingChannel, type HeatingOrigin, type HeatingResult} from "./heating-requests";
+import {ASK_KINDS, askKind, describeRequest, halfDegrees, type AskKind, type HeatingAsk, type HeatingChannel, type HeatingOrigin, type HeatingResult} from "./heating-requests";
 
 // The hot water's Boost buttons, in minutes: one, 60, the shortest hot water
 // boost a receiver of the kind it's used with takes (its device node refuses
@@ -98,6 +98,9 @@ export interface CommandRecord {
   // id for it (a JSON control's requestId), to find its answer by.
   origin?: HeatingOrigin | null;
   requestId?: string | null;
+  // What kind of ask it was (lib/heating-requests.ts askKind); null when not
+  // known: a refused control, or a record saved without it.
+  ask?: AskKind | null;
 }
 
 export function restoreCommand(saved: unknown): CommandRecord | null {
@@ -105,7 +108,8 @@ export function restoreCommand(saved: unknown): CommandRecord | null {
   return value && typeof value.request === "string" && typeof value.outcome === "string" && typeof value.at === "string" && typeof value.generation === "number"
     ? {id: typeof value.id === "string" ? value.id : null, request: value.request, outcome: value.outcome, reason: typeof value.reason === "string" ? value.reason : null,
       at: value.at, generation: value.generation, origin: typeof value.origin === "string" ? value.origin : null,
-      requestId: typeof value.requestId === "string" ? value.requestId : null}
+      requestId: typeof value.requestId === "string" ? value.requestId : null,
+      ask: (ASK_KINDS as readonly unknown[]).includes(value.ask) ? value.ask! : null}
     : null;
 }
 
@@ -132,6 +136,19 @@ export function lastRequest(command: CommandRecord | null, refused: CommandRecor
 export function lastRequestJson(record: CommandRecord): Record<string, unknown> {
   return {id: record.id, requestId: record.requestId ?? null, request: record.request, origin: record.origin ?? null,
     outcome: record.outcome === "sent" ? "sending" : record.outcome, reason: record.reason, at: record.at};
+}
+
+// Whether a Boost carrying requestId is the boost already in hand: the same
+// request arriving again (MQTT delivers at least once, a card retries), not a
+// new boost from now. In hand: the channel's last request carried the same
+// requestId, was a boost (its ask), and is pending (requested, sent or sent
+// again) or running (confirmed, and the channel still boosts). A requestId
+// names one request: the first stands, whatever minutes a repeat says. One
+// that failed, was superseded or has ended is in hand no more, and so is a
+// record with no ask: a repeat of it boosts again.
+export function boostInHand(requestId: string | null, last: CommandRecord | null, boosting: boolean): boolean {
+  if (requestId === null || !last || last.requestId !== requestId || last.ask !== "boost") return false;
+  return last.outcome === "requested" || last.outcome === "sent" || last.outcome === "retry" || (last.outcome === "confirmed" && boosting);
 }
 
 // A caller's requestId: a string of at most 64 characters, or none.
@@ -244,7 +261,7 @@ export function ownRequest(channel: HeatingChannel, nodeId: string, ask: Heating
   const generation = Math.max((last?.generation ?? 0) + 1, nowMs);
   const id = `${nodeId}-${generation}`;
   const request = {kind: "request", channel, id, generation, origin, ...(reason ? {reason} : {}), ...ask};
-  const command: CommandRecord = {id, request: describeRequest(ask), outcome: "requested", reason: null, at, generation, origin, requestId};
+  const command: CommandRecord = {id, request: describeRequest(ask), outcome: "requested", reason: null, at, generation, origin, requestId, ask: askKind(ask)};
   const traces: TraceEntry[] = [{event: "control", outcome: "requested", reason: null, details: {request: command.request, id}}];
   return {request, command, traces};
 }
@@ -252,7 +269,8 @@ export function ownRequest(channel: HeatingChannel, nodeId: string, ask: Heating
 // A result from the zigbee2mqtt heating node, for this channel: kept to show.
 export function commandFromResult(result: HeatingResult, last: CommandRecord | null): CommandRecord {
   return {id: result.id, request: result.request, outcome: result.outcome, reason: result.reason, at: result.observedAt, generation: last?.generation ?? 0,
-    origin: result.origin ?? null, requestId: last && last.id === result.id ? last.requestId ?? null : null};
+    origin: result.origin ?? null, requestId: last && last.id === result.id ? last.requestId ?? null : null,
+    ask: result.ask ?? (last && last.id === result.id ? last.ask ?? null : null)};
 }
 
 // What the status says of it: "boost 30 min: confirmed".

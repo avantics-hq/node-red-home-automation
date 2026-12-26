@@ -52,7 +52,8 @@ export type HeatingOrigin = "control" | "hygiene" | "frost" | "node" | "flow";
 export const SETPOINT_NOT_KEPT = "setpoint-not-kept";
 
 // What a request asks, in a word: for a result, and a history.
-export type AskKind = "mode" | "setpoint" | "boost" | "hold" | "endBoost";
+export const ASK_KINDS = ["mode", "setpoint", "boost", "hold", "endBoost"] as const;
+export type AskKind = typeof ASK_KINDS[number];
 export function askKind(request: HeatingAsk): AskKind {
   return "boost" in request ? "boost" : "hold" in request ? "hold" : "endBoost" in request ? "endBoost" : "mode" in request ? "mode" : "setpoint";
 }
