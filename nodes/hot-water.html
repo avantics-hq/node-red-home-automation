@@ -8,8 +8,8 @@
         name: {value: ""},
         // compat: lasting-defaults
         // Minutes without a report before reporting is a problem; 0: never. A
-        // node saved before it existed reads as 30.
-        staleMinutes: {value: 30, validate: function (v) { return v === undefined || v === "" || (/^\d+(\.\d+)?$/.test(String(v).trim())); }},
+        // node saved before it existed reads as 70.
+        staleMinutes: {value: 70, validate: function (v) { return v === undefined || v === "" || (/^\d+(\.\d+)?$/.test(String(v).trim())); }},
         // °C the cylinder must reach for a hygiene heat, 40 to 80. No default: empty is off.
         hygieneAtC: {value: "", validate: function (v) {
           if (v === undefined || v === "") return true;
@@ -76,7 +76,7 @@
   <div class="form-row"><label for="node-input-hygieneWindowStart">Hygiene window</label><input type="text" id="node-input-hygieneWindowStart" style="width:70px" placeholder="HH:MM"> to <input type="text" id="node-input-hygieneWindowEnd" style="width:70px" placeholder="HH:MM"> local time</div>
   <div class="form-row"><label for="node-input-dryRun">Dry run</label><input type="checkbox" id="node-input-dryRun" style="width:auto"> say what a policy would ask for; send nothing</div>
   <div class="form-row"><label for="node-input-readyAtC">Ready at</label><input type="text" id="node-input-readyAtC" style="width:80px" placeholder="none"> °C at the cylinder probe (empty: none)</div>
-  <div class="form-row"><label for="node-input-staleMinutes">Stale after</label><input type="text" id="node-input-staleMinutes" style="width:80px" placeholder="30"> minutes without a report (0: never)</div>
+  <div class="form-row"><label for="node-input-staleMinutes">Stale after</label><input type="text" id="node-input-staleMinutes" style="width:80px" placeholder="70"> minutes without a report (0: never)</div>
   <!-- include: publish-select -->
   <!-- include: broker-row -->
   <div class="form-row publish-broker"><label for="node-input-area">Area</label><input type="text" id="node-input-area" placeholder="its name in topics, such as house"></div>
@@ -178,10 +178,14 @@
     readings is water drawn, so the span ends before it; it needs 3 spans); and <b>Cylinder min today</b> and <b>Cylinder max
     today</b>, from local midnight.</p>
   <h3>Stale after</h3>
-  <p>Minutes without a report before its reporting is a problem (default 30; 0: never), checked on its own timer. It
-    proves the receiver reported, not that a value is new: Zigbee2MQTT sends the whole cached state each time. With
-    Zigbee2MQTT's <code>last_seen</code> on, the time the receiver was last heard is taken, so a cached state sent again at a
-    Zigbee2MQTT restart refreshes nothing. Until the receiver first reports, it is unknown.</p>
+  <p>Minutes without a report before its reporting is a problem (default 70, just over an hour for a receiver that
+    reports at least hourly; 0: never), checked on its own timer. It proves the receiver reported, not that a value is
+    new: Zigbee2MQTT sends the whole cached state each time. With Zigbee2MQTT's <code>last_seen</code> on, the time the
+    receiver was last heard is taken, so a cached state sent again at a Zigbee2MQTT restart refreshes nothing. Until the
+    receiver first reports, it is unknown.</p>
+  <p>It also decides when the cylinder probe's reading is too old for the hygiene policy to boost on, and how far past
+    the last report running time is counted. A node saved with a value keeps it: set 70 if your receiver reports at
+    least hourly.</p>
   <h3>Hygiene policy</h3>
   <p>Off until <b>Hygiene every</b> (days) and the <b>Hygiene window</b> (start and end, local time; a start after the end spans
     midnight) are set, with <b>Hygiene at</b>; none has a default. It's due when the last hygiene heat is older than Hygiene every,
