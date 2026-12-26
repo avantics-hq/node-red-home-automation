@@ -43,7 +43,7 @@
   <h3>Readings</h3>
   <p>For each channel, on each change, and the first after each start:
     <code>msg.heating = {kind: "observed", channel, temperatureC, setpointC, targetOff, mode, running, hold, holdDurationMin,
-    displayMode, boost, boostMinutesLeft, observedAt, lastSeenAt}</code>. <code>lastSeenAt</code> is Zigbee2MQTT's
+    displayMode, boost, boostMinutesLeft, thenMode, thenSetpointC, observedAt, lastSeenAt}</code>. <code>lastSeenAt</code> is Zigbee2MQTT's
     <code>last_seen</code> (when it last heard the receiver), with that setting on; otherwise <code>null</code>.
     <code>channel</code> is <code>heat</code> or <code>water</code>; <code>temperatureC</code> and
     <code>setpointC</code> come from Zigbee2MQTT's <code>local_temperature_&lt;channel&gt;</code> and
@@ -58,7 +58,11 @@
     it, is <code>off</code> when <code>mode</code> is off, <code>heat</code> while it boosts or holds, <code>auto</code> when it
     doesn't hold, and <code>null</code> when the mode, or outside off and a boost the hold, is unknown; <code>boost</code> is
     whether <code>mode</code> is <code>emergency_heating</code>; <code>boostMinutesLeft</code> is the hold duration when it is
-    1 to 360, else <code>null</code>. <code>mode</code> itself is never relabelled. The water channel's
+    1 to 360, else <code>null</code>. While it boosts, <code>thenMode</code> is what <b>End boost</b> goes back to: its
+    <code>displayMode</code> before the boost (<code>auto</code>, <code>heat</code> or <code>off</code>), with
+    <code>thenSetpointC</code>, heat's setpoint, on the heat channel; both <code>null</code> while it doesn't boost, or when
+    its mode before the boost isn't known (End boost is then refused). A hold the node is asked for is written as a boost,
+    so it's followed the same way. What the receiver does when a boost runs out on its own is its own. <code>mode</code> itself is never relabelled. The water channel's
     <code>temperatureC</code> is the receiver's own nominal value, not the cylinder's. A field the receiver hasn't
     reported is <code>null</code>. <code>msg.payload</code> is
     <code>running</code>, and <code>msg.topic</code> the friendly name.</p>

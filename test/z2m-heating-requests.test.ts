@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {transitionZ2mHeating, type Z2mHeatingEvent, type Z2mHeatingState} from "../lib/z2m-heating";
+import {transitionZ2mHeating, type HeatingReading, type Z2mHeatingEvent, type Z2mHeatingState} from "../lib/z2m-heating";
 import {parseRequest, type HeatingResult} from "../lib/heating-requests";
 import {currentTarget} from "../lib/heating-target";
 import {SETPOINT_SETTLE_MS, WATER_BOOST_MINUTES, writeFor} from "../lib/z2m-heating-requests";
@@ -579,4 +579,50 @@ test("ending a boost that started from manual heat set by a request goes back to
   }
   auto.request({channel: "heat", id: "e", generation: 2, endBoost: true}, 40);
   assert.deepEqual(auto.sets().at(-1), {system_mode_heat: "heat", temperature_setpoint_hold_heat: 0, temperature_setpoint_hold_duration_heat: 0});
+});
+
+test("while it boosts, a reading says what ending the boost goes back to: auto, or heat at its setpoint; null when not known or not boosting", () => {
+  const auto = {system_mode_heat: "heat", temperature_setpoint_hold_heat: false, temperature_setpoint_hold_duration_heat: 0, occupied_heating_setpoint_heat: 19};
+  const boosting = {system_mode_heat: "emergency_heating", temperature_setpoint_hold_heat: true, temperature_setpoint_hold_duration_heat: 30, occupied_heating_setpoint_heat: 21.5};
+  const then = (out: {readings: HeatingReading[]}, channel = "heat") => {
+    const reading = out.readings.find((each) => each.kind === "observed" && each.channel === channel);
+    return reading?.kind === "observed" ? [reading.thenMode, reading.thenSetpointC] : "no reading";
+  };
+  // Not boosting: null.
+  const fromAuto = receiver();
+  assert.deepEqual(then(fromAuto.report(auto, 0)), [null, null]);
+  // A boost from auto: auto follows.
+  fromAuto.request({channel: "heat", id: "b", generation: 1, boost: {minutes: 30, setpointC: 21.5}}, 1);
+  fromAuto.tick(5);
+  assert.deepEqual(then(fromAuto.report(boosting, 6)), ["auto", null]);
+  // Ended, back to auto: null again.
+  assert.deepEqual(then(fromAuto.report(auto, 120)), [null, null]);
+
+  // From manual heat at 20.5, set by a request: heat at 20.5 follows.
+  const fromHeat = receiver();
+  fromHeat.report(auto, 0);
+  fromHeat.request({channel: "heat", id: "m", generation: 1, mode: "heat", setpointC: 20.5}, 1);
+  fromHeat.tick(6);
+  fromHeat.report({system_mode_heat: "heat", temperature_setpoint_hold_heat: true, occupied_heating_setpoint_heat: 20.5}, 7);
+  fromHeat.tick(11);
+  fromHeat.request({channel: "heat", id: "b", generation: 2, boost: {minutes: 30, setpointC: 21.5}}, 20);
+  fromHeat.tick(25);
+  assert.deepEqual(then(fromHeat.report(boosting, 26)), ["heat", 20.5]);
+
+  // The node's hold from auto is carried out as a boost: auto (the schedule) follows, as End boost does.
+  const hold = receiver();
+  hold.report(auto, 0);
+  hold.request({channel: "heat", id: "h", generation: 1, hold: {setpointC: 21.5, until: new Date(START + 60 * 60_000).toISOString()}}, 1);
+  hold.tick(5);
+  assert.deepEqual(then(hold.report({...boosting, temperature_setpoint_hold_duration_heat: 60}, 6)), ["auto", null]);
+
+  // Boosting from the first report, its mode before never seen: not known.
+  const unknown = receiver();
+  assert.deepEqual(then(unknown.report(boosting, 0)), [null, null]);
+
+  // Hot water from manual heat: heat follows, with no setpoint.
+  const water = receiver();
+  water.report({system_mode_water: "heat", temperature_setpoint_hold_water: true, temperature_setpoint_hold_duration_water: 0}, 0);
+  assert.deepEqual(then(water.report({system_mode_water: "emergency_heating", temperature_setpoint_hold_water: true, temperature_setpoint_hold_duration_water: 60}, 30), "water"),
+    ["heat", null]);
 });

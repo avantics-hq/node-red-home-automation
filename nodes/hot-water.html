@@ -101,9 +101,10 @@
     is refused the same way. While the probe is unavailable, its last value is dropped. Unwired, nothing changes.</p>
   <h3>Output</h3>
   <p><code>msg.heating = {kind: "observed", channel: "water", mode, running, hold, holdDurationMin, displayMode, boost,
-    boostMinutesLeft, observedAt}</code> on each change: <code>hold</code> and <code>holdDurationMin</code>, as the receiver
+    boostMinutesLeft, thenMode, thenSetpointC, observedAt}</code> on each change: <code>hold</code> and <code>holdDurationMin</code>, as the receiver
     reports them, and <code>displayMode</code> (<code>auto</code>, <code>heat</code> or <code>off</code>, as the receiver's own
-    app shows it), <code>boost</code> and <code>boostMinutesLeft</code>: see the zigbee2mqtt heating node. <code>mode</code> stays
+    app shows it), <code>boost</code>, <code>boostMinutesLeft</code>, and <code>thenMode</code> and <code>thenSetpointC</code>
+    (what ending a boost goes back to): see the zigbee2mqtt heating node. <code>mode</code> stays
     the receiver's own. With them, <code>cylinderTemperatureC</code>, <code>cylinderObservedAt</code> and
     <code>cylinderAvailable</code>, the probe's last
     reading and when it was taken (<code>null</code> before the first); a probe's reading is passed on as such a reading too,
@@ -141,7 +142,9 @@
     (auto, heat or off), a <b>Boost</b> binary sensor and a <b>Boost minutes left</b> sensor; each <code>None</code>
     (unknown) while the receiver hasn't said. <b>Override</b> (<code>override/state</code>: <code>schedule</code>,
     <code>manual</code>, <code>boost</code>, <code>off</code> or <code>unknown</code>; hot water has no hold, so heat is manual),
-    with <code>target_c</code> and <code>ends_at</code> attributes on <code>override/attributes</code>, and <b>Override ends</b>
+    with <code>target_c</code>, <code>ends_at</code> and, during a boost, <code>then_mode</code> (<code>auto</code>,
+    <code>heat</code> or <code>off</code>: what ending it goes back to) attributes on <code>override/attributes</code>
+    (<code>then_target_c</code> is always <code>null</code> for hot water; each <code>null</code> when not known), and <b>Override ends</b>
     (<code>override-ends/state</code>, <code>None</code> when not known), always announced. <b>Calling for heat</b>
     (<code>calling/state</code>): <code>ON</code> while the receiver's hot water runs, <code>OFF</code> while idle,
     <code>None</code> while unknown or while its reporting is a problem. <b>Last request</b>

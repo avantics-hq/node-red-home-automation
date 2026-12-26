@@ -34,10 +34,11 @@ import {halfDegrees, restoreWeek, type HeatingWeek} from "./heating-requests";
 import {restorePolicy, type FrostState, type HygieneState, type PolicyShown, type PolicyState} from "./heating-policies";
 
 // The hold, boost and displayed mode both nodes pass on (lib/z2m-heating.ts
-// displayedMode), and what their status says of them: "(auto)", the
-// displayed mode, or the receiver's own when that's unknown, then a boost
-// with its minutes: "(heat) · boost 30m".
-export const MODE_FIELDS = ["hold", "holdDurationMin", "displayMode", "boost", "boostMinutesLeft"] as const;
+// displayedMode), with what follows a boost (thenMode, thenSetpointC), and
+// what their status says of them: "(auto)", the displayed mode, or the
+// receiver's own when that's unknown, then a boost with its minutes:
+// "(heat) · boost 30m".
+export const MODE_FIELDS = ["hold", "holdDurationMin", "displayMode", "boost", "boostMinutesLeft", "thenMode", "thenSetpointC"] as const;
 
 export function modeStatus(reading: Record<string, unknown>): string {
   const shown = typeof reading.displayMode === "string" ? reading.displayMode : typeof reading.mode === "string" ? reading.mode : null;
@@ -596,7 +597,7 @@ export function roomTemperatureShown(report: ShownReport): number | null {
 
 // The override now, from the target (lib/heating-target.ts overrideNow).
 export function overrideOf(config: HeatingPublishingConfig, report: ShownReport): OverrideNow {
-  return overrideNow(report.target, report.problem, config.name === "heating" ? "heat" : "water");
+  return overrideNow(report.target, report.problem, config.name === "heating" ? "heat" : "water", report.reading);
 }
 
 // Boost is on only for a real boost: a hold the node asked for, which the
@@ -612,11 +613,13 @@ function modeOutputs(config: HeatingPublishingConfig, reading: Record<string, un
   ];
 }
 
-// Override, its target and end as attributes (null when not known), and Override ends (None when unknown).
+// Override, its target, end and what follows as attributes (null when not
+// known), and Override ends (None when unknown).
 function overrideOutputs(config: HeatingPublishingConfig, override: OverrideNow): RetainedText[] {
   return [
     retainedText(overrideTopic(config), override.state),
-    retainedText(overrideAttributesTopic(config), JSON.stringify({target_c: override.targetC, ends_at: override.endsAt})),
+    retainedText(overrideAttributesTopic(config), JSON.stringify({target_c: override.targetC, ends_at: override.endsAt,
+      then_mode: override.thenMode, then_target_c: override.thenTargetC})),
     retainedText(overrideEndsTopic(config), override.endsAt ?? "None")
   ];
 }
