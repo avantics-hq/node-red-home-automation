@@ -132,7 +132,7 @@ function frost(dryRun = false) {
   let state: PolicyState = restorePolicy(undefined);
   return {
     step(temperatureC: number | null, nowMs = at("03:00"), channel: ChannelNow = idle, outcome: CommandRecord["outcome"] | null = null) {
-      const temperature = frostTemperature({roomC: temperatureC, receiverC: null, receiverFrozen: null, receiverProblem: null});
+      const temperature = frostTemperature({receiverC: temperatureC, receiverFrozen: false, receiverProblem: false});
       const step = frostStep({floorC: 7, dryRun, state, temperature, channel, command: outcome && state.pendingId ? command(state.pendingId, outcome) : null, nowMs});
       state = step.ask ? asked(step.state, "f", nowMs) : step.state;
       return step;
@@ -140,16 +140,15 @@ function frost(dryRun = false) {
   };
 }
 
-test("frost: the temperature it judges, from each source in turn, or unknown, when it does nothing", () => {
-  assert.deepEqual(frostTemperature({roomC: 6.5, receiverC: 18, receiverFrozen: false, receiverProblem: false}), {temperatureC: 6.5, source: "room sensor"});
-  assert.deepEqual(frostTemperature({roomC: null, receiverC: 6, receiverFrozen: false, receiverProblem: false}), {temperatureC: 6, source: "receiver"});
-  assert.deepEqual(frostTemperature({roomC: null, receiverC: 6, receiverFrozen: true, receiverProblem: false}), {temperatureC: null, why: "the receiver's room temperature is frozen"});
-  assert.deepEqual(frostTemperature({roomC: null, receiverC: 6, receiverFrozen: false, receiverProblem: true}), {temperatureC: null, why: "the receiver isn't reporting"});
-  assert.deepEqual(frostTemperature({roomC: null, receiverC: null, receiverFrozen: null, receiverProblem: false}), {temperatureC: null, why: "no room temperature"});
+test("frost: the temperature it judges, the receiver's own, or unknown, when it does nothing", () => {
+  assert.deepEqual(frostTemperature({receiverC: 6, receiverFrozen: false, receiverProblem: false}), {temperatureC: 6});
+  assert.deepEqual(frostTemperature({receiverC: 6, receiverFrozen: true, receiverProblem: false}), {temperatureC: null, why: "the receiver's room temperature is frozen"});
+  assert.deepEqual(frostTemperature({receiverC: 6, receiverFrozen: false, receiverProblem: true}), {temperatureC: null, why: "the receiver isn't reporting"});
+  assert.deepEqual(frostTemperature({receiverC: null, receiverFrozen: null, receiverProblem: false}), {temperatureC: null, why: "no room temperature"});
   const unknown = frost().step(null);
   assert.deepEqual([unknown.shown.state, unknown.ask], ["unknown", null]);
   assert.match(unknown.shown.reason, /no room temperature: frost protection can't judge, and does nothing/);
-  assert.equal(frostStep({floorC: null, dryRun: false, state: restorePolicy(undefined), temperature: {temperatureC: 2, source: "receiver"}, channel: idle, command: null, nowMs: 0}).shown.state, "off");
+  assert.equal(frostStep({floorC: null, dryRun: false, state: restorePolicy(undefined), temperature: {temperatureC: 2}, channel: idle, command: null, nowMs: 0}).shown.state, "off");
 });
 
 test("frost: below the floor it boosts to a degree above it, renews when the receiver ends it, and stops a degree above", () => {
@@ -157,7 +156,7 @@ test("frost: below the floor it boosts to a degree above it, renews when the rec
   assert.equal(policy.step(7.5).shown.state, "ok");
   const below = policy.step(6.5);
   assert.deepEqual([below.shown.state, below.ask], ["boosting", {boost: {minutes: 60, setpointC: 7 + FROST_MARGIN_C}}]);
-  assert.match(below.shown.reason, /6.5°C from the room sensor, below 7°C/);
+  assert.match(below.shown.reason, /6.5°C from the receiver, below 7°C/);
   assert.equal(policy.step(6.6, at("03:01"), idle, "sent").ask, null);
   assert.equal(policy.step(7.2, at("03:10"), {boost: true, running: true, displayMode: "heat"}, "confirmed").ask, null);
   // Between the floor and a degree above, the boost ended by the receiver: renewed.
@@ -229,7 +228,7 @@ test("frost over the heating's off: heat to the floor + 1 (never a boost into of
   const off: ChannelNow = {boost: false, running: false, displayMode: "off", targetOff: true, setpointC: null};
   const heated: ChannelNow = {boost: false, running: true, displayMode: "heat", targetOff: false, setpointC: 8};
   const step = (state: PolicyState, t: number, channel: ChannelNow, command: CommandRecord | null, nowMs = at("03:00")) =>
-    frostStep({floorC: 7, dryRun: false, state, temperature: {temperatureC: t, source: "room sensor"}, channel, command, nowMs});
+    frostStep({floorC: 7, dryRun: false, state, temperature: {temperatureC: t}, channel, command, nowMs});
   // Off, 5 °C: heat at 8.
   let s = restorePolicy(undefined);
   const cold = step(s, 5, off, null);
@@ -250,7 +249,7 @@ test("frost over the heating's off: heat to the floor + 1 (never a boost into of
   app = step(app, 7.5, {...heated, displayMode: "auto"}, command("f1", "confirmed"), at("03:31")).state;
   assert.equal(step(app, 8.5, {...heated, displayMode: "auto"}, command("f1", "confirmed"), at("04:30")).ask, null);
   // Dry run says what it would do.
-  const dry = frostStep({floorC: 7, dryRun: true, state: restorePolicy(undefined), temperature: {temperatureC: 5, source: "room sensor"}, channel: off, command: null, nowMs: at("03:00")});
+  const dry = frostStep({floorC: 7, dryRun: true, state: restorePolicy(undefined), temperature: {temperatureC: 5}, channel: off, command: null, nowMs: at("03:00")});
   assert.deepEqual([dry.shown.state, dry.ask], ["would boost", null]);
   assert.match(dry.shown.reason, /would heat to 8°C \(heating off, below frost floor/);
 });
@@ -264,7 +263,7 @@ test("frost never lowers the receiver's target, leaves a heating receiver alone,
   // Aiming at 21 but not yet firing: still nothing (a boost to 8 °C would lower it).
   const aiming = frost().step(6.5, at("06:00"), {boost: false, running: false, displayMode: "auto", setpointC: 21, targetOff: false});
   assert.deepEqual([aiming.shown.state, aiming.ask], ["ok", null]);
-  // A colder room sensor while the receiver heats: never renewed, hour after hour.
+  // Below the floor while the receiver heats to its own target: never renewed, hour after hour.
   for (let hour = 0; hour < 4; hour += 1) {
     assert.equal(policy.step(5, at("06:00") + hour * 3_600_000, {boost: false, running: true, displayMode: "auto", setpointC: 20, targetOff: false}).ask, null);
   }
@@ -272,10 +271,10 @@ test("frost never lowers the receiver's target, leaves a heating receiver alone,
   assert.deepEqual(frost().step(6.5, at("03:00"), {boost: false, running: false, displayMode: "auto", setpointC: null, targetOff: true}).ask, {boost: {minutes: 60, setpointC: 8}});
   // A person's request a minute ago (the last the node knows of, not frost's): it waits 10 minutes.
   const person = {id: "control-1", request: "mode auto", outcome: "confirmed" as const, reason: null, at: new Date(at("03:00")).toISOString(), generation: 2};
-  const waits = frostStep({floorC: 7, dryRun: false, state: restorePolicy(undefined), temperature: {temperatureC: 6, source: "receiver"},
+  const waits = frostStep({floorC: 7, dryRun: false, state: restorePolicy(undefined), temperature: {temperatureC: 6},
     channel: {boost: false, running: false, displayMode: "auto", targetOff: true}, command: person, nowMs: at("03:01")});
   assert.deepEqual([waits.shown.state, waits.ask, waits.recheckAt], ["waiting", null, at("03:00") + RETRY_GAP_MS]);
-  const after = frostStep({floorC: 7, dryRun: false, state: restorePolicy(undefined), temperature: {temperatureC: 6, source: "receiver"},
+  const after = frostStep({floorC: 7, dryRun: false, state: restorePolicy(undefined), temperature: {temperatureC: 6},
     channel: {boost: false, running: false, displayMode: "auto", targetOff: true}, command: person, nowMs: at("03:00") + RETRY_GAP_MS});
   assert.ok(after.ask, "after the wait, it asks");
 });
@@ -304,7 +303,7 @@ test("frost's override of off: restored only while the receiver shows its own he
   const off: ChannelNow = {boost: false, running: false, displayMode: "off", targetOff: true, setpointC: null};
   const heated: ChannelNow = {boost: false, running: true, displayMode: "heat", targetOff: false, setpointC: 8};
   const step = (state: PolicyState, t: number, channel: ChannelNow, command: CommandRecord | null, nowMs = at("04:00")) =>
-    frostStep({floorC: 7, dryRun: false, state, temperature: {temperatureC: t, source: "room sensor"}, channel, command, nowMs});
+    frostStep({floorC: 7, dryRun: false, state, temperature: {temperatureC: t}, channel, command, nowMs});
   const overridden = asked(step(restorePolicy(undefined), 5, off, null, at("03:00")).state, "f1", at("03:00"), {mode: "heat", setpointC: 8});
   // The person's manual heat at 20 °C, or a boost, in the receiver's app: the reading still says heat.
   for (const theirs of [{...heated, setpointC: 20}, {...heated, boost: true}]) {
@@ -318,7 +317,7 @@ test("frost's override of off: restored only while the receiver shows its own he
 
 test("a request with no result long after it was sent is lost: failed, so the policy can ask again (#405 M2)", () => {
   const step = (state: PolicyState, command: CommandRecord | null, nowMs: number) =>
-    frostStep({floorC: 7, dryRun: false, state, temperature: {temperatureC: 5, source: "room sensor"}, channel: idle, command, nowMs});
+    frostStep({floorC: 7, dryRun: false, state, temperature: {temperatureC: 5}, channel: idle, command, nowMs});
   const first = step(restorePolicy(undefined), null, at("02:00"));
   assert.ok(first.ask && "boost" in first.ask);
   const s = asked(first.state, "f1", at("02:00"), first.ask);
@@ -332,7 +331,7 @@ test("a request with no result long after it was sent is lost: failed, so the po
 
 test("frost and hygiene ask nothing while the receiver's mode isn't known yet (#405 M3)", () => {
   const unknown: ChannelNow = {boost: null, running: null, displayMode: null};
-  const frosty = frostStep({floorC: 7, dryRun: false, state: restorePolicy(undefined), temperature: {temperatureC: 5, source: "room sensor"}, channel: unknown,
+  const frosty = frostStep({floorC: 7, dryRun: false, state: restorePolicy(undefined), temperature: {temperatureC: 5}, channel: unknown,
     command: null, nowMs: at("03:00")});
   assert.deepEqual([frosty.ask, frosty.shown.state], [null, "unknown"]);
   assert.match(frosty.shown.reason, /waiting for the receiver's reading/);
@@ -346,7 +345,7 @@ test("frost keeps its override of off across a lost result, retries a failed res
   const off: ChannelNow = {boost: false, running: false, displayMode: "off", targetOff: true, setpointC: null};
   const heated: ChannelNow = {boost: false, running: true, displayMode: "heat", targetOff: false, setpointC: 8};
   const step = (state: PolicyState, t: number, channel: ChannelNow, command: CommandRecord | null, nowMs: number) =>
-    frostStep({floorC: 7, dryRun: false, state, temperature: {temperatureC: t, source: "room sensor"}, channel, command, nowMs});
+    frostStep({floorC: 7, dryRun: false, state, temperature: {temperatureC: t}, channel, command, nowMs});
   let s = asked(step(restorePolicy(undefined), 5, off, null, at("03:00")).state, "f1", at("03:00"), {mode: "heat", setpointC: 8});
   // (a) Its heat took, but the result was lost (failed): the reading shows its heat, so the override is kept.
   const lost = step(s, 6, heated, command("f1", "failed"), at("03:20"));

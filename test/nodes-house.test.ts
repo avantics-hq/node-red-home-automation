@@ -928,73 +928,49 @@ test("heating rates and the schedule (7.8): announced blank; the schedule from t
   assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
 });
 
-test("an independent room temperature on the heating node (#378): °C and °F, other measurements quiet, wrong units refused, availability, stale, out of order, the warm-up learned from it, the frozen check on the receiver's alone, a restart", async (t) => {
+test("the heating node goes by the receiver's own room temperature: another sensor's reading wired in isn't used and is said once, and a room sensor's saved state is dropped as it starts", async (t) => {
   t.mock.timers.enable({apis: ["Date", "setTimeout"], now: Date.parse("2026-12-22T06:00:00.000Z")});
   const broker = fakeBroker();
   builtNodes.set("broker-room", broker);
-  const {Constructor} = runtime(registerHeating, {}, STORE);
+  const heatingRuntime = runtime(registerHeating, {}, STORE);
   const config = {id: "heating-room", area: "House", homeAssistant: "discovery", broker: "broker-room", staleMinutes: "30", frozenAfterHours: "2"};
-  let heating = new Constructor(config);
+  // Saved by a node that took a room sensor: its last reading and the warm-up learned from it.
+  // Three runs at 9 °C/h: kept, they'd be the warm-up rate.
+  const learned = {rates: [9, 9, 9], run: null};
+  let heating = new heatingRuntime.Constructor(config);
+  heating.context().set("state", {reading: null, online: null, lastReportedAt: null, room: {temperatureC: 21.2, observedAt: "2026-12-22T05:59:00.000Z", available: true},
+    warmupRoom: learned});
+  await close(heating);
+  heating = new heatingRuntime.Constructor(config);
+  t.after(() => close(heating));
   assert.deepEqual(heating.errors, []);
+  const saved = heating.context().get("state") as Record<string, unknown>;
+  assert.deepEqual(["room" in saved, "warmupRoom" in saved], [false, false], "dropped as it starts");
   broker.connect();
   await settle();
   const now = () => new Date().toISOString();
-  const receiver = (temperatureC: number, running: boolean) => receive<{heating: Record<string, unknown>}>(heating, {heating: {kind: "observed", channel: "heat",
-    temperatureC, setpointC: 21, mode: "heat", running, observedAt: now(), lastSeenAt: null}});
-  const room = (payload: number, unit = "celsius") => receive<{heating: Record<string, unknown>}>(heating, {source: "temperature", payload, unit, observedAt: now()});
-  const status = () => (heating.statuses.at(-1) as {text: string}).text;
   const last = (path: string) => broker.published.filter(({topic}) => topic === `home/house/heating/${path}/state`).at(-1)?.payload;
-  const topicsBefore = new Set(broker.published.map(({topic}) => topic));
-  // The receiver frozen at 18.4 °C while the room really warms: the room sensor's 18.0, 0.5 °C every 5 minutes, heating on.
-  let out = await receiver(18.4, true);
-  assert.equal(out[0]!.heating.roomTemperatureC, undefined, "no room sensor yet: its readings as before");
-  const reported = () => receive(heating, {heating: {kind: "reported", channel: "heat", observedAt: now(), lastSeenAt: null}});
-  for (let step = 0; step <= 12; step += 1) {
-    out = await room(18 + step / 2);
-    // The receiver still reporting, its temperature unchanged.
-    if (step % 4 === 3) await reported();
-    if (step < 12) t.mock.timers.tick(5 * 60_000);
+  const status = () => (heating.statuses.at(-1) as {text: string}).text;
+
+  // The receiver's own, 18.4 °C: Room temperature, and its readings, without the sensor's fields.
+  const out = await receive<{heating: Record<string, unknown>}>(heating, {heating: {kind: "observed", channel: "heat", temperatureC: 18.4, setpointC: 21,
+    mode: "heat", running: true, observedAt: now(), lastSeenAt: null}});
+  assert.equal(last("room-temperature"), "18.4");
+  assert.deepEqual(["roomTemperatureC" in out[0]!.heating, "roomAvailable" in out[0]!.heating], [false, false]);
+
+  // A sensor still wired in: its temperature, availability and other measurements aren't used, and are said once.
+  const published = broker.published.length;
+  for (const reading of [{source: "temperature", payload: 21.2, unit: "celsius", observedAt: now()}, {source: "temperature", payload: null, available: false},
+    {source: "humidity", payload: 40, unit: "percent"}]) {
+    assert.deepEqual(await receive(heating, reading), [], "nothing passed on");
   }
-  // The warm-up run being learned is the room sensor's, not the frozen receiver's.
-  const learning = (heating.context().get("state") as {warmupRoom?: {run?: {startC: number; peakC: number}}}).warmupRoom;
-  assert.deepEqual([learning?.run?.startC, learning?.run?.peakC], [18, 24]);
-  // Passed on with the receiver's fields, and kept apart from them.
-  assert.deepEqual([out[0]!.heating.temperatureC, out[0]!.heating.roomTemperatureC, out[0]!.heating.roomAvailable], [18.4, 24, true]);
-  assert.match(status(), /^on 18\.4°C · target 21°C · room 24°C at \d\d:\d\d/);
-  // °F converted.
-  await room(75.56, "fahrenheit");
-  assert.match(status(), /room 24.2°C/);
-  // Other measurements from a multi-measurement device: quiet. Wrong units and other sources: refused, once.
-  for (const source of ["humidity", "co2", "voc", "pm25", "air-quality-score"]) await receive(heating, {source, payload: 1});
-  assert.equal(heating.warnings.length, 0, "other measurements say nothing");
-  for (let i = 0; i < 2; i += 1) await room(24, "percent");
-  for (let i = 0; i < 2; i += 1) await receive(heating, {source: "contact", payload: "open"});
-  assert.equal(heating.warnings.filter((warning) => /room temperature must be in celsius or fahrenheit/.test(String(warning))).length, 1);
-  assert.equal(heating.warnings.filter((warning) => /not a contact reading/.test(String(warning))).length, 1);
-  // Out of order: an older reading arriving late changes nothing.
-  await receive(heating, {source: "temperature", payload: 10, unit: "celsius", observedAt: "2026-12-22T06:00:00.000Z"});
-  assert.match(status(), /room 24.2°C/);
-  // Home Assistant: nothing published for it (the sensor's own node already gives Home Assistant its temperature).
-  assert.ok(broker.published.every(({topic}) => topicsBefore.has(topic) || !/room-temperature\/|room_temperature\//.test(topic)));
-  assert.ok(!broker.published.some(({topic}) => /\/room\//.test(topic)));
-  // The frozen check stays on the receiver's: frozen at 18.4 for 2 hours while the room sensor moved.
-  for (let i = 0; i < 3; i += 1) {
-    t.mock.timers.tick(20 * 60_000);
-    await reported();
-  }
-  assert.equal(last("room-temperature-frozen"), "ON");
-  // The room sensor goes quiet: stale after Stale after (30 min), on its timer.
-  assert.doesNotMatch(status(), /room \d/, "an hour since its last reading: stale, not shown");
-  // Unavailable: not shown.
-  await room(21);
-  assert.match(status(), /room 21°C/);
-  await receive(heating, {source: "temperature", payload: null, available: false, observedAt: now()});
-  assert.doesNotMatch(status(), /room \d/);
-  // A restart keeps the room sensor's warm-up learning and its source.
-  await close(heating);
-  heating = new Constructor(config);
-  t.after(() => close(heating));
-  assert.equal(heating.context().get("state") && typeof (heating.context().get("state") as {warmupRoom?: unknown}).warmupRoom, "object");
+  assert.equal(heating.warnings.filter((warning) => /no longer takes a room temperature from another sensor/.test(String(warning))).length, 1);
+  assert.match(status(), /^on 18\.4°C · target 21°C .*· room sensor not used$/);
+  assert.equal(last("room-temperature"), "18.4");
+  assert.equal(broker.published.length, published, "nothing published for it");
+  assert.equal(traces(heating).at(-1)?.reason, "room-sensor-removed");
+  // The warm-up rate is the receiver's: blank, as it has learned no run of its own yet.
+  assert.equal(last("warm-up-rate"), "None");
   assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
 });
 
@@ -1133,7 +1109,7 @@ test("the hot water hygiene policy on the node: at the window's start a boost re
   assert.ok(traces(water).some((entry) => entry.event === "hygiene-policy" && entry.outcome === "asked"));
 });
 
-test("frost protection on the heating node: from the room sensor below the floor, a boost to a degree above it; Home Assistant's Frost protection always announced", async (t) => {
+test("frost protection on the heating node: from the receiver's room temperature below the floor, a boost to a degree above it; Home Assistant's Frost protection always announced", async (t) => {
   t.mock.timers.enable({apis: ["Date", "setTimeout"], now: Date.parse("2026-12-22T03:00:00.000Z")});
   const broker = fakeBroker();
   builtNodes.set("broker-frost", broker);
@@ -1151,8 +1127,9 @@ test("frost protection on the heating node: from the room sensor below the floor
   await receive(heating, {heating: {kind: "observed", channel: "heat", temperatureC: 18, setpointC: 5, mode: "heat", displayMode: "auto", running: false, hold: false, boost: false,
     observedAt: new Date().toISOString(), lastSeenAt: null}});
   assert.equal(state("house"), "ok");
-  const sent = await receive<Array<{heating: Record<string, unknown>} | null>>(heating, {source: "temperature", payload: 6.5, unit: "celsius", observedAt: new Date().toISOString()});
-  const requests = sent.map((envelope) => envelope[1]).filter(Boolean).map((msg) => msg!.heating);
+  const sent = await receive<Array<{heating: Record<string, unknown>} | null>>(heating, {heating: {kind: "observed", channel: "heat", temperatureC: 6.5, setpointC: 5,
+    mode: "heat", displayMode: "auto", running: false, hold: false, boost: false, observedAt: new Date().toISOString(), lastSeenAt: null}});
+  const requests = sent.map((envelope) => (Array.isArray(envelope) ? envelope[1] : null)).filter(Boolean).map((msg) => msg!.heating);
   assert.deepEqual(requests.map((request) => ({...request, id: "?", generation: "?", reason: "?"})), [{kind: "request", channel: "heat", id: "?", generation: "?", origin: "frost", reason: "?", boost: {minutes: 60, setpointC: 8}}]);
   assert.equal(state("house"), "boosting");
   assert.ok(traces(heating).some((entry) => entry.event === "frost-policy" && entry.outcome === "asked"));
@@ -1271,26 +1248,7 @@ test("the heating node's Target: in auto a change is a hold until the schedule's
   assert.ok(heating.warnings.some((warning) => /control was refused/.test(String(warning))));
 });
 
-test("frost doesn't act on a room sensor reading more than 2 hours old, even with Stale after 0 (never stale); a deploy restarts hygiene's missed windows (#397)", async (t) => {
-  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: Date.parse("2026-12-23T03:00:00.000Z")});
-  const broker = fakeBroker();
-  builtNodes.set("broker-frost-age", broker);
-  const heating = new (runtime(registerHeating).Constructor)({id: "heating-frost-age", area: "House", homeAssistant: "discovery", broker: "broker-frost-age",
-    frostBelowC: "7", dryRun: false, staleMinutes: "0"});
-  t.after(() => close(heating));
-  broker.connect();
-  await settle();
-  const state = () => broker.published.filter(({topic}) => topic === "home/house/heating/frost-protection/state").at(-1)?.payload;
-  // A reading from 3 hours ago: too old for frost to act on.
-  const old = await receive<Array<{heating: Record<string, unknown>} | null>>(heating, {source: "temperature", payload: 5, unit: "celsius",
-    observedAt: "2026-12-23T00:00:00.000Z"});
-  assert.equal(old.map((envelope) => envelope[1]).filter(Boolean).length, 0);
-  assert.equal(state(), "unknown");
-  // A current one, with the receiver's mode known: acted on.
-  await receive(heating, {heating: {kind: "observed", channel: "heat", temperatureC: 18, setpointC: 5, mode: "heat", displayMode: "auto", running: false, hold: false, boost: false,
-    observedAt: new Date().toISOString(), lastSeenAt: null}});
-  const now = await receive<Array<{heating: Record<string, unknown>} | null>>(heating, {source: "temperature", payload: 5, unit: "celsius", observedAt: new Date().toISOString()});
-  assert.equal(now.map((envelope) => envelope[1]).filter(Boolean).length, 1);
+test("a deploy restarts hygiene's missed windows (#397)", async (t) => {
   // Hygiene: a saved count of missed windows is cleared on deploy.
   const {Constructor} = runtime(registerHotWater, {}, STORE);
   const config = {id: "water-missed", hygieneAtC: "60", hygieneEveryDays: "7", hygieneWindowStart: "02:00", hygieneWindowEnd: "05:00", dryRun: false};
@@ -1308,8 +1266,9 @@ test("a policy's decisions are events on the first output, on change only, dry r
   t.after(() => close(heating));
   const events = () => (heating.sent as Array<unknown>).flatMap((envelope) => Array.isArray(envelope) ? [envelope[0]] : [envelope])
     .filter((msg): msg is {heating: Record<string, unknown>} => !!msg && (msg as {heating?: {kind?: unknown}}).heating?.kind === "policy").map(({heating: event}) => event);
-  const room = async (payload: number) => {
-    const sent = await receive<unknown>(heating, {source: "temperature", payload, unit: "celsius", observedAt: new Date().toISOString()});
+  const room = async (temperatureC: number) => {
+    const sent = await receive<unknown>(heating, {heating: {kind: "observed", channel: "heat", temperatureC, setpointC: 5, mode: "heat", displayMode: "auto",
+      running: false, hold: false, boost: false, observedAt: new Date().toISOString(), lastSeenAt: null}});
     (heating.sent as unknown[]).push(...sent);
   };
   (heating.sent as unknown[]).push(...await receive<unknown[]>(heating, {heating: {kind: "observed", channel: "heat", temperatureC: 18, setpointC: 5, mode: "heat", displayMode: "auto",
@@ -1354,21 +1313,19 @@ test("a request dropped while Node-RED was down: its result goes out just after 
   const {Constructor: Heating} = runtime(registerHeating, {}, STORE);
   const heatingConfig = {id: "heating-override", frostBelowC: "7", dryRun: false};
   const before = new Heating(heatingConfig);
-  // The receiver's own temperature warmer than the room's: frost goes by the room sensor.
-  const reading = (mode: string, displayMode: string, setpointC: number | null) => ({heating: {kind: "observed", channel: "heat", temperatureC: 12, setpointC, mode,
+  const reading = (mode: string, displayMode: string, setpointC: number | null, temperatureC: number) => ({heating: {kind: "observed", channel: "heat", temperatureC, setpointC, mode,
     displayMode, running: false, hold: displayMode === "heat", boost: false, targetOff: setpointC === null, observedAt: new Date().toISOString(), lastSeenAt: null}});
-  const room = (payload: number) => ({source: "temperature", payload, unit: "celsius", observedAt: new Date().toISOString()});
-  await receive(before, reading("off", "off", null));
+  await receive(before, reading("off", "off", null, 12));
   const requestsOf = (node: RuntimeNode, sent: unknown[]) => [...sent, ...(node.sent as unknown[])].map((envelope) => Array.isArray(envelope) ? envelope[1] : null)
     .filter((msg): msg is {heating: Record<string, unknown>} => (msg as {heating?: {kind?: unknown}} | null)?.heating?.kind === "request").map((msg) => msg.heating);
-  const asked = requestsOf(before, await receive<unknown[]>(before, room(5)));
+  const asked = requestsOf(before, await receive<unknown[]>(before, reading("off", "off", null, 5)));
   assert.deepEqual(asked.map(({mode, setpointC}) => [mode, setpointC]), [["heat", 8]]);
   await receive(before, {heating: {kind: "result", channel: "heat", id: asked[0]!.id, generation: asked[0]!.generation, outcome: "confirmed", at: new Date().toISOString()}});
-  await receive(before, reading("heat", "heat", 8));
+  await receive(before, reading("heat", "heat", 8, 5));
   await close(before);
   const after = new Heating(heatingConfig);
   t.after(() => close(after));
-  const restore = requestsOf(after, await receive<unknown[]>(after, room(8.5)));
+  const restore = requestsOf(after, await receive<unknown[]>(after, reading("heat", "heat", 8, 8.5)));
   assert.deepEqual(restore.map(({mode}) => mode), ["off"]);
 });
 

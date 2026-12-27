@@ -21,8 +21,6 @@ import {
   cylinderInput,
   cylinderFiguresFromReading,
   figuresFromReading,
-  roomFields,
-  transitionRoomReading,
   heatingShownChanged,
   heatingStoppingOutputs,
   transitionCylinder,
@@ -37,7 +35,7 @@ import {
 import {publishingChoice} from "../lib/home-assistant-setting";
 import {boostInHand, boostSetTopic, commandFromResult, commandStatus, controlAsk, controlSetTopics, ownRequest, refusedControl, removedControlTopics, restoreCommand} from "../lib/heating-controls";
 import {heatTargetSetting, heatTo, overrideNotKept, targetChange, targetStatus, type Override} from "../lib/heating-target";
-import {FROST_ROOM_MAX_AGE_MS, asked, dryRunSetting, frostBelowSetting, frostStep, frostTemperature, hygienePolicySetting, hygieneStep, policyTraces, restorePolicy,
+import {asked, dryRunSetting, frostBelowSetting, frostStep, frostTemperature, hygienePolicySetting, hygieneStep, policyTraces, restorePolicy,
   type HygieneSettings, type PolicyState} from "../lib/heating-policies";
 import type {TraceEntry} from "../lib/bounded-trace";
 import {SETPOINT_NOT_KEPT, type HeatingAsk, type HeatingChannel, type HeatingResult} from "../lib/heating-requests";
@@ -48,7 +46,6 @@ import {publishingArea} from "../lib/topic-names";
 import {formatClock} from "../lib/wall-clock";
 import {invalidConfig, objectField, onInput, runReducer, type InputMessage, type Send} from "./adapter";
 import {deadlineTimer} from "./deadline-timer";
-import {roomInput, roomNow} from "../lib/room-temperature";
 import {readyAtSetting} from "../lib/hot-water-ready";
 import {hygieneAtSetting, frozenAfterSetting} from "../lib/heating-figures";
 import {inputNotice} from "./input-notice";
@@ -175,8 +172,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       const asReport = (state: Partial<ChannelReport>): ChannelReport => ({reading: state.reading ?? null, online: state.online ?? null,
         lastReportedAt: state.lastReportedAt ?? null, cylinder: state.cylinder ?? null, ...(state.ready ? {ready: state.ready} : {}),
         ...(state.temperatureWatch ? {temperatureWatch: state.temperatureWatch} : {}), ...(state.runtime ? {runtime: state.runtime} : {}),
-        ...(state.warmup ? {warmup: state.warmup} : {}), ...(state.room !== undefined ? {room: state.room} : {}),
-        ...(state.warmupRoom ? {warmupRoom: state.warmupRoom} : {}), ...(state.scheduled !== undefined ? {scheduled: state.scheduled} : {}),
+        ...(state.warmup ? {warmup: state.warmup} : {}), ...(state.scheduled !== undefined ? {scheduled: state.scheduled} : {}),
         ...(state.hygieneLastAt !== undefined ? {hygieneLastAt: state.hygieneLastAt} : {}), ...(state.cooling ? {cooling: state.cooling} : {}),
         ...(state.cylinderDay !== undefined ? {cylinderDay: state.cylinderDay} : {}), ...(state.command !== undefined ? {command: state.command} : {}),
         ...(state.refused !== undefined ? {refused: state.refused} : {}), ...(state.week !== undefined ? {week: state.week} : {}),
@@ -212,8 +208,6 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           : report.readiness?.state === "heating"
             ? (report.readiness.minutes < 60 ? `ready in ~${report.readiness.minutes} min` : `ready at ~${clock(report.readiness.readyAt)}`)
             : "";
-        // The independent room temperature, when current: labelled, so it isn't taken for the receiver's.
-        const room = report.rates.roomTemperatureC !== null && report.room ? `room ${report.rates.roomTemperatureC}°C at ${clock(report.room.observedAt)}` : "";
         const frozen = report.temperatureFrozen === true ? "room temperature frozen" : "";
         // What the receiver's schedule says, as its device node sent it.
         // The heating's target and where it comes from: "auto: schedule 20°C, next 16:30 → 16°C".
@@ -229,7 +223,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         const quiet = ["off", "idle", "ok", "done"];
         const policy = [report.hygienePolicy && !quiet.includes(report.hygienePolicy.shown.state) ? `hygiene ${report.hygienePolicy.shown.state}` : "",
           report.frostPolicy && !quiet.includes(report.frostPolicy.shown.state) ? `frost ${report.frostPolicy.shown.state}` : ""].filter(Boolean).join(" · ");
-        const withCylinder = (text: string) => [text, scheduled, room, cylinder, readiness, frozen, today, policy, command].filter(Boolean).join(" · ");
+        const withCylinder = (text: string) => [text, scheduled, cylinder, readiness, frozen, today, policy, command].filter(Boolean).join(" · ");
         if (report.problem === true) {
           node.status({fill: "red", shape: "ring", text: withCylinder(report.online === false ? "offline" : "not reporting") + reported});
         } else if (report.problem === null) {
@@ -292,9 +286,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
             rechecks.push(step.recheckAt);
           }
           if (frostBelowC !== null) {
-            // The room sensor for frost: never older than FROST_ROOM_MAX_AGE_MS, even with Stale after 0 (never stale).
-            const roomC = roomNow(report.room ?? null, nowMs, staleMs > 0 ? Math.min(staleMs, FROST_ROOM_MAX_AGE_MS) : FROST_ROOM_MAX_AGE_MS);
-            const temperature = frostTemperature({roomC, receiverC: typeof report.reading?.temperatureC === "number" ? report.reading.temperatureC : null,
+            const temperature = frostTemperature({receiverC: typeof report.reading?.temperatureC === "number" ? report.reading.temperatureC : null,
               receiverFrozen: shown.temperatureFrozen, receiverProblem: shown.problem});
             const step = frostStep({floorC: frostBelowC, dryRun, state: restorePolicy(report.frostPolicy?.state), temperature, channel, command: restoreCommand(next.command), nowMs});
             traces.push(...policyTraces("frost", report.frostPolicy?.shown ?? null, step));
@@ -376,33 +368,14 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         return true;
       }
 
-      // An independent room temperature (heating), from any device node's
-      // temperature reading: kept apart from the receiver's, passed on and shown.
-      // Another of a device's measurements is quietly not this node's.
-      function takeRoomTemperature(msg: InputMessage, send: Send): boolean {
-        const input = spec.watchTemperature ? roomInput(msg as Parameters<typeof roomInput>[0]) : null;
-        if (input === null) return false;
-        if (input.kind === "other-measurement") {
-          runReducer(node, trace, (state: unknown) => ({state, traces: [{event: "room-temperature", outcome: "ignored", reason: "other-measurement", details: {source: input.source}}]}));
-          return true;
-        }
-        if (input.kind === "refused") {
-          if (input.reason === "wrong-source") {
-            tell("wrong-source", `a ${spec.label.toLowerCase()} node takes msg.heating, or a room temperature {source: "temperature", payload, unit}, not a ${input.detail} reading`,
-              `${input.detail} isn't a temperature`);
-          } else if (input.reason === "wrong-unit") {
-            tell("wrong-unit", `a room temperature must be in celsius or fahrenheit (unit: "celsius" or "fahrenheit"), not ${input.detail}`, `room temperature in ${input.detail}`);
-          } else {
-            tell("not-a-number", "a room temperature must be a number in msg.payload", "room temperature not a number");
-          }
-          return true;
-        }
-        const result = runReducer(node, trace, (state: Partial<ChannelReport> | undefined, now) => {
-          const next = transitionRoomReading(state, input, now.toISOString(), spec.channel, spec.fields);
-          return {...next, state: next.report};
-        });
-        if (result.out) send({topic: spec.name, payload: result.out.running ?? null, heating: result.out});
-        settle(send, result.report);
+      // compat: heating-room-sensor
+      // A reading from another device node (msg.source, such as a room
+      // temperature or its availability), which a heating node took as its
+      // room temperature before 9.2: not used, and said once per deploy.
+      function refuseRoomSensor(msg: InputMessage): boolean {
+        if (!spec.watchTemperature || msg.heating !== undefined || msg.source === undefined) return false;
+        tell("room-sensor-removed", "a heating node no longer takes a room temperature from another sensor: it goes by the receiver's own, " +
+          "the one its thermostat heats to. This reading isn't used: remove its wire", "room sensor not used", {source: String(msg.source)});
         return true;
       }
 
@@ -493,7 +466,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         }
         if (takeControl(msg, send)) return;
         if (takeCylinder(msg, send)) return;
-        if (takeRoomTemperature(msg, send)) return;
+        if (refuseRoomSensor(msg)) return;
         const heating = objectField<HeatingInput>(msg, "heating");
         if (!heating) {
           tell("not-heating", `a ${spec.label.toLowerCase()} node takes msg.heating from a zigbee2mqtt heating node's ${spec.channel === "heat" ? "first" : "second"} output`,
@@ -513,9 +486,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           return;
         }
         // The cylinder's temperature goes with the water channel's readings, null before the first.
-        const out = result.out && result.out.kind === "observed" && spec.cylinder ? {...result.out, ...cylinderFields(result.report)}
-          // Only once a room sensor is wired: unwired, its readings are as before.
-          : result.out && result.out.kind === "observed" && spec.watchTemperature && result.report.room !== undefined ? {...result.out, ...roomFields(result.report)} : result.out;
+        const out = result.out && result.out.kind === "observed" && spec.cylinder ? {...result.out, ...cylinderFields(result.report)} : result.out;
         if (out) send({topic: spec.name, payload: out.kind === "availability" ? out.online : out.kind === "schedule" ? out.currentSetpointC : out.running, heating: out});
         // Home Assistant hears of a change in what it shows; the timer starts again.
         settle(send, result.report);
@@ -529,6 +500,16 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           state: {...(state ?? {}), hygienePolicy: {...state!.hygienePolicy!, state: {...state!.hygienePolicy!.state, missedWindows: 0}}},
           traces: [{event: "hygiene-policy", outcome: "reset", reason: "deployed", details: {}}]
         }));
+      }
+      // compat: heating-room-sensor
+      // A room sensor's last reading and the warm-up learned from it, which a
+      // heating node kept before 9.2: dropped as it starts, never used.
+      const kept = saved() as Record<string, unknown>;
+      if (spec.watchTemperature && ("room" in kept || "warmupRoom" in kept)) {
+        runReducer(node, trace, (state: Record<string, unknown> | undefined) => {
+          const {room: _room, warmupRoom: _warmupRoom, ...rest} = state ?? {};
+          return {state: rest, traces: [{event: "room-temperature", outcome: "dropped", reason: "room-sensor-removed", details: {}}]};
+        });
       }
       show(lastShown);
       // A policy looks at things a second after deploy, then on its own times.
