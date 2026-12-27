@@ -173,6 +173,17 @@ That loop is `lib/request-core.ts`, pure and with no device knowledge. Use it ra
 The backlighting controller runs on it. The cover, receiver, display, source and activity lighting controllers still
 have their own copies; move each across when it is next changed.
 
+## Request actions: what a routine sends
+
+A controller a routine can ask for something describes those requests in `lib/request-actions/`, one file per
+controller type: each action's arguments, where a target node's own settings give their choices (its activities,
+presets or lights), whether the controller answers, and a builder that makes the controller's own input message from
+the arguments and a request ID. A new controller adds its file and one line in `lib/request-actions/index.ts`; the
+controller itself doesn't change. The build writes the data part, without the builders, to
+`resources/request-actions.json`, which Node-RED serves to the editor at
+`/resources/@avantics/node-red-home-automation/request-actions.json`. `test/request-actions.test.ts` sends each built
+message to its controller's node and checks it is taken and answered under its request ID.
+
 ## Generic logic and device modules
 
 Generic logic (policies, controllers, the heating and hot water nodes) depends on neutral contracts, never on a

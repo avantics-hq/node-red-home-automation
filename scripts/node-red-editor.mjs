@@ -2,7 +2,8 @@
 // would have them, with every example on its own tab, and the editor opened
 // in headless Chromium. Catches what the runtime smoke can't see: a node the
 // editor marks invalid (a warning triangle on import), a node placed off the
-// canvas, an edit dialog that fails to open, a page error.
+// canvas, an edit dialog that fails to open, a page error, and the request
+// actions' data not served from the package's resources folder.
 //
 // Usage:
 //   node scripts/node-red-editor.mjs check <dir>
@@ -131,6 +132,12 @@ async function check(browser) {
     }
     return found;
   }, [...LEFT_FOR_YOU]);
+  // The request actions' data, loaded as an editor loads a module's resources: the packed file, as it is.
+  const actions = await page.evaluate((name) => new Promise((loaded) => {
+    $.getJSON(`resources/${name}/request-actions.json`).then(loaded, (request) => loaded({failed: request.status}));
+  }), packageName);
+  const packed = JSON.parse(readFileSync(join(packageDir, "resources", "request-actions.json"), "utf8"));
+  if (JSON.stringify(actions) !== JSON.stringify(packed)) problems.push(`request-actions.json is not served as packed: ${JSON.stringify(actions).slice(0, 120)}`);
   // Every node type's edit dialog, opened and cancelled: none may raise an error.
   const types = await page.evaluate((name) => {
     const ours = Object.values(RED.nodes.registry.getModule(name)?.sets ?? {}).flatMap((set) => set.types);
@@ -246,4 +253,4 @@ if (failed) {
   console.error("Node-RED editor check failed");
   process.exit(1);
 }
-console.log(command === "check" ? "Node-RED editor check passed: every example loads valid and on the canvas, and every edit dialog opens cleanly." : "Screenshots written.");
+console.log(command === "check" ? "Node-RED editor check passed: every example loads valid and on the canvas, every edit dialog opens cleanly, and the request actions are served." : "Screenshots written.");
