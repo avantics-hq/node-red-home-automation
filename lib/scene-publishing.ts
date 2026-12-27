@@ -10,6 +10,7 @@
 // home/<area>/scene/<name>/...
 
 import {refusal, type TraceEntry} from "./bounded-trace";
+import type {RequestAnswer} from "./request-core";
 import {discoveryEntry, publishesState, publishingNode, retainedText, type OptInPublishingConfig, type RetainedText} from "./publishing-node";
 import {areaId, homeTopic, type TopicPlace} from "./topic-names";
 
@@ -25,10 +26,13 @@ function sceneTopic(config: TopicPlace & {name: string}, path: string): string {
 export const sceneStateTopic = (config: TopicPlace & {name: string}) => sceneTopic(config, "state");
 export const sceneCommandTopic = (config: TopicPlace & {name: string}) => sceneTopic(config, "set");
 export const sceneAvailabilityTopic = (config: TopicPlace & {name: string}) => sceneTopic(config, "availability");
+// The newest request's answer (lib/request-core.ts RequestAnswer).
+export const sceneLastRequestTopic = (config: TopicPlace & {name: string}) => sceneTopic(config, "last-request");
 
 export function sceneDiscovery(config: ScenePublishingConfig): RetainedText[] {
+  const device = {kind: "scene_" + areaId(config.name), label: "Scene " + config.name, model: "Scene"};
   return [
-    discoveryEntry(config, {kind: "scene_" + areaId(config.name), label: "Scene " + config.name, model: "Scene"},
+    discoveryEntry(config, device,
       sceneAvailabilityTopic(config), {
         component: "switch",
         id: "scene_" + areaId(config.name),
@@ -41,7 +45,18 @@ export function sceneDiscovery(config: ScenePublishingConfig): RetainedText[] {
           payload_off: "OFF",
           optimistic: false
         }
-      })
+      }),
+    discoveryEntry(config, device, sceneAvailabilityTopic(config), {
+      component: "sensor",
+      id: "scene_" + areaId(config.name) + "_last_request",
+      name: "Last request",
+      fields: {
+        icon: "mdi:message-reply-text-outline",
+        state_topic: sceneLastRequestTopic(config),
+        value_template: "{{ value_json.outcome if value_json else none }}",
+        json_attributes_topic: sceneLastRequestTopic(config)
+      }
+    })
   ];
 }
 
@@ -52,9 +67,14 @@ export function sceneStateOutputs(config: ScenePublishingConfig, active: boolean
 const scene = publishingNode<boolean, ScenePublishingConfig>({
   entries: sceneDiscovery,
   availabilityTopic: (config) => sceneAvailabilityTopic(config),
-  stateTopics: (config) => [sceneStateTopic(config)],
+  stateTopics: (config) => [sceneStateTopic(config), sceneLastRequestTopic(config)],
   stateOutputs: sceneStateOutputs
 });
+
+// An answer to a request, as Last request shows it, while it publishes.
+export function sceneAnswerOutputs(config: ScenePublishingConfig, answer: RequestAnswer): RetainedText[] {
+  return publishesState(config) ? [retainedText(sceneLastRequestTopic(config), JSON.stringify(answer))] : [];
+}
 
 export const sceneStartingOutputs = scene.starting;
 export const sceneStoppingOutputs = scene.stopping;

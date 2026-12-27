@@ -6,6 +6,7 @@ import {ID_SCHEMES, discoveryPrefixSetting} from "../lib/ha-discovery";
 import {publishesState} from "../lib/publishing-node";
 import {normaliseSceneConfig, sceneTickAt, transitionScene, type SceneConfig, type SceneEvent, type SceneState} from "../lib/scene";
 import {
+  sceneAnswerOutputs,
   sceneCommandTopic,
   sceneInbound,
   sceneRetainedTopics,
@@ -14,6 +15,7 @@ import {
   sceneStoppingOutputs,
   type ScenePublishingConfig
 } from "../lib/scene-publishing";
+import {showsAnswer} from "../lib/request-core";
 import {optionalChoiceSetting, textSetting} from "../lib/settings";
 import {refusal} from "../lib/bounded-trace";
 import {areaId, publishingArea} from "../lib/topic-names";
@@ -49,6 +51,9 @@ const registerScene: NodeInitializer = (RED) => {
     const context = node.context();
     // Its next end (by its safety timer or its power), on one timer.
     const timer = deadlineTimer(node, () => process({kind: "tick"}, node.send.bind(node)));
+    // Home Assistant's requests, numbered; the request Last request shows.
+    let haRequests = 0;
+    let shownAnswer: string | null = null;
 
     let scene: SceneConfig;
     let publishing: ScenePublishingConfig;
@@ -107,11 +112,18 @@ const registerScene: NodeInitializer = (RED) => {
       const wasActive = active();
       const result = runReducer(node, trace, (state: Partial<SceneState> | undefined, now) => transitionScene(state, {scene: event}, scene, now));
       // Owner intents and releases for room controllers on output 1, owner
-      // pauses for motion policies on output 2.
-      if (result.lighting.length || result.motion.length) {
-        send([result.lighting.length ? result.lighting : null, result.motion.length ? result.motion : null] as Parameters<Send>[0]);
+      // pauses for motion policies on output 2, its answer to a request on
+      // output 3.
+      if (result.lighting.length || result.motion.length || result.answer) {
+        send([result.lighting.length ? result.lighting : null, result.motion.length ? result.motion : null,
+          result.answer ? {payload: undefined, scene: {kind: "answer"}, answer: result.answer} : null] as Parameters<Send>[0]);
       }
       if (result.state.active !== wasActive) lifecycle.publish(send, sceneStateOutputs(publishing, result.state.active));
+      // The newest request's answer, as Last request.
+      if (result.answer && showsAnswer(shownAnswer, result.answer)) {
+        shownAnswer = result.answer.requestId;
+        lifecycle.publish(send, sceneAnswerOutputs(publishing, result.answer));
+      }
       node.status(result.status as Parameters<Node["status"]>[0]);
       timer.at(sceneTickAt(result.state, Date.now(), scene));
     }
@@ -136,7 +148,9 @@ const registerScene: NodeInitializer = (RED) => {
       // Home Assistant's switch, on the scene's set topic.
       const inbound = sceneInbound(msg, publishing);
       if (inbound?.kind) {
-        process(inbound.kind === "end" ? {kind: "end", by: "home-assistant"} : {kind: "start"}, send);
+        // Home Assistant's sets carry no request ID: each is named for it.
+        const requestId = `ha-${Date.now()}-${++haRequests}`;
+        process(inbound.kind === "end" ? {kind: "end", by: "home-assistant", requestId} : {kind: "start", requestId}, send);
       } else if (inbound) {
         runReducer(node, trace, (state: unknown) => ({state, traces: inbound.traces}));
       } else {

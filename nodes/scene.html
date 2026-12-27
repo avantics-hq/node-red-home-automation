@@ -99,8 +99,8 @@
         publishRows();
       },
       inputs: 1,
-      outputs: 2,
-      outputLabels: ["to room lighting controllers", "to motion lighting policies"],
+      outputs: 3,
+      outputLabels: ["to room lighting controllers", "to motion lighting policies", "answers to requests"],
       icon: "font-awesome/fa-magic",
       label: function () { return this.name || "scene"; },
       paletteLabel: "scene"
@@ -139,9 +139,13 @@
   <h3>Inputs</h3>
   <dl class="message-properties">
     <dt>scene <span class="property-type">object</span></dt>
-    <dd><code>{kind: "start"}</code> turns it on (on again: a fresh safety timer, its lights left as they are);
+    <dd><code>{kind: "start"}</code> turns it on (on again: a fresh safety timer, and its lights asked for
+      again, so a light a person changed is taken back);
       <code>{kind: "end", by}</code> ends it, with <code>by</code> (optional) shown as what ended it, for any
       end trigger a flow decides. <code>{kind: "startup"}</code> announces its switch again.</dd>
+    <dt class="optional">scene.requestId <span class="property-type">string</span></dt>
+    <dd>On a start or an end: the request is answered on output 3. Without one it does as before, and isn't
+      answered.</dd>
     <dt>power <span class="property-type">object</span></dt>
     <dd><code>{kind: "observed", watts}</code> from a power meter node: with <b>End below</b> set, power below it,
       held for its seconds, ends the scene <i>by power</i>.</dd>
@@ -166,6 +170,15 @@
       while on, and <code>payload: false</code> as it ends. Keep each motion policy's <b>Maximum pause</b> above a
       minute (10 minutes by default), or motion runs between renewals. If the room went vacant meanwhile, motion's
       vacancy delay starts when the pause lifts.</li>
+    <li>Answers: for each start or end with a <code>requestId</code>, and each from Home Assistant (named
+      <code>ha-&lt;time&gt;-&lt;n&gt;</code>), <code>msg.answer = {requestId, outcome, reason, generation, at}</code>
+      beside <code>msg.scene = {kind: "answer"}</code>. <code>done</code> once the scene has taken the state: on with
+      its owner intents sent, or off with its releases sent; the rooms set the lights, and nothing confirms them here.
+      An end while it is off is <code>done</code> with nothing sent. <code>rejected</code>:
+      <code>invalid-request-id</code> for a <code>requestId</code> it can't use (not acted on, and said). Its power
+      and timer ends answer nothing. <code>generation</code> is always <code>null</code>. With publishing on, the
+      newest is retained on <code>home/&lt;area&gt;/scene/&lt;name&gt;/last-request</code>, its <b>Last request</b>
+      sensor.</li>
   </ol>
   <h3>Settings</h3>
   <dl class="message-properties">
@@ -194,7 +207,8 @@
       have a <code>main</code>.</li>
     <li>Scenes stack: a newer scene holding a light another scene holds takes it, and hands it back to the older
       one when it ends. Ending the older one first leaves the light with the newer.</li>
-    <li>A person changing a light the scene holds makes it theirs: the scene's end leaves it alone.</li>
+    <li>A person changing a light the scene holds makes it theirs until the scene ends or is started again: its
+      end leaves it alone, and a start while it is on takes it back.</li>
     <li>On while the flows restart (with a context store), it stays on, with its timer; if its time ran out
       meanwhile, it ends as they start. Deleted while on, it lets its lights and motion go.</li>
   </ul>
