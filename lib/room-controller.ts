@@ -1,12 +1,14 @@
 "use strict";
 
-import type {TraceEntry} from "./bounded-trace";
+import {refusal, type TraceEntry} from "./bounded-trace";
 import type {LightStyle} from "./light-styling";
 import {backlightIdGeneration} from "./backlight-light";
+import {describeValue} from "./enable-input";
 import {isLightReading, type LightCommandMessage, type LightField, type LightRoomMessage} from "./light-contract";
-import {areaId} from "./topic-names";
-import {addOwner, heldOff as holdHeldOff, ownerOnlyHold, newHold, releaseOwner, savedHolds, setOwnerSpec, type LightHold} from "./room-holds";
-import {ECHO_WINDOW_MS, checkStateReport, commandSent, commandSkipped, rememberCommand, type ExpectedCommand} from "./command-echo";
+import {joinRequest, requestAnswer, savedJoined, settleRequest, type AnsweredRequest, type AnswerOutcome, type RequestAnswer} from "./request-core";
+import {REQUEST_ID, areaId} from "./topic-names";
+import {addOwner, heldOff as holdHeldOff, ownerOnlyHold, newHold, releaseOwner, savedHolds, setOwnerSent, setOwnerSpec, type LightHold} from "./room-holds";
+import {ECHO_WINDOW_MS, checkStateReport, commandSent, commandSkipped, fingerprint, rememberCommand, type ExpectedCommand} from "./command-echo";
 
 export {fingerprint, parsePayload, type ExpectedCommand} from "./command-echo";
 
@@ -46,7 +48,29 @@ export interface RoomObservation {
   colorTempKelvin?: number;
   fields?: LightField[];
   observedAt: string;
+  // The room's command it shows, when its adapter says it shows the last one
+  // sent to it (showsLast, with that command's id).
+  shows?: string;
 }
+
+// An intent or release with a requestId, answered once every command it sent
+// is confirmed by the light's report of its power (or failed at its
+// deadline). waiting: each light it waits on, the command and the power it
+// asked; reason: its done's reason (partial, held) or null. A room has no
+// generations: its answers' generation is null.
+export interface RoomRequest extends AnsweredRequest<null> {
+  waiting: Array<{target: string; id: string; on: boolean}>;
+  deadlineAt: number;
+  reason: string | null;
+}
+
+// How long a request waits for its lights to confirm: the echo window, as
+// after it the room can no longer tell its own command's report from
+// someone else's change.
+export const ROOM_CONFIRM_MS = ECHO_WINDOW_MS;
+// The most requests a room waits on at once; another is rejected
+// (too-many-requests), not acted on.
+export const ROOM_OPEN_REQUESTS = 32;
 
 
 // Who controls a light. A target with no entry is "in-control": a style may
@@ -123,6 +147,10 @@ export interface RoomState {
   available: Record<string, boolean>;
   // Numbers the room's commands, for the ids its adapters answer with.
   commandSeq: number;
+  // The id of the last command sent to each light.
+  lastCommand: Record<string, string>;
+  // The requests it is still answering.
+  requests: RoomRequest[];
 }
 
 export interface LightingEvent {
@@ -152,6 +180,9 @@ export interface LightingEvent {
   transitionSeconds?: number;
   until?: string;
   takeBack?: boolean;
+  // Optional, on an intent or a release: the request is answered on the
+  // room's Answers output. Without one it isn't.
+  requestId?: unknown;
 }
 
 export interface RoomMessage {
@@ -200,8 +231,37 @@ export function createRoomState(
     restyledAt: Object.fromEntries(Object.entries(saved.restyledAt || {})
       .filter(([target, at]) => Number.isFinite(at) && config.targets.some((entry) => entry.id === target))),
     available: Object.fromEntries(Object.entries(saved.available || {}).filter(([, online]) => typeof online === "boolean")),
-    commandSeq: Number.isInteger(saved.commandSeq) ? saved.commandSeq! : 0
+    commandSeq: Number.isInteger(saved.commandSeq) ? saved.commandSeq! : 0,
+    lastCommand: Object.fromEntries(Object.entries(saved.lastCommand || {}).filter(([, id]) => typeof id === "string")),
+    requests: savedRequests(saved.requests)
   };
+}
+
+function savedRequests(saved: unknown): RoomRequest[] {
+  if (!Array.isArray(saved)) return [];
+  return saved.filter((entry): entry is RoomRequest => !!entry && typeof entry === "object" && typeof entry.requestId === "string" &&
+    Number.isFinite(entry.deadlineAt) && Array.isArray(entry.waiting))
+    .slice(0, ROOM_OPEN_REQUESTS)
+    .map((entry) => ({
+      requestId: entry.requestId,
+      generation: null,
+      answer: null,
+      joined: savedJoined(entry.joined) ?? [],
+      waiting: entry.waiting.filter((wait) => typeof wait?.target === "string" && typeof wait.id === "string" && typeof wait.on === "boolean")
+        .map(({target, id, on}) => ({target, id, on})),
+      deadlineAt: entry.deadlineAt,
+      reason: typeof entry.reason === "string" ? entry.reason : null
+    }));
+}
+
+// When a room next needs a tick: its first request's deadline, or null.
+export function roomRequestWakeAt(state: Pick<RoomState, "requests">): number | null {
+  return state.requests.length ? Math.min(...state.requests.map((request) => request.deadlineAt)) : null;
+}
+
+// An owner's spec as a light shows it: power and values, not the transition.
+function specPrint(spec: {state: string; brightnessPct?: number; colorTempKelvin?: number; colour?: unknown} | null | undefined): string {
+  return spec ? fingerprint({state: spec.state, brightnessPct: spec.brightnessPct, colorTempKelvin: spec.colorTempKelvin, colour: spec.colour}) : "";
 }
 
 // A brightness percent or kelvin as a number: a number, or a finite numeric
@@ -287,6 +347,46 @@ export function transitionRoom(
   function trace(event: string, outcome: string, reason: string | null = null, details: Record<string, unknown> = {}) {
     traces.push({event, outcome, reason, details});
   }
+
+  // Answers to requests, for its Answers output.
+  const answers: RequestAnswer[] = [];
+  const at = now.toISOString();
+  function answer(requestId: string, outcome: AnswerOutcome, reason: string | null, details: Record<string, unknown> = {}) {
+    answers.push(requestAnswer(requestId, outcome, reason, null, at));
+    trace("request", outcome, reason, {requestId, ...details});
+  }
+  // A request settled: its final answer, and its repeats'.
+  function settle(request: RoomRequest, outcome: AnswerOutcome, reason: string | null) {
+    state.requests = state.requests.filter((entry) => entry !== request);
+    for (const settled of settleRequest(request, outcome, reason, at)) {
+      answers.push(settled);
+      trace("request", outcome, reason, {requestId: settled.requestId});
+    }
+  }
+  // Requests waiting on a light that went another way: each settled.
+  function endWaiting(targetId: string, matches: (wait: RoomRequest["waiting"][number]) => boolean, outcome: AnswerOutcome, reason: string | null) {
+    for (const request of [...state.requests]) {
+      if (request.waiting.some((wait) => wait.target === targetId && matches(wait))) settle(request, outcome, reason);
+    }
+  }
+  // A light confirmed: requests no longer wait on it, and those that wait on
+  // nothing more are done.
+  function confirmWaiting(targetId: string, matches: (wait: RoomRequest["waiting"][number]) => boolean) {
+    for (const request of [...state.requests]) {
+      const before = request.waiting.length;
+      request.waiting = request.waiting.filter((wait) => !(wait.target === targetId && matches(wait)));
+      if (before !== request.waiting.length && !request.waiting.length) settle(request, "done", request.reason);
+    }
+  }
+  // Past its deadline, unconfirmed: failed, unavailable if a light it waits
+  // on is offline.
+  for (const request of [...state.requests]) {
+    if (request.deadlineAt > nowMs) continue;
+    settle(request, "failed", request.waiting.some(({target}) => state.available[target] === false) ? "unavailable" : "not-confirmed");
+  }
+  // While an intent is a person's, a light it changes ends the requests
+  // waiting on it as a person's change.
+  let personIntent = false;
 
   const controlChanged = new Set<string>();
   // Lights whose availability changed, for their control state publications.
@@ -392,8 +492,13 @@ export function transitionRoom(
   // it; a restyle only tentatively, until its adapter says it sent it.
   function command(targetId: string, spec: Spec, source: string): LightCommandMessage | null {
     if (!targetById[targetId]) return null;
+    // A request waiting on this light for the other power: a person's change
+    // fails it; anything else asked since supersedes it.
+    endWaiting(targetId, (wait) => wait.on !== (spec.state === "ON"), personIntent ? "failed" : "superseded",
+      personIntent ? "manual_override" : null);
     state.commandSeq += 1;
     const id = String(state.commandSeq);
+    state.lastCommand[targetId] = id;
     state.expected[targetId] = rememberCommand(state.expected[targetId], {state: spec.state}, nowMs, {id, tentative: spec.restyle === true});
     const message: LightCommandMessage = {kind: "command", target: targetId, ...spec, source, id};
     commands.push(message);
@@ -439,7 +544,21 @@ export function transitionRoom(
     }
   }
 
-  function emitIntent(event: LightingEvent): LightCommandMessage[] {
+  // What became of each of an intent's lights, for its answer.
+  interface IntentTally {
+    notInRoom: string[];
+    heldBy: string[];
+    // Left out by the room's own rules (preserveManual, updateOnOnly or
+    // updateOffOnly, the vacancy rule).
+    skipped: string[];
+    beneath: string[];
+    // An owner's repeat: already showing its spec, or its command still on
+    // its way (the request waits on that command).
+    unchanged: string[];
+    awaiting: RoomRequest["waiting"];
+  }
+
+  function emitIntent(event: LightingEvent, tally: IntentTally): LightCommandMessage[] {
     const targets = Array.isArray(event.targets)
       ? event.targets
       : config.targets.map((target) => target.id);
@@ -450,7 +569,10 @@ export function transitionRoom(
     const owner = typeof event.owner === "string" && event.owner ? event.owner : null;
 
     for (const targetId of targets) {
-      if (!targetById[targetId]) continue;
+      if (!targetById[targetId]) {
+        tally.notInRoom.push(String(targetId));
+        continue;
+      }
       // A held light changes only for an owner (its own or a newer one), a
       // person (manual: true or person: true) or a release; any other intent
       // leaves it alone.
@@ -458,6 +580,7 @@ export function transitionRoom(
       const person = event.manual === true || event.person === true;
       if (held?.state === "overridden" && !owner && !person) {
         trace("intent", "ignored", "held-by", {target: targetId, owner: held.owner, source: event.source || "intent"});
+        tally.heldBy.push(targetId);
         continue;
       }
       const wasOn = intendedOn(targetId);
@@ -468,12 +591,20 @@ export function transitionRoom(
       if (event.source === "motion" && resolvedState === "OFF" && Number.isFinite(vacantSince) &&
         (state.personAt[targetId] ?? -Infinity) >= vacantSince) {
         trace("intent", "ignored", "person-set-after-vacancy", {target: targetId, vacantSince: event.vacantSince});
+        tally.skipped.push(targetId);
         continue;
       }
       if (person) state.personAt[targetId] = now.getTime();
-      if (event.updateOnOnly === true && !wasOn) continue;
-      if (event.updateOffOnly === true && wasOn) continue;
-      if (event.preserveManual === true && controlOf(targetId) === "manual") continue;
+      if ((event.updateOnOnly === true && !wasOn) || (event.updateOffOnly === true && wasOn) ||
+        (event.preserveManual === true && controlOf(targetId) === "manual")) {
+        tally.skipped.push(targetId);
+        continue;
+      }
+      // The owner already on top, as it was before this intent: what it
+      // asked for, and the command that set it.
+      const top = owner && held?.state === "overridden" && held.owner === owner ? holdOf(targetId).owners.at(-1) : undefined;
+      const topSpec = specPrint(top?.spec);
+      const topSent = top?.sent;
       // An owner holds a light on or off; a newer owner goes on top.
       const beneath = owner ? takeHold(targetId, owner, wasOn) : false;
       if (owner) {
@@ -520,12 +651,30 @@ export function transitionRoom(
         setOwnerSpec(holdOf(targetId), owner, spec);
         if (beneath) {
           trace("intent", "held", "beneath-owner", {target: targetId, owner, top: (state.control[targetId] as {owner: string}).owner});
+          tally.beneath.push(targetId);
           continue;
+        }
+        // The same owner asking again for what it holds the light at: a light
+        // whose own report shows that owner's last command to it is left as
+        // it is; one whose command is still on its way is waited on. Any
+        // other (a person changed it, or it never confirmed) is set again.
+        if (topSent && topSpec === specPrint(spec) && state.lastCommand[targetId] === topSent) {
+          const shows = state.observed[targetId]?.shows === topSent;
+          const onItsWay = !shows && (state.expected[targetId] ?? []).some((entry) => entry.id === topSent && entry.on !== undefined && entry.expires > nowMs);
+          if (shows || onItsWay) {
+            trace("intent", "unchanged", shows ? "shows-owner-spec" : "owner-command-on-its-way", {target: targetId, owner});
+            tally.unchanged.push(targetId);
+            if (onItsWay) tally.awaiting.push({target: targetId, id: topSent, on: resolvedState === "ON"});
+            told(targetId);
+            continue;
+          }
         }
       }
       state.desired[targetId] = resolvedState === "ON";
       told(targetId);
-      sent.push(command(targetId, spec, event.source || "intent"));
+      const message = command(targetId, spec, event.source || "intent");
+      if (owner && message) setOwnerSent(holdOf(targetId), owner, message.id);
+      sent.push(message);
     }
     return sent.filter((entry): entry is LightCommandMessage => entry !== null);
   }
@@ -546,7 +695,8 @@ export function transitionRoom(
       ...(typeof reading.brightnessPct === "number" ? {brightnessPct: reading.brightnessPct} : {}),
       ...(typeof reading.colorTempKelvin === "number" ? {colorTempKelvin: reading.colorTempKelvin} : {}),
       fields: Array.isArray(reading.fields) ? [...reading.fields] : [],
-      observedAt: now.toISOString()
+      observedAt: now.toISOString(),
+      ...(reading.showsLast === true && typeof reading.id === "string" ? {shows: reading.id} : {})
     };
     if (previousOn !== nextOn) {
       trace("state-observed", "changed", null, {
@@ -561,11 +711,15 @@ export function transitionRoom(
       // A confirmed OFF deliberately leaves control alone: our OFFs come
       // from OFF intents, which already returned the light to in-control.
       trace("state-observed", "confirmed", "own-command", {target: target.id, state: nextOn ? "ON" : "OFF"});
+      // Requests waiting on that power are confirmed for this light.
+      confirmWaiting(target.id, (wait) => wait.on === nextOn);
     } else if (report.verdict === "stale") {
       // Older than our pending command; the light will report again.
       trace("state-observed", "ignored", "stale-report", {target: target.id, state: nextOn ? "ON" : "OFF"});
     } else {
-      // A change the controller didn't cause becomes the intended state.
+      // A change the controller didn't cause: a request still waiting on this
+      // light is a person's change; it becomes the intended state.
+      if (previousOn !== undefined && previousOn !== nextOn) endWaiting(target.id, () => true, "failed", "manual_override");
       state.desired[target.id] = nextOn;
       if (!nextOn) setControl(target.id, null, "observed-off");
       // Switched on while an owner holds it off: a person's now.
@@ -592,8 +746,10 @@ export function transitionRoom(
     // What became of a command: the room confirms from the light's reports.
     trace("light", "ignored", "command-result", {target: reading.target, ok: reading.ok});
   } else if (reading?.kind === "external") {
-    // Someone else's command, as its adapter told it from the room's own.
+    // Someone else's command, as its adapter told it from the room's own: a
+    // request still waiting on this light is a person's change.
     const target = targetById[reading.target]!;
+    endWaiting(target.id, () => true, "failed", "manual_override");
     const requestedState = String(reading.state || "").toUpperCase();
     if (requestedState === "OFF") {
       state.desired[target.id] = false;
@@ -667,8 +823,22 @@ export function transitionRoom(
       restyleLights(next.source);
     }
   } else if ((event.kind === "intent" || event.kind === "release") && typeof event.area === "string" && areaId(event.area) !== areaId(config.area)) {
-    // For another room.
+    // For another room: not answered here, so a scene wired to several
+    // rooms gets an answer only from its own.
     trace(event.kind, "ignored", "other-area", {area: event.area, source: event.source || event.kind});
+  } else if ((event.kind === "intent" || event.kind === "release") && event.requestId !== undefined &&
+    (typeof event.requestId !== "string" || !REQUEST_ID.test(event.requestId))) {
+    // A request it can't name, so it can't answer it: not acted on, and said.
+    const requestId = event.requestId;
+    const shown = typeof requestId === "string" ? requestId.slice(0, 64) : describeValue(requestId);
+    traces.push(refusal(event.kind, "invalid-request-id", {
+      warning: `${event.kind}'s requestId ${JSON.stringify(shown)} isn't one: a letter or digit, then up to 127 letters, digits, ".", "_", ":" or "-"; not acted on`,
+      note: "request ID not valid"}, {requestId: shown}));
+    if (typeof requestId === "string" && requestId) answer(requestId, "rejected", "invalid-request-id");
+  } else if ((event.kind === "intent" || event.kind === "release") && typeof event.requestId === "string" &&
+    state.requests.length >= ROOM_OPEN_REQUESTS) {
+    // Too many waiting already: not acted on.
+    answer(event.requestId, "rejected", "too-many-requests");
   } else if (event.kind === "release") {
     // An owner name lets go of that owner's lights; none lets go of every
     // owner's. A light goes to the owner beneath, with what it asked for, or
@@ -676,6 +846,7 @@ export function transitionRoom(
     const targets = Array.isArray(event.targets) ? event.targets : config.targets.map((target) => target.id);
     const owner = typeof event.owner === "string" && event.owner ? event.owner : null;
     const source = event.source || "release";
+    const first = commands.length;
     for (const targetId of targets) {
       if (!targetById[targetId] || state.control[targetId]?.state !== "overridden") continue;
       const released = releaseOwner(holdOf(targetId), owner);
@@ -686,22 +857,75 @@ export function transitionRoom(
         told(targetId);
         if (released.spec) {
           state.desired[targetId] = released.spec.state === "ON";
-          command(targetId, released.spec, source);
+          const message = command(targetId, released.spec, source);
+          if (message) setOwnerSent(holdOf(targetId), released.owner, message.id);
         }
       } else if (released.kind === "restore") {
         restoreHeld(targetId, released.before, source);
       }
     }
+    // Answered once the lights it handed back confirm; at once when it only
+    // dropped an owner or held nothing. None of its lights here: rejected.
+    if (typeof event.requestId === "string") {
+      if (!targets.some((targetId) => targetById[targetId])) answer(event.requestId, "rejected", "not-in-room");
+      else awaitCommands(event.requestId, commandsSince(first), null);
+    }
   } else if (event.kind === "intent") {
-    const sent = emitIntent(event).map(({target, state: power}) => ({target, state: power}));
+    const requestId = typeof event.requestId === "string" ? event.requestId : null;
+    const targets = Array.isArray(event.targets) ? event.targets : config.targets.map((target) => target.id);
+    const known = ["ON", "OFF", "TOGGLE"].includes(String(event.state || "").toUpperCase());
+    const tally: IntentTally = {notInRoom: [], heldBy: [], skipped: [], beneath: [], unchanged: [], awaiting: []};
+    personIntent = event.manual === true || event.person === true;
+    const commanded = emitIntent(event, tally);
+    personIntent = false;
+    const sent = commanded.map(({target, state: power}) => ({target, state: power}));
     trace("intent", sent.length ? "commanded" : "suppressed", sent.length ? null : "no-command-required", {
       source: event.source || "intent",
       state: String(event.state || "").toUpperCase(),
-      targets: Array.isArray(event.targets)
-        ? event.targets
-        : config.targets.map((target) => target.id),
+      targets,
       commands: sent
     });
+    if (requestId !== null) {
+      const inRoom = targets.length - tally.notInRoom.length;
+      if (!known) answer(requestId, "rejected", "unknown-state", {state: describeValue(event.state)});
+      else if (!inRoom) answer(requestId, "rejected", "not-in-room", {targets});
+      else if (tally.heldBy.length === inRoom) answer(requestId, "rejected", "held-by", {targets: tally.heldBy});
+      else {
+        // Done, once every light it commanded confirms: partial when the
+        // room's own rules left some out, held when it is kept beneath a
+        // newer owner for some.
+        const left = [...tally.skipped, ...tally.heldBy, ...tally.notInRoom];
+        const reason = left.length ? "partial" : tally.beneath.length ? "held" : null;
+        if (left.length) trace("request", "partial", null, {requestId, skipped: tally.skipped, heldBy: tally.heldBy, notInRoom: tally.notInRoom});
+        const waiting = [...commanded.map(({target, id, state: power}) => ({target, id, on: power === "ON"})), ...tally.awaiting];
+        // A repeat whose lights all wait on one request's commands joins it.
+        const joining = !commanded.length && tally.awaiting.length
+          ? state.requests.find((request) => tally.awaiting.every((wait) => request.waiting.some((entry) => entry.id === wait.id)))
+          : undefined;
+        if (joining && reason === null) {
+          const joined = joinRequest(joining, requestId);
+          answer(requestId, joined === "full" ? "rejected" : "accepted", joined === "full" ? "join-limit" : null, {joined: joining.requestId});
+        } else {
+          awaitCommands(requestId, waiting, reason);
+        }
+      }
+    }
+  }
+
+  // The commands sent since `first`, as the lights a request waits on.
+  function commandsSince(first: number): RoomRequest["waiting"] {
+    return commands.slice(first).flatMap((message) => message.kind === "command" ? [{target: message.target, id: message.id, on: message.state === "ON"}] : []);
+  }
+
+  // A request that sent (or waits on) commands: accepted, and answered when
+  // they confirm or by its deadline; one with none to wait on: done now.
+  function awaitCommands(requestId: string, waiting: RoomRequest["waiting"], reason: string | null) {
+    if (!waiting.length) {
+      answer(requestId, "done", reason);
+      return;
+    }
+    state.requests.push({requestId, generation: null, answer: null, joined: [], waiting, deadlineAt: nowMs + ROOM_CONFIRM_MS, reason});
+    answer(requestId, "accepted", null, {waiting: waiting.map(({target}) => target)});
   }
 
   const onCount = Object.values(state.desired).filter(Boolean).length;
@@ -714,6 +938,8 @@ export function transitionRoom(
     outputs,
     // Light commands for the lights' adapters, in the order sent.
     commands,
+    // Answers to requests, for its Answers output.
+    answers,
     traces,
     // The lights whose control state, or availability, changed, in
     // configured order.

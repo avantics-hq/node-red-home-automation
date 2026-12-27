@@ -118,7 +118,7 @@ test("7.0: a device node with no Broker is an invalid configuration; a logic nod
     const sent = await receive<SendEnvelope>(room, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "wall"}});
     const commands = sent.flatMap((envelope) => (envelope as unknown as Array<Array<{light?: {kind: string; target: string; state: string}}> | null>)[0] ?? []);
     assert.deepEqual(commands.map(({light}) => [light?.kind, light?.target, light?.state]), [["command", "main", "ON"]]);
-    assert.ok(sent.every((envelope) => (envelope as unknown[]).length === 2), "no output 1 since 7.0 (renamed)");
+    assert.ok(sent.every((envelope) => (envelope as unknown[]).length === 3), "no output 1 since 7.0 (renamed); its Answers last");
   }
   assert.equal(room.warnings.filter(notPublishing).length, 1, "once per deploy");
   assert.match((room.statuses.at(-1) as {text: string}).text, / · not publishing: choose a Broker$/);
@@ -254,7 +254,7 @@ test("a room controller with publishing off and no area still commands its light
   const circadian = await receive<Array<Array<{topic?: string}>>>(node, {lighting: {kind: "circadian", enabled: false}});
   // No publications output since 7.0; its light's command and reading request on output 1, for its adapter.
   const outputs = (sent: unknown[], port: number) => sent.flatMap((envelope) => (envelope as Array<unknown[] | null>)[port] ?? []);
-  assert.ok([...startup, ...on, ...circadian].every((envelope) => (envelope as unknown[]).length === 2), "two outputs");
+  assert.ok([...startup, ...on, ...circadian].every((envelope) => (envelope as unknown[]).length === 3), "three outputs");
   assert.deepEqual(outputs(startup, 0), [{payload: undefined, light: {kind: "observe", target: "main"}}]);
   assert.deepEqual((outputs(on, 0) as Array<{light: {kind: string; target: string; state: string}}>).map(({light}) => [light.kind, light.target, light.state]),
     [["command", "main", "ON"]]);
@@ -914,7 +914,7 @@ test("room with a broker: publishes itself, announcing on every connect; no publ
   // A person's change: the control state goes to the broker; the light's command on output 1.
   broker.published.length = 0;
   const changed = await receive<Envelope>(node, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "wall", manual: true, values: {brightnessPct: 30}}});
-  assert.deepEqual(changed.map((envelope) => (envelope as Envelope).length), [2], "no publications output since 7.0");
+  assert.deepEqual(changed.map((envelope) => (envelope as Envelope).length), [3], "no publications output since 7.0; its Answers last");
   assert.deepEqual(broker.published.map(({topic, payload}) => [topic, payload]),
     [["home/hall/lighting/main/control", "{\"state\":\"manual\",\"owner\":null}"]]);
 

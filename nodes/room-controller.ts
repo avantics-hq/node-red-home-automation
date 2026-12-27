@@ -4,6 +4,8 @@ import {topicRoot} from "./topic-root";
 import {NOT_PUBLISHING, NOT_PUBLISHING_NOTE, NOT_PUBLISHING_WARNING, STATUS_NODE_REFUSED, inputNotice} from "./input-notice";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {
+  createRoomState,
+  roomRequestWakeAt,
   transitionRoom,
   targetsWithTopics,
   type RoomConfig,
@@ -21,6 +23,7 @@ import {
 import {isLightReading} from "../lib/light-contract";
 import {publishRoom, roomAnnouncement, roomRetainedTopics, roomStartingOutputs, roomStoppingOutputs, type RoomPublishingConfig} from "../lib/room-publishing";
 import {invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
+import {deadlineTimer} from "./deadline-timer";
 import {jsonSetting, numberSetting, optionalChoiceSetting} from "../lib/settings";
 import {homeAssistantSetting} from "../lib/home-assistant-setting";
 import {brokerLink, type BrokerNode} from "./mqtt-broker-link";
@@ -121,6 +124,10 @@ const registerRoomController: NodeInitializer = (RED) => {
 
 
     const trace = {area: controllerConfig.area, component: "room-controller"};
+    // A request's deadline for its lights to confirm; one saved from before a
+    // restart is answered as it passes.
+    const timer = deadlineTimer(node, () => process({lighting: {kind: "tick"}}, node.send.bind(node)));
+    timer.at(roomRequestWakeAt(createRoomState(controllerConfig, node.context().get("state") as Partial<RoomState> | undefined)));
     // With a broker: everything announced on each connect and when Home
     // Assistant comes back, offline as it stops, nothing left behind when
     // deleted. Without one: the same through output 1, from the flows start
@@ -176,12 +183,17 @@ const registerRoomController: NodeInitializer = (RED) => {
       const reading = isLightReading(msg.light) && msg.light.kind === "observed" &&
         controllerConfig.targets.some(({id}) => id === (msg.light as {target: string}).target) ? msg.light : null;
       const control = reading ? result.status.control[reading.target] : undefined;
-      // Its outputs: light commands, then readings.
+      // Its outputs: light commands, then readings, then its answers to
+      // requests.
       const outputs = [
         result.commands.length ? result.commands.map((light) => ({payload: undefined, light})) : null,
-        reading ? {payload: undefined, light: {...reading, control, manual: control === "manual"}} : null
+        reading ? {payload: undefined, light: {...reading, control, manual: control === "manual"}} : null,
+        result.answers.length
+          ? result.answers.map((answer) => ({payload: undefined, lighting: {kind: "answer", area: controllerConfig.area}, answer}))
+          : null
       ];
       if (outputs.some((output) => output !== null)) send(outputs);
+      timer.at(roomRequestWakeAt(result.state));
       for (const [reason, text] of warnings) {
         if (!warned.has(reason) && result.traces.some((entry) => entry.reason === reason)) {
           warned.add(reason);

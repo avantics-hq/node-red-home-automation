@@ -355,6 +355,31 @@ test("a room passes an activity's observe to its named lights, and says once whe
   assert.match((node.statuses.at(-1) as {text: string}).text, / · unknown light observed$/);
 });
 
+test("a room answers a request on output 3: accepted, done when its light reports, failed by the deadline its own timer keeps", async (t) => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: Date.parse("2026-11-27T20:00:00Z")});
+  const node = new (runtime(registerRoom).Constructor)({id: "room-answers", area: "Lounge", targets: "[{\"id\":\"main\"}]", homeAssistant: "off"});
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, []);
+  type Envelope = Array<Array<{lighting?: {kind: string; area: string}; answer?: {requestId: string; outcome: string; reason: string | null}; light?: {id: string}}> | null>;
+  const answers = (sent: unknown[]) => sent.flatMap((envelope) => (envelope as Envelope)[2] ?? [])
+    .map(({lighting, answer}) => [lighting?.kind, lighting?.area, answer?.requestId, answer?.outcome, answer?.reason]);
+  const asked = await receive<Envelope>(node, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "flow", requestId: "lounge-on"}});
+  assert.deepEqual(answers(asked), [["answer", "Lounge", "lounge-on", "accepted", null]]);
+  const id = (asked[0]![0]![0]!.light!).id;
+  const confirmed = await receive<Envelope>(node, {light: {kind: "observed", target: "main", on: true, fields: [], showsLast: true, id,
+    observedAt: new Date().toISOString()}});
+  assert.deepEqual(answers(confirmed), [["answer", "Lounge", "lounge-on", "done", null]]);
+
+  // Nothing reports: its timer fails it at the deadline.
+  await receive(node, {lighting: {kind: "intent", targets: ["main"], state: "OFF", source: "flow", requestId: "lounge-off"}});
+  const before = node.sent.length;
+  t.mock.timers.tick(5_000);
+  assert.deepEqual(answers(node.sent.slice(before)), [["answer", "Lounge", "lounge-off", "failed", "not-confirmed"]]);
+  // Without an ID, nothing on output 3.
+  const plain = await receive<Envelope>(node, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "flow"}});
+  assert.deepEqual(answers(plain), []);
+});
+
 test("a room leaves out a light field the contract doesn't name, effects included, visibly: a warning once and a note (L3, D10)", async (t) => {
   const node = new (runtime(registerRoom).Constructor)({id: "room-extras", area: "test", targets: "[{\"id\":\"main\"}]", homeAssistant: "off"});
   t.after(() => close(node));
