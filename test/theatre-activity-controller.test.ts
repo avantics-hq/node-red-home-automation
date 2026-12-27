@@ -305,6 +305,128 @@ test("same-generation conflicts are rejected while exact duplicates are idempote
   assert.equal(result.events.some((entry) => entry.theatre.reason === "request-conflict"), true);
 });
 
+// The answers a step gave, as [requestId, outcome, reason, generation].
+function answers(result: ReturnType<typeof apply>) {
+  return result.events.filter(({theatre}) => theatre.kind === "answer")
+    .map(({answer}) => [answer!.requestId, answer!.outcome, answer!.reason, answer!.generation]);
+}
+
+test("a repeat of the activity while it's ready is answered done, with the reason its request finished with, sending nothing and taking no generation", () => {
+  let result = confirmActivity("tv_shield", 1);
+  // Lighting never confirmed: the activity is ready and degraded.
+  assert.deepEqual(answers(result), [["tv_shield-1", "done", "degraded", 1]]);
+  result = apply(result.state, {kind: "target_state", target: "lighting", status: "ready", generation: 1, observedAt: at(1.5).toISOString()}, 1.5);
+  assert.equal(result.state.availability, "available");
+
+  result = request(result.state, "tv_shield", 2, 2, "again");
+  assert.deepEqual(answers(result), [["again", "done", "degraded", 1]], "as the request it repeats finished");
+  assert.deepEqual([result.commands.length, result.state.generation, result.state.desired?.requestId], [0, 1, "tv_shield-1"]);
+  assert.deepEqual([result.state.metrics.requests, result.state.metrics.repeated], [1, 1]);
+  assert.ok(result.traces.some((entry) => entry.outcome === "repeat" && entry.reason === "ready"));
+});
+
+test("the bounce: off, then off again 0.2 s later, sends one set of commands, and both are answered done", () => {
+  let result = confirmActivity("projector_shield", 1);
+  result = request(result.state, "off", 2, 2, "night-off");
+  assert.equal(result.commands.length, 5);
+  assert.deepEqual(answers(result).at(-1), ["night-off", "accepted", null, 2]);
+
+  // In progress: the second off joins it.
+  result = request(result.state, "off", 3, 2.2, "scene-off");
+  let sent = result.commands.length;
+  assert.deepEqual(answers(result), [["scene-off", "accepted", null, 2]]);
+  assert.deepEqual([result.state.generation, result.state.desired?.requestId], [2, "night-off"]);
+
+  result = target(result.state, "display", "transitioning", 2, 2.5);
+  sent += result.commands.length;
+  assert.equal(result.state.phase, "transitioning");
+  // A third, while it's transitioning, joins too.
+  result = request(result.state, "off", 4, 2.6, "shield-off");
+  sent += result.commands.length;
+  result = confirmCore(result.state, 2, 3);
+  sent += result.commands.length;
+  assert.equal(result.state.phase, "ready");
+  assert.equal(sent, 0, "nothing sent again");
+  assert.deepEqual(answers(result).map(([requestId, outcome]) => [requestId, outcome]),
+    [["night-off", "done"], ["scene-off", "done"], ["shield-off", "done"]]);
+  assert.deepEqual([result.state.metrics.requests, result.state.metrics.repeated], [2, 2]);
+});
+
+test("repeats in progress get the transition's own answer: failed with its reason, or superseded with it", () => {
+  let result = request(undefined, "tv_shield", 1, 0, "first");
+  result = request(result.state, "tv_shield", 2, 0.1, "again");
+  result = target(result.state, "display", "failed", 1, 0.5, {failure: {operation: "tv_on", reason: "confirmation-timeout"}});
+  assert.deepEqual(answers(result), [["first", "failed", "confirmation-timeout", 1], ["again", "failed", "confirmation-timeout", 1]]);
+
+  // Failed: the same activity is asked for afresh, as a person re-asserts it.
+  result = request(result.state, "tv_shield", 3, 1, "reassert");
+  assert.equal(result.commands.length, 5);
+  assert.deepEqual(answers(result), [["reassert", "accepted", null, 3]]);
+
+  result = request(result.state, "tv_shield", 4, 1.1, "joined");
+  result = request(result.state, "off", 5, 1.2, "other");
+  assert.deepEqual(answers(result), [["reassert", "superseded", null, 3], ["joined", "superseded", null, 3], ["other", "accepted", null, 5]]);
+  assert.equal(result.events.find(({theatre}) => theatre.kind === "superseded")?.theatre.supersededRequestId, "reassert");
+});
+
+test("held as someone else's, the activity asked for again is a new request; a repeat while it's in progress again after drift joins it", () => {
+  let result = confirmActivity("projector_shield", 1);
+  result = target(result.state, "display", "transitioning", 1, 2, {classification: "manual_override"});
+  assert.equal(result.state.phase, "manual_override");
+  assert.deepEqual(answers(result), [], "its request was answered already");
+  result = request(result.state, "projector_shield", 2, 3, "reassert");
+  assert.equal(result.commands.length, 5);
+
+  result = confirmActivity("projector_shield", 1);
+  result = target(result.state, "display", "transitioning", 1, 2);
+  assert.equal(result.state.phase, "transitioning");
+  result = request(result.state, "projector_shield", 2, 2.1, "while-drifting");
+  assert.deepEqual([result.commands.length, answers(result)], [0, [["while-drifting", "accepted", null, 1]]]);
+  result = target(result.state, "display", "ready", 1, 2.5);
+  assert.equal(result.state.phase, "ready");
+  assert.deepEqual(answers(result), [["while-drifting", "done", "degraded", 1]], "only the repeat: its request was answered");
+});
+
+test("a repeat said again joins once; at most 8 join; they're answered once, across a redeploy with a store", () => {
+  let result = request(undefined, "tv_shield", 1, 0, "first");
+  result = request(result.state, "tv_shield", 2, 0.1, "again");
+  result = request(result.state, "tv_shield", 2, 0.2, "again");
+  assert.deepEqual([result.state.desired?.joined, result.state.metrics.repeated, answers(result)], [["again"], 1, [["again", "accepted", null, 1]]]);
+  // The original request again: its duplicate, answered as it stands.
+  result = request(result.state, "tv_shield", 1, 0.3, "first");
+  assert.deepEqual([result.commands.length, answers(result)], [0, [["first", "accepted", null, 1]]]);
+
+  for (let index = 2; index <= 8; index += 1) result = request(result.state, "tv_shield", 2, 0.3, `more-${index}`);
+  assert.equal(result.state.desired?.joined?.length, 8);
+  result = request(result.state, "tv_shield", 2, 0.4, "one-too-many");
+  assert.deepEqual(answers(result), [["one-too-many", "rejected", "join-limit", null]]);
+
+  // A redeploy with a store: they're answered when it's confirmed again.
+  result = apply(JSON.parse(JSON.stringify(result.state)) as TheatreState, {kind: "startup"}, 1);
+  result = confirmCore(result.state, 1, 2);
+  result = target(result.state, "source", "ready", 1, 2.3);
+  assert.deepEqual(answers(result).map(([requestId, outcome]) => `${requestId} ${outcome}`),
+    ["first done", "again done", ...[2, 3, 4, 5, 6, 7, 8].map((index) => `more-${index} done`)]);
+  // Confirmed again after another: nothing is answered twice.
+  result = apply(JSON.parse(JSON.stringify(result.state)) as TheatreState, {kind: "startup"}, 3);
+  result = confirmCore(result.state, 1, 4);
+  result = target(result.state, "source", "ready", 1, 4.3);
+  assert.equal(result.state.phase, "ready");
+  assert.deepEqual(answers(result), []);
+});
+
+test("a request it can't take is answered rejected: stale, conflicting, or not one it knows, which is said and not thrown", () => {
+  let result = request(undefined, "tv_shield", 4, 0, "request-4");
+  result = request(result.state, "tv_shield", 3, 0.1, "late");
+  assert.deepEqual(answers(result), [["late", "rejected", "stale-generation", null]]);
+  result = request(result.state, "tv_ps5", 4, 0.2, "request-4");
+  assert.deepEqual(answers(result), [["request-4", "rejected", "request-conflict", null]]);
+  result = request(result.state, "movie", 5, 0.3, "unknown");
+  assert.deepEqual(answers(result), [["unknown", "rejected", "unknown-activity", null]]);
+  assert.ok(result.traces.some((entry) => entry.notice && entry.reason === "unknown-activity"));
+  assert.equal(result.state.desired?.requestId, "request-4");
+});
+
 test("mandatory target failure blocks its generation across refresh and fails closed", () => {
   let result = request(undefined, "tv_shield", 5);
   result = target(result.state, "display", "failed", 5, 1, {
@@ -741,7 +863,8 @@ test("a request is never lost to a generation the controller used for recovery",
   assert.equal(result.state.desired?.activity, "tv_shield");
   assert.equal(result.state.generation, 1);
 
-  result = request(result.state, "tv_shield", 1, 2, "user-request-1");
+  // Another activity: asking for the recovered one would be a repeat, answered done with nothing sent.
+  result = request(result.state, "tv_ps5", 1, 2, "user-request-1");
   assert.equal(result.events.some(({theatre}) => theatre.kind === "rejected"), false);
   assert.equal(result.state.desired?.requestId, "user-request-1");
   assert.equal(result.state.generation, 2);
@@ -762,7 +885,7 @@ test("a request is never lost to a generation the controller used for recovery",
   result = request(result.state, "tv_shield", 2, 4, "late-request");
   assert.equal(result.events.find(({theatre}) => theatre.kind === "rejected")?.theatre.reason, "stale-generation");
   // And a different request reusing the current generation still conflicts.
-  result = request(result.state, "tv_shield", 3, 5, "other-request");
+  result = request(result.state, "tv_ps5", 3, 5, "other-request");
   assert.equal(result.events.find(({theatre}) => theatre.kind === "rejected")?.theatre.reason, "generation-conflict");
 });
 

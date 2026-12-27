@@ -255,7 +255,7 @@ test("theatre state adapter bridges non-retained requests and retained HA truth"
   // Its startup, as its Broker connects: all retained.
   broker.connect();
   const startup = mqttOut(broker);
-  assert.equal(startup.length, 14);
+  assert.equal(startup.length, 15);
   assert.equal(startup.every((entry) => entry.retain === true), true);
 
   // A request from Home Assistant, through the Broker.
@@ -759,6 +759,52 @@ test("wired contract and activity controller never lose a request to a recovery 
   for (const message of [...snapshots, ...states]) await receive<SendEnvelope>(contract, message as Record<string, unknown>);
   const contractState = contract.context().get("state") as {generation: number};
   assert.equal(contractState.generation, state.desired.generation);
+});
+
+test("wired contract and activity controller: a repeat from Home Assistant sends nothing again, and Last request answers it as its request", async (t) => {
+  const profiles = JSON.stringify({
+    off: {display: {mode: "off"}, avr: {power: "off"}, source: {action: "deactivate", readiness: "optional"}, lighting: {profile: "off"}, backlighting: {power: "off"}},
+    tv: {display: {mode: "tv"}, avr: {power: "on", source: "shield"}, source: {action: "activate", sourceId: "streamer", readiness: "required"}, lighting: {profile: "tv"}, backlighting: {power: "on"}}
+  });
+  const {config, broker} = withBroker({area: "room", displayName: "Room", baseTopic: "home/room/theatre", discoveryPrefix: "homeassistant", activities: "[\"off\",\"tv\"]"});
+  const contract = new (runtime(registerTheatreStateContract).Constructor)(config);
+  const controller = new (runtime(registerTheatreActivity).Constructor)({area: "room", freshnessMs: 30000, activityProfiles: profiles});
+  t.after(() => close(contract));
+  t.after(() => close(controller));
+  broker.connect();
+  const output = (envelopes: SendEnvelope[], index: number) => envelopes.flatMap((envelope) => envelope[index] ?? []);
+  // Contract output 1 to the controller, controller output 2 back to the contract, as in the example flow.
+  let commands = 0;
+  const toController = async (message: Record<string, unknown>) => {
+    const sent = await receive<SendEnvelope>(controller, message);
+    commands += output(sent, 0).length;
+    for (const event of output(sent, 1)) await receive<SendEnvelope>(contract, event as Record<string, unknown>);
+    return output(sent, 1);
+  };
+  const fromHomeAssistant = async (requestId: string) => {
+    const before = contract.sent.length;
+    broker.deliver("home/room/theatre/request", JSON.stringify({requestId, activity: "tv"}));
+    for (const intent of output(contract.sent.slice(before) as SendEnvelope[], 0)) await toController(intent as Record<string, unknown>);
+  };
+  const lastRequest = () => mqttOut(broker).filter(({topic}) => topic === "home/room/theatre/last-request").at(-1)!.payload as Record<string, unknown>;
+
+  await fromHomeAssistant("ha-1");
+  assert.equal(commands, 5);
+  assert.deepEqual([lastRequest().requestId, lastRequest().outcome], ["ha-1", "accepted"]);
+  await fromHomeAssistant("ha-2");
+  assert.equal(commands, 5, "the repeat sends nothing");
+  assert.deepEqual([lastRequest().requestId, lastRequest().outcome], ["ha-2", "accepted"]);
+
+  const events: Array<Record<string, unknown>> = [];
+  for (const target of ["display", "avr", "backlighting", "source"]) {
+    events.push(...await toController({theatre: {kind: "target_state", target, status: "ready", generation: 1, observedAt: new Date().toISOString()}}) as Array<Record<string, unknown>>);
+  }
+  const answers = events.filter((event) => (event.theatre as {kind?: string}).kind === "answer").map((event) => event.answer as Record<string, unknown>);
+  assert.deepEqual(answers.map(({requestId, outcome}) => [requestId, outcome]), [["ha-1", "done"], ["ha-2", "done"]]);
+  assert.deepEqual([lastRequest().requestId, lastRequest().outcome, lastRequest().activity], ["ha-2", "done", "tv"]);
+  // The controller's state still reaches Home Assistant after the repeat.
+  assert.equal(mqttOut(broker).filter(({topic}) => topic === "home/room/theatre/phase").at(-1)?.payload, "ready");
+  assert.equal(contract.errors.length + controller.errors.length, 0);
 });
 
 test("AVR adapter rejects a configuration the reducer would reject, at deploy (Denon codes are its device node's since 7.0)", () => {

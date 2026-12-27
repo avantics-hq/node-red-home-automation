@@ -15,7 +15,7 @@ test("theatre topics are named in one place", () => {
 
 test("theatre discovery describes every published topic under the discovery prefix", () => {
   const entries = theatreDiscovery(config);
-  assert.equal(entries.length, 8 + TARGETS.length);
+  assert.equal(entries.length, 9 + TARGETS.length);
   for (const {topic} of entries) assert.match(topic, /^homeassistant\/(select|sensor|binary_sensor)\/lounge_theatre_[a-z_]+\/config$/);
 
   const requested = entries[0]!.payload;
@@ -25,7 +25,7 @@ test("theatre discovery describes every published topic under the discovery pref
 
   const stateTopics = entries.slice(1).map(({payload}) => payload.state_topic);
   assert.deepEqual(stateTopics, [
-    ...(["current", "phase", "readiness", "failure", "metrics", "slo", "slo/breach"] as const)
+    ...(["last-request", "current", "phase", "readiness", "failure", "metrics", "slo", "slo/breach"] as const)
       .map((name) => theatreTopic(config.baseTopic, name)),
     ...TARGETS.map((target) => theatreTopic(config.baseTopic, `health/${target}`))
   ]);

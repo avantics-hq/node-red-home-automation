@@ -104,8 +104,9 @@ msg.payload = {requestId: "example-request-1", activity: "tv"};
 return msg;</code></pre></div>
 <ul class="rule-list">
 <li><strong>A new request ID is a new request.</strong><p>The contract gives it the next generation, and the newest request wins: the activity in hand is reported <code>superseded</code>.</p></li>
-<li><strong>The latest request again is a duplicate.</strong><p>Sent again with the same request ID, it is passed on unchanged and starts nothing new. Only the latest request is compared: an older request ID sent again is a new request. Reusing the latest request ID for a different activity is an error.</p></li>
-<li><strong>An invalid request is an error on the message.</strong><p>An unknown activity or a malformed request ID is reported against the message, where a Catch node can see it.</p></li>
+<li><strong>The latest request again is a duplicate.</strong><p>Sent again with the same request ID, it is passed on unchanged and starts nothing new. Only the latest request is compared: an older request ID sent again is a new request. Reusing the latest request ID for a different activity is rejected.</p></li>
+<li><strong>The same activity again is a repeat.</strong><p>A new request ID for the activity already asked for sends nothing to the devices again: it is answered as the request it repeats, <code>done</code> once that activity is ready. After a failure, or a change someone made by hand, it runs the activity again. See <a href="contract-theatre-mqtt.html#answers">Request answers</a>.</p></li>
+<li><strong>Every request is answered.</strong><p>The newest request’s answer is retained on <code>home/&lt;area&gt;/theatre/last-request</code>, and shown as <i>Last request</i> in Home Assistant. An unknown activity is rejected there, with a warning once per deploy; a malformed request ID is reported against the message, where a Catch node can see it.</p></li>
 </ul>
 <p>With <strong>Publish</strong> set to <em>MQTT state and Home Assistant discovery</em>, the contract adds a <i>Requested activity</i> selector that publishes the same request with a request ID of its own. The topics and payloads are listed in the <a href="contract-theatre-mqtt.html">Theatre MQTT contract</a>.</p>
 </section>

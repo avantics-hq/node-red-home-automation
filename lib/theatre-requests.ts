@@ -19,7 +19,16 @@ export interface ContractRequest {
 }
 
 export interface TheatreRequestState {
+  // The latest generation the activity controller published: older
+  // snapshots are stale.
   generation: number;
+  // The latest generation proposed for a request. The controller owns
+  // generations: a repeat takes none, so a proposal isn't one it published.
+  proposed: number;
+  // A request passed on with its state published ahead of the controller,
+  // until the controller answers it or publishes its generation: meanwhile a
+  // snapshot from before the proposal is stale.
+  awaiting: string | null;
   lastRequest: ContractRequest | null;
   slo: TheatreSloState;
 }
@@ -44,10 +53,13 @@ export function createTheatreRequestState(saved: Partial<TheatreRequestState> = 
   const lastRequest = saved.lastRequest && typeof saved.lastRequest === "object"
     ? {...saved.lastRequest}
     : null;
+  const generation = Number.isInteger(saved.generation) && (saved.generation ?? -1) >= 0
+    ? saved.generation!
+    : 0;
   return {
-    generation: Number.isInteger(saved.generation) && (saved.generation ?? -1) >= 0
-      ? saved.generation!
-      : 0,
+    generation,
+    proposed: Number.isInteger(saved.proposed) && saved.proposed! >= generation ? saved.proposed! : generation,
+    awaiting: typeof saved.awaiting === "string" ? saved.awaiting : null,
     lastRequest,
     slo: {
       samples: Array.isArray(saved.slo?.samples) ? saved.slo.samples.map((sample) => ({...sample})) : []
@@ -55,34 +67,37 @@ export function createTheatreRequestState(saved: Partial<TheatreRequestState> = 
   };
 }
 
-function validTimestamp(value: unknown, fallback: string): string {
-  const timestamp = value === undefined ? fallback : String(value);
-  if (!Number.isFinite(Date.parse(timestamp))) throw new Error("requestedAt must be an ISO timestamp");
-  return timestamp;
-}
-
-// An activity request: a new one takes the next generation; the same
-// request again is passed on as it was. An invalid one is an error.
+// An activity request: a new one is proposed the next generation; the same
+// request again is passed on as it was. repeat: it asks for the activity
+// last asked for, which the controller answers without sending anything
+// again. One with a requestId it can't take is rejected, with why (a code
+// and words); one without a valid requestId is an error.
 export function takeTheatreRequest(
   state: TheatreRequestState,
   request: {requestId?: unknown; activity?: unknown; requestedAt?: unknown},
   activities: string[],
   now: Date
-): "accepted" | "duplicate" {
+): "accepted" | "repeat" | "duplicate" | {rejected: string; words: string} {
   const requestId = String(request.requestId || "");
   const activity = String(request.activity || "");
   if (!REQUEST_ID.test(requestId)) throw new Error("requestId is invalid");
-  if (!activities.includes(activity)) throw new Error("unknown theatre activity");
-  const requestedAt = validTimestamp(request.requestedAt, now.toISOString());
+  if (!activities.includes(activity)) return {rejected: "unknown-activity", words: `${JSON.stringify(activity)} isn't one of its activities`};
+  const requestedAt = request.requestedAt === undefined ? now.toISOString() : String(request.requestedAt);
+  if (!Number.isFinite(Date.parse(requestedAt))) return {rejected: "invalid-requested-at", words: "its requestedAt must be an ISO timestamp"};
   if (state.lastRequest?.requestId === requestId) {
-    if (state.lastRequest.activity !== activity) {
-      throw new Error("requestId cannot be reused for another activity");
-    }
+    if (state.lastRequest.activity !== activity) return {rejected: "request-conflict", words: "its requestId was used for another activity"};
     return "duplicate";
   }
-  state.generation += 1;
-  state.lastRequest = {requestId, generation: state.generation, activity, requestedAt};
-  return "accepted";
+  const repeat = state.lastRequest?.activity === activity;
+  state.proposed = Math.max(state.proposed, state.generation) + 1;
+  state.lastRequest = {requestId, generation: state.proposed, activity, requestedAt};
+  if (!repeat) state.awaiting = requestId;
+  return repeat ? "repeat" : "accepted";
+}
+
+// The controller has answered a request: one awaited is awaited no more.
+export function takeTheatreAnswer(state: TheatreRequestState, requestId: string): void {
+  if (state.awaiting === requestId) state.awaiting = null;
 }
 
 // The activity controller's snapshot, checked for the fields the contract
@@ -115,8 +130,9 @@ export function takeTheatreSnapshot(
   sloConfig: TheatreSloConfig,
   now: Date
 ): TheatreSloAssessment | null {
-  if (event.generation < state.generation) return null;
+  if (event.generation < state.generation || (state.awaiting !== null && event.generation < state.proposed)) return null;
   state.generation = event.generation;
+  if (event.generation >= state.proposed) state.awaiting = null;
   if (event.requestId && event.desiredActivity) {
     state.lastRequest = {
       requestId: event.requestId,

@@ -153,14 +153,38 @@ export function judgeReading<Op extends string>(slot: RequestSlot<Op>, satisfied
 
 // A request arriving against the one in hand, by generation: older is
 // stale; the same is a duplicate (same request) or a conflict; newer
-// supersedes it.
-export type RequestArrival = "stale" | "duplicate" | "conflict" | "supersedes" | "first";
+// supersedes it, unless it repeats it. repeats: the caller's judgement that
+// a newer request asks for what the one in hand does, while that one can
+// still answer it (it hasn't failed, and isn't held as someone else's); a
+// repeat takes the answer of the one in hand, and nothing is sent again.
+export type RequestArrival = "stale" | "duplicate" | "conflict" | "supersedes" | "repeats" | "first";
 
-export function requestArrival(current: {generation: number; requestId: string} | null, generation: number, requestId: string, same: boolean): RequestArrival {
+export function requestArrival(current: {generation: number; requestId: string} | null, generation: number, requestId: string, same: boolean,
+  repeats = false): RequestArrival {
   if (!current) return "first";
   if (generation < current.generation) return "stale";
   if (generation === current.generation) return current.requestId === requestId && same ? "duplicate" : "conflict";
-  return "supersedes";
+  return repeats ? "repeats" : "supersedes";
+}
+
+// What a controller says of a request, in the one shape every controller
+// shares (msg.answer): accepted while it's in progress; then, once, done,
+// superseded, failed or rejected. A repeat gets the answer of the request
+// it repeats. reason: a short code, or null; generation: the controller's,
+// or null when it never took the request.
+export type AnswerOutcome = "accepted" | "done" | "superseded" | "failed" | "rejected";
+
+export interface RequestAnswer {
+  requestId: string;
+  outcome: AnswerOutcome;
+  reason: string | null;
+  generation: number | null;
+  at: string;
+}
+
+// Whether an outcome is the request's last word.
+export function isFinal(outcome: AnswerOutcome): boolean {
+  return outcome !== "accepted";
 }
 
 // A new request taken: the loop starts again.

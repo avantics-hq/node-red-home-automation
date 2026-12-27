@@ -3,6 +3,7 @@
 // The theatre activity controller's state: what was asked for, what each
 // target last reported, its metrics, and the snapshot it publishes.
 
+import type {AnswerOutcome} from "./request-core";
 import type {TargetStatus} from "./target-state";
 import {TARGETS, publishedActivities, type ActivityProfiles, type PublishedActivity, type TheatreTarget} from "./theatre-profiles";
 
@@ -32,7 +33,17 @@ export interface TheatreDesired {
   // Recovered from what the devices showed (after a restart, or a probe),
   // not requested: not a transition, so never timed or counted by the SLO.
   recovered?: true;
+  // Its final answer (lib/request-core.ts RequestAnswer), given once: null
+  // until then. Absent: none is owed, so none is given (a recovered
+  // activity, which nobody asked for).
+  answer?: {outcome: AnswerOutcome; reason: string | null} | null;
+  // Repeats of it (requestIds) still in progress: each gets its final answer
+  // with it, or with the transition's next ready, failure or override.
+  joined?: string[];
 }
+
+// The most repeats a request in progress holds; another is rejected.
+export const JOINED_MAX = 8;
 
 export interface TargetFailure {
   operation?: string | null;
@@ -69,6 +80,9 @@ export interface TheatreTargetMetrics {
 
 export interface TheatreMetrics {
   requests: number;
+  // Requests for the activity already desired, answered as that request is,
+  // with nothing sent again.
+  repeated: number;
   ready: number;
   failed: number;
   superseded: number;
@@ -186,6 +200,7 @@ function targetMetrics(
 function createMetrics(saved: Partial<TheatreMetrics> = {}): TheatreMetrics {
   return {
     requests: count(saved.requests),
+    repeated: count(saved.repeated),
     ready: count(saved.ready),
     failed: count(saved.failed),
     superseded: count(saved.superseded),
@@ -206,7 +221,9 @@ export function createTheatreState(
 ): TheatreState {
   const savedDesired = saved.desired && typeof saved.desired === "object" ? saved.desired : null;
   const desired = savedDesired && Object.hasOwn(activityProfiles, savedDesired.activity)
-    ? {...savedDesired}
+    ? {...savedDesired, ...(Array.isArray(savedDesired.joined)
+      ? {joined: savedDesired.joined.filter((id): id is string => typeof id === "string").slice(0, JOINED_MAX)}
+      : {})}
     : null;
   return {
     desired,

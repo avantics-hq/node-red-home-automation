@@ -25,6 +25,8 @@ export type TheatreTopicName =
   | "slo/breach"
   // Each activity's display, source and AVR source: the activity select's attributes.
   | "profiles"
+  // The newest request's answer (lib/request-core.ts RequestAnswer, with its activity).
+  | "last-request"
   | `health/${TheatreTarget}`;
 
 // The one place a theatre topic is named, for discovery and state alike.
@@ -73,6 +75,18 @@ function theatreEntries(config: TheatreDiscoveryConfig) {
         options: config.activities,
         json_attributes_topic: theatreTopic(baseTopic, "profiles"),
         optimistic: false,
+        device: controllerDevice
+      }
+    },
+    {
+      component: "sensor",
+      entity: `theatre_last_request`,
+      payload: {
+        name: "Last request",
+        icon: "mdi:message-reply-text-outline",
+        state_topic: theatreTopic(baseTopic, "last-request"),
+        value_template: "{{ value_json.outcome if value_json else none }}",
+        json_attributes_topic: theatreTopic(baseTopic, "last-request"),
         device: controllerDevice
       }
     },

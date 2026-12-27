@@ -11,13 +11,15 @@ import {normaliseTheatreSloConfig, type TheatreSloAssessment, type TheatreSloCon
 import {
   asTheatreSnapshot,
   createTheatreRequestState,
+  takeTheatreAnswer,
   takeTheatreRequest,
   takeTheatreSnapshot,
   type ContractRequest,
   type TheatreRequestState,
   type TheatreStateSnapshot
 } from "./theatre-requests";
-import type {TraceEntry} from "./bounded-trace";
+import {refusal, type TraceEntry} from "./bounded-trace";
+import {isFinal, type AnswerOutcome, type RequestAnswer} from "./request-core";
 import {OFFLINE, ONLINE, discoveryPrefixSetting, type IdScheme} from "./ha-discovery";
 import {homeTopic, IDENTIFIER, publishingArea} from "./topic-names";
 
@@ -27,6 +29,8 @@ export type TheatreStateContractState = TheatreRequestState & {
   // Each retained state topic's payload as last published, without its
   // time-only fields: a topic is published again only when this changes.
   published: Record<string, string>;
+  // The request whose answer Last request shows.
+  answered: string | null;
 };
 
 export interface TheatreStateContractConfig {
@@ -54,7 +58,25 @@ export interface TheatreStateContractMessage {
   payload?: unknown;
   retain?: boolean;
   theatre?: TheatreStateSnapshot | Record<string, unknown>;
+  // The activity controller's answer to a request (msg.theatre.kind "answer").
+  answer?: unknown;
   theatreStateContract?: {kind: "startup"};
+}
+
+const OUTCOMES: readonly AnswerOutcome[] = ["accepted", "done", "superseded", "failed", "rejected"];
+
+// An answer as the controller sends it, checked; null if it isn't one.
+function asAnswer(value: unknown): RequestAnswer | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const answer = value as Partial<RequestAnswer>;
+  if (typeof answer.requestId !== "string" || !OUTCOMES.includes(answer.outcome as AnswerOutcome)) return null;
+  return {
+    requestId: answer.requestId,
+    outcome: answer.outcome!,
+    reason: typeof answer.reason === "string" ? answer.reason : null,
+    generation: Number.isInteger(answer.generation) ? answer.generation! : null,
+    at: typeof answer.at === "string" ? answer.at : new Date(0).toISOString()
+  };
 }
 
 function isRequest(theatre: unknown): boolean {
@@ -178,6 +200,7 @@ const STATE_TOPICS: Array<[TheatreTopicName, (event: TheatreStateSnapshot, slo: 
     driftEvents: 0,
     recoveriesAdopted: 0,
     recoveriesUnknown: 0,
+    repeated: 0,
     lastTransitionMs: null,
     maxTransitionMs: null,
     lastOutcome: null,
@@ -263,8 +286,22 @@ export function theatreRetainedTopics(config: TheatreStateContractConfig): strin
   return [
     ...discovery,
     theatreTopic(config.baseTopic, "availability"),
-    ...STATE_TOPICS.map(([name]) => theatreTopic(config.baseTopic, name))
+    ...STATE_TOPICS.map(([name]) => theatreTopic(config.baseTopic, name)),
+    theatreTopic(config.baseTopic, "last-request")
   ];
+}
+
+// Last request: the newest request's answer. A final answer for an older
+// request (superseded, as a newer one is accepted) doesn't replace it.
+function answerPublications(
+  state: TheatreStateContractState,
+  answer: RequestAnswer,
+  activity: string | null,
+  config: TheatreStateContractConfig
+): ContractPublication[] {
+  if (answer.outcome === "superseded" && state.answered !== null && state.answered !== answer.requestId) return [];
+  state.answered = answer.requestId;
+  return changed(state, [publication(theatreTopic(config.baseTopic, "last-request"), {...answer, activity})]);
 }
 
 // What the contract publishes as the flows start and as it stops: with
@@ -294,7 +331,8 @@ export function transitionTheatreStateContract(
   const config = normaliseStateContractConfig(suppliedConfig);
   const state: TheatreStateContractState = {
     ...createTheatreRequestState(saved),
-    published: saved?.published && typeof saved.published === "object" && !Array.isArray(saved.published) ? {...saved.published} : {}
+    published: saved?.published && typeof saved.published === "object" && !Array.isArray(saved.published) ? {...saved.published} : {},
+    answered: typeof saved?.answered === "string" ? saved.answered : null
   };
   const now = nowValue instanceof Date ? nowValue : new Date(nowValue);
   if (!Number.isFinite(now.getTime())) throw new Error("now must be a valid date");
@@ -328,14 +366,38 @@ export function transitionTheatreStateContract(
     } else {
       const payload = native ? msg.theatre as Record<string, unknown> : parsePayload(msg.payload);
       const outcome = takeTheatreRequest(state, payload, config.activities, now);
-      const request = state.lastRequest!;
-      requests.push({theatre: {kind: "intent", ...request}});
-      if (outcome === "duplicate") {
-        trace("request", "duplicate", null, {requestId: request.requestId, generation: request.generation});
+      if (typeof outcome === "object") {
+        // Not passed on: rejected, on Last request, and said.
+        const requestId = String(payload.requestId);
+        const activity = typeof payload.activity === "string" ? payload.activity : null;
+        publications.push(...answerPublications(state,
+          {requestId, outcome: "rejected", reason: outcome.rejected, generation: null, at: now.toISOString()}, activity, config));
+        traces.push(refusal("request", outcome.rejected,
+          {warning: `theatre request ${requestId}: ${outcome.words}; rejected`, note: "request rejected"}, {requestId}));
       } else {
-        trace("request", "accepted", null, {requestId: request.requestId, generation: state.generation, activity: request.activity});
+        const request = state.lastRequest!;
+        requests.push({theatre: {kind: "intent", ...request}});
+        if (outcome === "duplicate") {
+          trace("request", "duplicate", null, {requestId: request.requestId, generation: request.generation});
+        } else {
+          trace("request", outcome, null, {requestId: request.requestId, generation: request.generation, activity: request.activity});
+        }
+        // A repeat publishes nothing ahead of the controller: its answer and
+        // its next snapshot say what became of it.
+        if (outcome !== "repeat") publications.push(...changed(state, requestPublications(request, config)));
       }
-      publications.push(...changed(state, requestPublications(request, config)));
+    }
+  } else if (msg.theatre && typeof msg.theatre === "object" && msg.theatre.kind === "answer") {
+    const answer = asAnswer(msg.answer);
+    if (!answer) {
+      trace("answer", "ignored", "not-an-answer");
+    } else {
+      takeTheatreAnswer(state, answer.requestId);
+      const {activity} = msg.theatre as {activity?: unknown};
+      const published = answerPublications(state, answer, typeof activity === "string" ? activity : null, config);
+      publications.push(...published);
+      trace("answer", published.length ? "published" : "unchanged", null,
+        {requestId: answer.requestId, outcome: answer.outcome, final: isFinal(answer.outcome)});
     }
   } else if (msg.theatre && typeof msg.theatre === "object" && msg.theatre.kind === "state") {
     const event = asTheatreSnapshot(msg.theatre);
