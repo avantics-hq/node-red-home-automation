@@ -8,6 +8,7 @@
 <section id="supported"><h2>Supported versions</h2>
 <p>The package needs Node-RED 5.0.0 or newer, and Node.js 22.9 or newer, as Node-RED 5 does. Releases 6.0.0 to 6.3.0 asked for Node.js 24.</p>
 <div class="table-wrap" role="region" aria-label="Supported versions; scroll horizontally on a phone" tabindex="0"><table><caption>Supported versions</caption><thead><tr><th scope="col">Package</th><th scope="col">Node-RED</th><th scope="col">Node.js</th></tr></thead><tbody>
+<tr><td>10.x</td><td>5.0.0 or newer</td><td>22.9 or newer</td></tr>
 <tr><td>9.x</td><td>5.0.0 or newer</td><td>22.9 or newer</td></tr>
 <tr><td>8.x</td><td>5.0.0 or newer</td><td>22.9 or newer</td></tr>
 <tr><td>7.x</td><td>5.0.0 or newer</td><td>22.9 or newer</td></tr>
@@ -34,9 +35,9 @@
 <div class="code-block"><div class="code-label"><span>Terminal · from your Node-RED user directory</span></div><pre><code>npm install @avantics/node-red-home-automation@&lt;version&gt;</code></pre></div>
 <p>Each <a href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub Release</a> also attaches the package tarball and its SHA-256 checksum, which <strong>Manage palette → Install → Upload module</strong> accepts.</p>
 </section>
-<section id="v9"><h2>Version 9</h2>
-<h3>Next: 9.2</h3>
-<p><strong>Changed (breaking):</strong> the heating node no longer takes a room temperature from another sensor (a readings contract temperature, such as an Awair Element’s, wired into it). A receiver heats on its own thermostat, and nothing in Node-RED can give it another reading, so the node now goes by the receiver’s own room temperature for everything: <strong>Room temperature</strong> (<code>home/&lt;area&gt;/heating/room-temperature/state</code>), the warm-up rate, and frost protection, which judged the sensor first. A sensor still wired in isn’t used: <code>room sensor not used</code> on the node’s status, with a warning once per deploy. Its readings on output 1 no longer carry <code>roomTemperatureC</code>, <code>roomObservedAt</code> or <code>roomAvailable</code>. The shipped Heating receiver example no longer wires an Awair into it. Without a sensor wired, nothing changes.</p>
+<section id="v10"><h2>Version 10</h2>
+<h3>10.0: routines, answers on the request’s message, and the heating room sensor removed</h3>
+<p><strong>Changed (breaking):</strong> the heating node no longer takes a room temperature from another sensor (a readings contract temperature, such as an Awair Element’s, wired into it). A receiver heats on its own thermostat, and nothing in Node-RED can give it another reading, so the node now goes by the receiver’s own room temperature for everything: <strong>Room temperature</strong> (<code>home/&lt;area&gt;/heating/room-temperature/state</code>), the warm-up rate, and frost protection, which judged the sensor first. A sensor still wired in isn’t used: <code>room sensor not used</code> on the node’s status, with a warning once per deploy. Its readings on output 1 no longer carry <code>roomTemperatureC</code>, <code>roomObservedAt</code> or <code>roomAvailable</code>. The shipped Heating receiver example no longer wires an Awair into it. Without a sensor wired, nothing changes. See <a href="#upgrade-10">When you upgrade from 9.x</a>.</p>
 <ul>
 <li><strong>Added: the routine node.</strong> A named list of requests, such as <em>Good night</em>, sent once each time it runs: to room lighting, circadian lighting, scenes, covers, cover groups and the theatre, one output per controller, each request under the run’s ID. It waits for nothing and holds nothing; conditions go on its wires as switch nodes. With publishing on, a Run button and a Last run sensor in Home Assistant. See the <a href="node-routine.html">routine page</a> and the Routine example.</li>
 <li><strong>Added: the cover group answers requests.</strong> A request with <code>msg.coverRequestId</code>, as a cover takes it, is answered under that ID on the group’s output 1, in the shared shape (<code>msg.answer</code>): <code>accepted</code> as it goes out, then <code>done</code> when every member is done, <code>superseded</code> when a newer request to the group replaced it, else <code>failed</code> with reason <code>partial</code> or <code>none-confirmed</code>. Each member gets <code>&lt;id&gt;:&lt;member&gt;</code>. Without one it works as before; its group result is unchanged. See the <a href="node-cover-group.html#outputs">cover group page</a>.</li>
@@ -45,14 +46,18 @@
 <li><strong>Added: a request’s final answer goes out on the request’s own message.</strong> The theatre activity controller, cover controller, cover group, room lighting controller, circadian lighting policy and scene send <code>done</code>, <code>superseded</code>, <code>failed</code> or <code>rejected</code> on the message that asked, with <code>msg.answer</code> set and everything the caller put there kept, so Node-RED’s own <strong>link call</strong> can wait on any of them through a switch and a <strong>link out</strong> set to return; the theatre state contract passes a flow’s request message on to its controller. <code>accepted</code> still goes out on a new message. The messages are kept in memory, at most 64 per controller: after a redeploy a waiting request’s answer goes out on a new message, and its link call times out. See <a href="contract-theatre-mqtt.html#link-call">Waiting with link call</a>.</li>
 <li><strong>Added: a routine can report its requests’ answers.</strong> With its new <strong>Report answers</strong> setting on (off by default), each request carries a return to the routine, as link call’s do, so a controller’s final answer comes back through a switch and a link out set to return, wired once per controller. <strong>Last run</strong> gains <code>outcome</code>, such as <code>done 14/15 · 1 sent</code>, and each request’s outcome and reason as attributes, and the status shows the same. It only reports: nothing waits, and a request whose answer never comes back stays <code>sent</code>. See the <a href="node-routine.html#report">routine page</a>.</li>
 </ul>
-<h3 id="upgrade-9-2">When you upgrade to 9.2 with a room sensor wired into the heating node</h3>
+<h3 id="upgrade-10">When you upgrade from 9.x</h3>
+<p>Only with a room sensor wired into the heating node:</p>
 <ul>
 <li><strong>Remove the wire.</strong> The sensor’s readings aren’t used; until it’s removed the node says <code>room sensor not used</code>. The sensor’s node keeps working for anything else it feeds.</li>
 <li><strong>Room temperature changes.</strong> It is now the receiver’s own, the temperature its thermostat heats to, so it moves by however far the two differ, and its history in Home Assistant shows a step at the upgrade. Its entity and topic are unchanged.</li>
 <li><strong>The warm-up rate is the receiver’s.</strong> The rate learned from the sensor is dropped as the node starts; the one the node has learned from the receiver’s readings all along takes its place.</li>
 <li><strong>Frost protection judges the receiver’s temperature.</strong> Check <strong>Frost below</strong> against the receiver’s reading rather than the sensor’s.</li>
 <li><strong>A flow that read <code>roomTemperatureC</code></strong> from the heating node’s output: take it from the sensor’s own node instead.</li>
+<li><strong>Nothing else to change.</strong> Everything else in 10.0 is added, or off until you choose it, such as a routine’s <strong>Report answers</strong>.</li>
 </ul>
+</section>
+<section id="v9"><h2>Version 9</h2>
 <h3>9.1.0: answers for routines, quiet repeats, and the held-light fix</h3>
 <ul>
 <li><strong>Fixed: a light held off by a scene or activity could lose that hold to a routine report.</strong> A light that reported off again, as some devices do every few seconds and a broker does after a reconnect, was handed back to the room, so motion or the circadian style could then switch it on mid-scene. Now only a report that its power changed counts as a person’s change.</li>

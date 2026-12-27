@@ -371,7 +371,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       // compat: heating-room-sensor
       // A reading from another device node (msg.source, such as a room
       // temperature or its availability), which a heating node took as its
-      // room temperature before 9.2: not used, and said once per deploy.
+      // room temperature before 10.0: not used, and said once per deploy.
       function refuseRoomSensor(msg: InputMessage): boolean {
         if (!spec.watchTemperature || msg.heating !== undefined || msg.source === undefined) return false;
         tell("room-sensor-removed", "a heating node no longer takes a room temperature from another sensor: it goes by the receiver's own, " +
@@ -503,7 +503,7 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
       }
       // compat: heating-room-sensor
       // A room sensor's last reading and the warm-up learned from it, which a
-      // heating node kept before 9.2: dropped as it starts, never used.
+      // heating node kept before 10.0: dropped as it starts, never used.
       const kept = saved() as Record<string, unknown>;
       if (spec.watchTemperature && ("room" in kept || "warmupRoom" in kept)) {
         runReducer(node, trace, (state: Record<string, unknown> | undefined) => {
