@@ -722,9 +722,9 @@ test("circadian node: a style once the flows start and every interval, with its 
   assert.deepEqual(Object.keys(styles()[0]!.values as object), ["brightnessPct", "colorTempKelvin"]);
   assert.ok(published().some(({topic, payload}) => topic === "home/den/circadian/availability" && payload === "online"));
   const config = published().filter(({topic}) => topic.endsWith("/config"));
-  // Its own four entities only: no room's entries cleared.
+  // Its own five entities only (with its Last request): no room's entries cleared.
   assert.ok(config.every(({payload}) => payload !== ""));
-  assert.equal(config.length, 4);
+  assert.equal(config.length, 5);
   assert.ok(config.slice(8).every(({topic, payload}) => topic.includes("nrha_c1_") && payload !== ""));
   t.mock.timers.tick(60_000);
   assert.equal(styles().length, 2, "one per interval");
@@ -740,6 +740,11 @@ test("circadian node: a style once the flows start and every interval, with its 
   const sentFrom = node.sent.length;
   broker.deliver("home/den/circadian/set", "OFF");
   const off = node.sent.slice(sentFrom) as Out[];
+  // Answered on output 2 and as Last request, under an ID named for Home Assistant.
+  const offAnswer = (off[0]?.[1] as {lighting?: {kind: string}; answer?: {requestId: string; outcome: string}} | null);
+  assert.deepEqual([offAnswer?.lighting?.kind, offAnswer?.answer?.requestId.startsWith("ha-"), offAnswer?.answer?.outcome], ["answer", true, "done"]);
+  const lastRequest = published(from).find(({topic}) => topic === "home/den/circadian/last-request");
+  assert.equal((JSON.parse(lastRequest!.payload) as {requestId: string}).requestId, offAnswer?.answer?.requestId);
   // Its daytime style, at its default 100 % and 6500 K (#242).
   const daytime = off.map((out) => (out[0] as {lighting?: {values: {brightnessPct: number; colorTempKelvin: number}}} | null)?.lighting?.values).filter((v) => v !== undefined);
   assert.deepEqual(daytime.map((values) => [values!.brightnessPct, Math.round(values!.colorTempKelvin)]), [[100, 6500]]);
@@ -751,9 +756,16 @@ test("circadian node: a style once the flows start and every interval, with its 
   assert.match(String(node.warnings.at(-1)), /circadian's enabled takes only true or false: "on" was refused/);
   assert.deepEqual(node.statuses.at(-1), {fill: "yellow", shape: "ring", text: "refused circadian \"on\": send true or false"});
 
-  // On again: rooms take back what a person set.
+  // On again: rooms take back what a person set. A flow's request without an ID isn't answered.
   const on = await receive<Out>(node, {lighting: {kind: "circadian", enabled: true}});
   assert.equal((on[0]![0] as {lighting: {takeBack?: boolean}}).lighting.takeBack, true);
+  assert.equal(on[0]![1], null);
+  // With one, it is, on output 2 and as Last request.
+  from = broker.published.length;
+  const asked = await receive<Out>(node, {lighting: {kind: "sleep", enabled: true, requestId: "good-night-1"}});
+  assert.deepEqual((asked[0]![1] as {answer?: Record<string, unknown>}).answer, {requestId: "good-night-1", outcome: "done", reason: null, generation: null,
+    at: new Date().toISOString()});
+  assert.ok(published(from).some(({topic, payload}) => topic === "home/den/circadian/last-request" && payload.includes("good-night-1")));
 });
 
 // Each node that announces itself as its Broker connects, with publishing on,

@@ -5,6 +5,7 @@ import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {scheduledLighting} from "../lib/circadian";
 import {createCircadianState, styleMessage, transitionCircadian, type CircadianConfig, type CircadianEvent, type CircadianState} from "../lib/circadian-policy";
 import {
+  circadianAnswerOutputs,
   circadianInbound,
   circadianRetainedTopics,
   circadianSwitchTopic,
@@ -18,6 +19,7 @@ import {resolveSchedule} from "../lib/circadian-schedule";
 import {discoveryPrefixSetting} from "../lib/ha-discovery";
 import type {LightLevels} from "../lib/light-styling";
 import {publishesState} from "../lib/publishing-node";
+import {showsAnswer} from "../lib/request-core";
 import {booleanSetting, numberSetting, optionalBooleanSetting, textSetting} from "../lib/settings";
 import {areaId, publishingArea} from "../lib/topic-names";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, wasDeleted, whenFlowsStarted, type Send, type InputMessage} from "./adapter";
@@ -58,6 +60,9 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
     const node = this;
     const context = node.context();
     let tickTimer: ReturnType<typeof setInterval> | undefined;
+    // Home Assistant's requests, numbered; the request Last request shows.
+    let haRequests = 0;
+    let shownAnswer: string | null = null;
 
     // A schedule that is set but not running, as when it was deleted: the
     // policy keeps to its own times and says so.
@@ -152,10 +157,19 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
           const decided = transitionCircadian(saved, event, policyConfig, now);
           return {...decided, traces: [...inboundTraces, ...decided.traces]};
         });
-      if (result.style) send([{payload: undefined, lighting: result.style}]);
+      // Styles on output 1, then its answer to a request on output 2.
+      if (result.style || result.answer) {
+        send([result.style ? {payload: undefined, lighting: result.style} : null,
+          result.answer ? {payload: undefined, lighting: {kind: "answer", area: publishing.area}, answer: result.answer} : null]);
+      }
       // Published whenever it changes, and in answer to a set, so Home
       // Assistant shows what is in use.
       if (result.stateChanged || fromSetTopic) lifecycle.publish(send, circadianStateOutputs(publishing, result.state));
+      // The newest request's answer, as Last request.
+      if (result.answer && showsAnswer(shownAnswer, result.answer)) {
+        shownAnswer = result.answer.requestId;
+        lifecycle.publish(send, circadianAnswerOutputs(publishing, result.answer));
+      }
       updateStatus(result.status);
       showRefused(result.traces);
       return result;
@@ -188,7 +202,9 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       // sends the same shapes the room controller took before 6.0.
       const inbound = circadianInbound(msg, publishing);
       if (inbound) {
-        process(inbound.event, send, inbound.traces, true);
+        // Home Assistant's sets carry no request ID: each is named for it.
+        const event = inbound.event.kind === "ignored" ? inbound.event : {...inbound.event, requestId: `ha-${Date.now()}-${++haRequests}`};
+        process(event, send, inbound.traces, true);
       } else {
         process(lighting ?? {kind: undefined}, send);
       }
