@@ -78,6 +78,18 @@ const registerCoverGroup: NodeInitializer = (RED) => {
         return;
       }
       const theatre = objectField<{kind?: string; requestId?: string; status?: string; classification?: string; failure?: {reason?: string}}>(msg, "theatre");
+      // A member's final answer (msg.answer): it answers a request it took as
+      // a repeat of the one in hand, whose target state names that one.
+      const answer = objectField<{requestId?: unknown; outcome?: unknown; reason?: unknown}>(msg, "answer");
+      if (theatre?.kind === "answer" && answer && typeof answer.requestId === "string" && answer.outcome !== "accepted") {
+        const reason = typeof answer.reason === "string" ? answer.reason : null;
+        const status = answer.outcome === "done" ? "ready"
+          : answer.outcome === "failed" && reason === "manual_override" ? "manual_override"
+          : answer.outcome === "rejected" && reason === "unavailable" ? "unavailable"
+          : "failed";
+        process({kind: "member", requestId: answer.requestId, status, reason}, send);
+        return;
+      }
       // A member's answer, from its cover node's second output. Anything else
       // a cover node sends (other state, its moving signal) is not a request.
       if (theatre?.kind === "target_state" && typeof theatre.requestId === "string") {

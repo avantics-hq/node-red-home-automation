@@ -133,7 +133,8 @@
   <dl class="message-properties">
     <dt>payload</dt><dd><code>"open"</code>, <code>"close"</code> or <code>"stop"</code>; a position from 0 to 100;
       or the name of one of the <b>Presets</b>. A position the cover is already at, and still, is confirmed without
-      a command.</dd>
+      a command. A repeat of the request in hand (the same position, the same open or close, or another stop) sends
+      nothing again and gets that request's answer.</dd>
     <dt>stopIfMoving <span class="property-type">boolean</span></dt><dd><code>true</code> for a button: if the
       cover is moving (as it reports, or while a move is unconfirmed), it stops; otherwise it does the request, such
       as <code>"open"</code>.</dd>
@@ -157,7 +158,14 @@
       <code>observe</code> (read the cover now). Wire them to a device adapter, such as the zigbee2mqtt cover or
       shelly cover node, as the example flows do.</li>
     <li>State and results: <code>msg.theatre = {kind: "target_state", target: "cover", status, details}</code>, with
-      the confirmed and observed positions and any failure or manual override.</li>
+      the confirmed and observed positions and any failure or manual override. After it, the cover answers each
+      request: <code>msg.theatre = {kind: "answer", target: "cover"}</code> with <code>msg.answer = {requestId,
+      outcome, reason, generation, at}</code>, <code>accepted</code> while it moves, then once <code>done</code>,
+      <code>superseded</code>, <code>failed</code> or <code>rejected</code> (<code>unavailable</code>,
+      <code>manual-hold</code>, <code>stale-generation</code>, <code>generation-conflict</code>,
+      <code>join-limit</code>, or a request it can't read, which is also said). A repeat of the request in hand takes
+      its answer: <code>done</code> at once while it is confirmed, else with it; up to 8 wait on one request. After a
+      failure or a person's move, the same position is a new request.</li>
     <li>Whether the cover is moving, <code>msg.payload</code> <code>true</code> or <code>false</code> with
       <code>topic</code> <code>moving</code>, sent when it changes: from the cover's own motion reports, or, for a
       device without them, while a move is unconfirmed. Wire it to other policies that should react. To pause
@@ -181,14 +189,16 @@
     (<code>home/&lt;area&gt;/cover/&lt;name&gt;/…</code>), such as their state coming back through a wildcard
     subscription, is ignored, with a trace. Nothing commands the device through Home Assistant. With
     <i>MQTT state and Home Assistant discovery</i>, a cover entity named by <b>Name in topics</b>, with open, close and stop, and
-    for a position cover also its position and set position.</p>
+    for a position cover also its position and set position. It also publishes the newest request's answer on <code>…/last-request</code>, its <b>last request</b> sensor; Home Assistant's controls carry no request
+    ID, so each is named <code>ha-&lt;time&gt;-&lt;n&gt;</code>.</p>
   <h3>Open, close and stop only</h3>
   <p>For a motor with no reliable position, set <b>Cover</b> to <i>Open, close and stop only</i>. It takes
     <code>"open"</code>, <code>"close"</code> and <code>"stop"</code> (positions and presets are ignored), and sends
     <code>open</code>, <code>close</code>, <code>stop</code> or <code>observe</code>. Its state is open, closed,
     stopped (partway) or unknown, from what it reports in
     <code>msg.cover = {kind: "observed", motion, state, observedAt}</code>, where <code>state</code> is an end state
-    (<code>open</code> or <code>closed</code>) if the device reports one:</p>
+    (<code>open</code> or <code>closed</code>) if the device reports one (it answers its requests as above; a move
+    judged by travel time is <code>done</code> with reason <code>travel-time</code>):</p>
   <ul>
     <li>A reported end state confirms a move.</li>
     <li>Without one, a move it reported making the right way, that stopped after at least the <b>Full travel

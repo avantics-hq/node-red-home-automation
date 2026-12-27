@@ -8,8 +8,19 @@
 // judged from travel time. Nothing else is assumed: a cover that reports
 // nothing is "unconfirmed", not ready.
 
+import {refusal} from "./bounded-trace";
 import {applyCoverAvailability} from "./cover-availability";
-import type {CoverMotion} from "./cover-controller";
+import type {CoverAnswerEvent, CoverMotion} from "./cover-controller";
+import {
+  answerSoFar,
+  joinRequest,
+  requestAnswer,
+  requestArrival,
+  savedJoined,
+  settleRequest,
+  type AnsweredRequest,
+  type AnswerOutcome
+} from "./request-core";
 import {boundObservedAt, isOutOfOrder, parseObservedAt} from "./observation-time";
 import {numberSetting} from "./settings";
 import {targetStateEvent, type TargetStateEvent, type TargetStatus} from "./target-state";
@@ -37,7 +48,8 @@ export function normaliseOpenCloseConfig(config: Partial<Record<keyof OpenCloseC
 }
 
 export interface OpenCloseState {
-  desired: {requestId: string; generation: number; operation: "open" | "close" | "stop"; source: string | null} | null;
+  // With its answer and the repeats waiting on it (lib/request-core.ts AnsweredRequest).
+  desired: (AnsweredRequest & {operation: "open" | "close" | "stop"; source: string | null}) | null;
   generation: number;
   phase: string;
   position: OpenClosePosition;
@@ -80,7 +92,9 @@ export interface OpenCloseCommand {
 
 function initialState(saved: Partial<OpenCloseState> = {}): OpenCloseState {
   return {
-    desired: saved.desired && typeof saved.desired === "object" ? {...saved.desired} : null,
+    desired: saved.desired && typeof saved.desired === "object"
+      ? {...saved.desired, ...(savedJoined(saved.desired.joined) ? {joined: savedJoined(saved.desired.joined)} : {})}
+      : null,
     generation: Number.isInteger(saved.generation) && (saved.generation ?? -1) >= 0 ? saved.generation! : 0,
     phase: typeof saved.phase === "string" ? saved.phase : "idle",
     position: saved.position ?? "unknown",
@@ -114,9 +128,28 @@ export function transitionOpenCloseCover(
   const nowMs = now.getTime();
   const state = initialState(saved);
   const commands: OpenCloseCommand[] = [];
-  const traces: Array<{event: string; outcome: string; reason: string | null; details: Record<string, unknown>}> = [];
+  const answers: CoverAnswerEvent[] = [];
+  const traces: Array<{event: string; outcome: string; reason: string | null; details: Record<string, unknown>;
+    notice?: {warning: string; note: string}}> = [];
   const trace = (name: string, outcome: string, reason: string | null = null, details: Record<string, unknown> = {}) =>
     traces.push({event: name, outcome, reason, details});
+
+  // An answer to a request. generation: the one it was taken under; null,
+  // never taken.
+  function answer(requestId: string, outcome: AnswerOutcome, reason: string | null, generation: number | null) {
+    answers.push({theatre: {kind: "answer", target: "cover"}, answer: requestAnswer(requestId, outcome, reason, generation, now.toISOString())});
+  }
+
+  // The request in hand's final answer, once, and its repeats' with it.
+  function finish(outcome: AnswerOutcome, reason: string | null) {
+    if (!state.desired) return;
+    for (const given of settleRequest(state.desired, outcome, reason, now.toISOString())) {
+      answers.push({theatre: {kind: "answer", target: "cover"}, answer: given});
+    }
+  }
+
+  // Judged done from travel time, not a reported end: said in its reason.
+  const doneReason = () => (state.evidence === "travel-time" ? "travel-time" : null);
 
   function issue(operation: OpenCloseOperation, attempt: number) {
     commands.push({operation, requestId: state.desired?.requestId ?? null, generation: state.generation, attempt});
@@ -135,6 +168,7 @@ export function transitionOpenCloseCover(
     state.classification = null;
     state.phase = "ready";
     trace("cover", "ready", reason, {position, evidence});
+    finish("done", doneReason());
   }
 
   function latchManual(reason: string, position: OpenClosePosition) {
@@ -144,6 +178,7 @@ export function transitionOpenCloseCover(
     state.classification = "manual_override";
     state.phase = "manual_override";
     trace("cover", "manual_override", reason, {position});
+    finish("failed", "manual_override");
   }
 
   // What it reported before is not trusted after a restart, or once it has
@@ -169,17 +204,57 @@ export function transitionOpenCloseCover(
 
   if (event.kind === "open" || event.kind === "close" || event.kind === "stop") {
     if (typeof event.requestId !== "string" || !event.requestId) throw new Error("cover requestId is required");
-    if (!Number.isInteger(event.generation) || event.generation < 1) throw new Error("cover generation must be a positive integer");
+    const desired = state.desired;
+    // A repeat: the operation the request in hand asks for, while it can
+    // still answer it: ready or in progress, not failed, unconfirmed nor held
+    // as someone else's.
+    const answerable = ["moving", "stopping", "confirming", "ready"].includes(state.phase);
+    const arrival = Number.isInteger(event.generation) && event.generation >= 1
+      ? requestArrival(desired ? {generation: state.generation, requestId: desired.requestId} : null, event.generation, event.requestId, true,
+        desired?.operation === event.kind && answerable)
+      : null;
     if (!state.available) {
       rejected.push({requestId: event.requestId, generation: event.generation, operation: event.kind, reason: "unavailable"});
+      answer(event.requestId, "rejected", "unavailable", null);
       trace("intent", "rejected", "unavailable", {kind: event.kind});
     } else if (event.respectManual === true && state.classification === "manual_override") {
       rejected.push({requestId: event.requestId, generation: event.generation, operation: event.kind, reason: "manual-hold"});
+      answer(event.requestId, "rejected", "manual-hold", null);
       trace("intent", "rejected", "manual-hold", {kind: event.kind});
-    } else if (event.generation <= state.generation && state.desired) {
-      trace("intent", "ignored", event.generation === state.generation ? "duplicate" : "stale-generation");
+    } else if (arrival === null) {
+      // Not one it can read: rejected, and said.
+      answer(event.requestId, "rejected", "invalid-generation", null);
+      traces.push(refusal("intent", "invalid-generation",
+        {warning: `cover request ${event.requestId}: its generation must be a positive integer; rejected`, note: "request rejected"},
+        {requestId: event.requestId}));
+    } else if (arrival === "duplicate") {
+      // The same request again: its answer so far, said again.
+      trace("intent", "ignored", "duplicate");
+      const said = answerSoFar(desired!, state.phase, doneReason(), state.failure?.reason ?? null);
+      answer(event.requestId, said.outcome, said.reason, state.generation);
+    } else if (arrival === "stale" || arrival === "conflict") {
+      const reason = arrival === "stale" ? "stale-generation" : "generation-conflict";
+      answer(event.requestId, "rejected", reason, null);
+      trace("intent", arrival === "stale" ? "ignored" : "rejected", reason);
+    } else if (arrival === "repeats") {
+      // Nothing sent and no new generation: the request in hand's answer,
+      // done now while ready, else accepted and its final answer with it.
+      if (state.phase === "ready") {
+        const done = answerSoFar(desired!, state.phase, doneReason(), null);
+        answer(event.requestId, done.outcome, done.reason, desired!.generation);
+        trace("intent", "repeat", "ready", {requestId: event.requestId, of: desired!.requestId});
+      } else if (joinRequest(desired!, event.requestId) === "full") {
+        answer(event.requestId, "rejected", "join-limit", null);
+        trace("intent", "rejected", "join-limit", {requestId: event.requestId, of: desired!.requestId});
+      } else {
+        answer(event.requestId, "accepted", null, desired!.generation);
+        trace("intent", "repeat", "in-progress", {requestId: event.requestId, of: desired!.requestId, phase: state.phase});
+      }
     } else {
-      state.desired = {requestId: event.requestId, generation: event.generation, operation: event.kind, source: event.source ?? null};
+      // Superseded: the request in hand and its repeats are answered so.
+      finish("superseded", null);
+      state.desired = {requestId: event.requestId, generation: event.generation, operation: event.kind, source: event.source ?? null,
+        answer: null, joined: []};
       state.generation = event.generation;
       state.failure = null;
       state.classification = null;
@@ -188,6 +263,7 @@ export function transitionOpenCloseCover(
         settle(state.position, state.evidence, "already-there");
       } else {
         issue(event.kind, 1);
+        answer(event.requestId, "accepted", null, event.generation);
         trace("intent", "accepted", null, {kind: event.kind});
       }
     }
@@ -252,6 +328,7 @@ export function transitionOpenCloseCover(
         state.phase = pending.reported ? "failed" : "unconfirmed";
         state.failure = {reason: pending.reported ? "no-confirmation" : "no-reports", occurredAt: now.toISOString()};
         trace("cover", state.phase, state.failure.reason, {operation: pending.operation});
+        finish("failed", state.failure.reason);
       }
     }
   } else if (event.kind === "availability") {
@@ -273,6 +350,7 @@ export function transitionOpenCloseCover(
     state,
     commands,
     rejected,
+    answers,
     traces,
     status: {phase: state.phase, moving, text: `${state.position}${evidenceNote}: ${state.phase}`}
   };

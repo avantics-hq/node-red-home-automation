@@ -19,7 +19,7 @@ import {
   type TheatreStateSnapshot
 } from "./theatre-requests";
 import {refusal, type TraceEntry} from "./bounded-trace";
-import {isFinal, type AnswerOutcome, type RequestAnswer} from "./request-core";
+import {isFinal, showsAnswer, type AnswerOutcome, type RequestAnswer} from "./request-core";
 import {OFFLINE, ONLINE, discoveryPrefixSetting, type IdScheme} from "./ha-discovery";
 import {homeTopic, IDENTIFIER, publishingArea} from "./topic-names";
 
@@ -299,7 +299,7 @@ function answerPublications(
   activity: string | null,
   config: TheatreStateContractConfig
 ): ContractPublication[] {
-  if (answer.outcome === "superseded" && state.answered !== null && state.answered !== answer.requestId) return [];
+  if (!showsAnswer(state.answered, answer)) return [];
   state.answered = answer.requestId;
   return changed(state, [publication(theatreTopic(config.baseTopic, "last-request"), {...answer, activity})]);
 }

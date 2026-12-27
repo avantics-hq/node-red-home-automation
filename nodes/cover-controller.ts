@@ -4,6 +4,7 @@ import {topicRoot} from "./topic-root";
 import type {Node, NodeDef, NodeInitializer} from "node-red";
 import {COVER_TYPES, openCloseCover, positionCover, type CoverModel} from "../lib/cover-models";
 import {
+  coverAnswerOutputs,
   coverCommandTopic,
   coverInbound,
   coverSetPositionTopic,
@@ -15,6 +16,7 @@ import {
 } from "../lib/cover-publishing";
 import {coverPresets, coverRequest, type CoverPresets} from "../lib/cover-requests";
 import {ID_SCHEMES, discoveryPrefixSetting} from "../lib/ha-discovery";
+import {showsAnswer, type RequestAnswer} from "../lib/request-core";
 import {publishesState} from "../lib/publishing-node";
 import {optionalBooleanSetting, optionalChoiceSetting, textSetting} from "../lib/settings";
 import {targetStateEvent} from "../lib/target-state";
@@ -65,6 +67,8 @@ const registerCoverController: NodeInitializer = (RED) => {
     const context = node.context();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let requests = 0;
+    // The request whose answer Last request shows.
+    let shownAnswer: string | null = null;
 
     let model: CoverModel;
     let presets: CoverPresets;
@@ -150,6 +154,12 @@ const registerCoverController: NodeInitializer = (RED) => {
       // What Home Assistant shows, whenever it changes.
       const view = model.view(result.state);
       if (JSON.stringify(view) !== viewBefore) lifecycle.publish(send, coverStateOutputs(publishing, view));
+      // Each answer to the newest request, as Last request.
+      for (const entry of result.events as Array<{answer?: RequestAnswer}>) {
+        if (!entry.answer || !showsAnswer(shownAnswer, entry.answer)) continue;
+        shownAnswer = entry.answer.requestId;
+        lifecycle.publish(send, coverAnswerOutputs(publishing, entry.answer));
+      }
       const {phase, battery} = result.status;
       node.status({
         fill: phase === "failed" ? "red" : phase === "unavailable" || phase === "unconfirmed" ? "grey"
@@ -200,7 +210,8 @@ const registerCoverController: NodeInitializer = (RED) => {
       const request = coverRequest(
         {payload: msg.payload, respectManual: msg.respectManual, stopIfMoving: msg.stopIfMoving, source: msg.source},
         presets,
-        {requestId: callerId ?? `cover-${Date.now()}-${requests}`, generation: model.generation(current) + 1},
+        // Home Assistant's controls send no ID: each is named for it, as the theatre's select names its own.
+        {requestId: callerId ?? `${msg.source === "home-assistant" ? "ha" : "cover"}-${Date.now()}-${requests}`, generation: model.generation(current) + 1},
         model.moving(current)
       );
       const invalid = "invalid" in request ? request.invalid

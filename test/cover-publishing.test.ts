@@ -44,11 +44,13 @@ test("its state and position once it has reported, and its retained topics", () 
   assert.deepEqual(coverStateOutputs({...config, positions: false}, {state: "stopped", position: null}).map(({payload}) => payload), ["stopped"]);
   assert.deepEqual(coverStateOutputs({...config, publishState: false}, {state: "open", position: 100}), [], "off unless switched on");
   assert.deepEqual(coverStartingOutputs(config, {state: "closed", position: 0}).map(({topic}) => topic), [
-    "homeassistant/cover/nrha_cover1_cover_left/config", "home/bedroom/cover/left/availability",
-    "home/bedroom/cover/left/state", "home/bedroom/cover/left/position"
+    "homeassistant/cover/nrha_cover1_cover_left/config", "homeassistant/sensor/nrha_cover1_cover_left_last_request/config",
+    "home/bedroom/cover/left/availability", "home/bedroom/cover/left/state", "home/bedroom/cover/left/position"
   ]);
   assert.ok(coverRetainedTopics(config).includes("home/bedroom/cover/left/position"));
   assert.ok(!coverRetainedTopics({...config, positions: false}).includes("home/bedroom/cover/left/position"));
+  // Every cover answers its requests: its Last request, position or not.
+  for (const positions of [true, false]) assert.ok(coverRetainedTopics({...config, positions}).includes("home/bedroom/cover/left/last-request"));
 });
 
 test("Home Assistant's commands come back as the cover's own requests", () => {

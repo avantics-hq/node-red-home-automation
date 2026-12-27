@@ -227,9 +227,88 @@ test("invert normalises device positions at the boundary", () => {
 });
 
 test("invalid input is rejected", () => {
-  assert.throws(() => setPosition(undefined, 101), /0 to 100/);
+  // A request with an ID is answered rejected, and said; one without an ID, or a reading out of range, is an error.
+  const outOfRange = setPosition(undefined, 101);
+  assert.deepEqual([outOfRange.commands, answers(outOfRange)], [[], [["cover-1", "rejected", "invalid-position", null]]]);
+  assert.ok(outOfRange.traces.some((entry) => entry.notice && entry.reason === "invalid-position"));
   assert.throws(() => apply(undefined, {kind: "open", requestId: "", generation: 1}), /requestId/);
   assert.throws(() => observe(undefined, -1, 1), /0 to 100/);
+});
+
+// A request by its ID, as a flow or Home Assistant sends one.
+function request(state: Partial<CoverState> | undefined, requestId: string, position: number, generation: number, seconds: number, extra: Partial<CoverEvent> = {}) {
+  return apply(state, {kind: "set_position", requestId, generation, position, ...extra} as CoverEvent, seconds);
+}
+
+// The answers a step gave, as [requestId, outcome, reason, generation].
+function answers(result: ReturnType<typeof apply>) {
+  return result.answers.map(({answer}) => [answer.requestId, answer.outcome, answer.reason, answer.generation]);
+}
+
+test("a repeat of the request in hand sends nothing: done at once while ready, or with its request while it moves; already there is done", () => {
+  // Already there and still: done, with nothing sent.
+  let result = observe(undefined, 40, 0, "stopped");
+  result = request(result.state, "there", 40, 1, 1);
+  assert.deepEqual([result.commands.length, answers(result)], [0, [["there", "done", null, 1]]]);
+
+  result = request(result.state, "first", 80, 2, 2);
+  assert.deepEqual([result.commands.length, answers(result)], [1, [["first", "accepted", null, 2]]]);
+  result = request(result.state, "again", 80, 3, 3);
+  assert.deepEqual([result.commands.length, answers(result), result.state.generation], [0, [["again", "accepted", null, 2]], 2]);
+  result = observe(result.state, 80, 10, "stopped");
+  assert.deepEqual(answers(result), [["first", "done", null, 2], ["again", "done", null, 2]]);
+  assert.equal(result.events[0]?.theatre.requestId, "first", "its target state is still the request in hand's");
+
+  result = request(result.state, "later", 80, 3, 20);
+  assert.deepEqual([result.commands.length, answers(result)], [0, [["later", "done", null, 2]]]);
+  // Open is position 100, stop a stop: neither repeats a move to 80.
+  result = apply(result.state, {kind: "open", requestId: "open", generation: 3}, 21);
+  assert.equal(result.commands.length, 1);
+});
+
+test("a repeat after a failure runs again; another position supersedes the request in hand and its repeats", () => {
+  let result = request(undefined, "first", 100, 1, 0);
+  result = request(result.state, "again", 100, 2, 1);
+  result = apply(result.state, {kind: "tick", generation: 1}, 30);
+  result = apply(result.state, {kind: "tick", generation: 1}, 60);
+  assert.equal(result.state.phase, "failed");
+  assert.deepEqual(answers(result), [["first", "failed", "travel-timeout", 1], ["again", "failed", "travel-timeout", 1]]);
+
+  result = request(result.state, "retry", 100, 3, 61);
+  assert.deepEqual([result.commands.map(({operation}) => operation), answers(result)], [["set_position"], [["retry", "accepted", null, 3]]]);
+  result = request(result.state, "joined", 100, 4, 62);
+  result = request(result.state, "other", 20, 5, 63);
+  assert.deepEqual(answers(result), [["retry", "superseded", null, 3], ["joined", "superseded", null, 3], ["other", "accepted", null, 5]]);
+});
+
+test("rejected, and answered so: a stale or conflicting generation, a ninth repeat, a request a person's move holds back, and an offline cover; the same request again is answered as it stands", () => {
+  let result = request(undefined, "first", 40, 5, 0);
+  result = request(result.state, "first", 40, 5, 0.1);
+  assert.deepEqual([result.commands.length, answers(result)], [0, [["first", "accepted", null, 5]]]);
+  result = request(result.state, "late", 10, 4, 0.2);
+  assert.deepEqual(answers(result), [["late", "rejected", "stale-generation", null]]);
+  result = request(result.state, "other", 10, 5, 0.3);
+  assert.deepEqual(answers(result), [["other", "rejected", "generation-conflict", null]]);
+
+  for (let index = 1; index <= 8; index += 1) result = request(result.state, `repeat-${index}`, 40, 5 + index, 0.4);
+  assert.equal(result.state.desired?.joined?.length, 8);
+  result = request(result.state, "one-too-many", 40, 14, 0.5);
+  assert.deepEqual(answers(result), [["one-too-many", "rejected", "join-limit", null]]);
+
+  // Ready, then moved by hand: held as someone else's.
+  result = observe(result.state, 40, 10, "stopped");
+  assert.equal(answers(result).length, 9);
+  result = observe(result.state, 70, 20, "stopped");
+  assert.deepEqual([result.state.phase, answers(result)], ["manual_override", []]);
+  result = request(result.state, "automatic", 40, 6, 21, {respectManual: true});
+  assert.deepEqual([result.commands.length, answers(result)], [0, [["automatic", "rejected", "manual-hold", null]]]);
+  // A person's own request for it again moves it: held, it isn't a repeat.
+  result = request(result.state, "person", 40, 6, 22);
+  assert.deepEqual([result.commands.length, answers(result)], [1, [["person", "accepted", null, 6]]]);
+
+  result = apply(result.state, {kind: "availability", online: false}, 23);
+  result = request(result.state, "offline", 10, 7, 24);
+  assert.deepEqual(answers(result), [["offline", "rejected", "unavailable", null]]);
 });
 
 test("a cover stopped short after moving latches manual ownership and is not retried", () => {

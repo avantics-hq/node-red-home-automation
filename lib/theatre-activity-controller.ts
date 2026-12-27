@@ -1,7 +1,7 @@
 "use strict";
 
 import {refusal, type TraceEntry} from "./bounded-trace";
-import {requestArrival, type AnswerOutcome, type RequestAnswer} from "./request-core";
+import {answerSoFar, joinRequest, requestAnswer, requestArrival, settleRequest, type AnswerOutcome, type RequestAnswer} from "./request-core";
 import {numberSetting} from "./settings";
 
 import {boundObservedAt, isFresh as isFreshAt, isOutOfOrder, parseObservedAt} from "./observation-time";
@@ -17,7 +17,6 @@ import {
   type TheatreTarget
 } from "./theatre-profiles";
 import {
-  JOINED_MAX,
   REFRESH_ATTEMPTS,
   TARGET_CLASSIFICATIONS,
   createTheatreState,
@@ -280,22 +279,23 @@ export function transitionTheatre(
   // An answer to a request, on output 2 (msg.answer). generation: the one it
   // was taken under; null, never taken.
   function answer(requestId: string, outcome: AnswerOutcome, reason: string | null, generation: number | null, activity: string | null) {
-    events.push({
-      theatre: {kind: "answer", area: config.area, activity},
-      answer: {requestId, outcome, reason, generation, at: now.toISOString()}
-    });
+    emitAnswer(requestAnswer(requestId, outcome, reason, generation, now.toISOString()), activity);
+  }
+
+  function emitAnswer(given: RequestAnswer, activity: string | null) {
+    events.push({theatre: {kind: "answer", area: config.area, activity}, answer: given});
   }
 
   // The desired request's final answer, once, and its repeats' with it.
   function finish(outcome: AnswerOutcome, reason: string | null) {
     const desired = state.desired;
     if (!desired) return;
-    if (desired.answer === null) {
-      desired.answer = {outcome, reason};
-      answer(desired.requestId, outcome, reason, desired.generation, desired.activity);
-    }
-    for (const requestId of desired.joined ?? []) answer(requestId, outcome, reason, desired.generation, desired.activity);
-    desired.joined = [];
+    for (const given of settleRequest(desired, outcome, reason, now.toISOString())) emitAnswer(given, desired.activity);
+  }
+
+  // The desired request's answer as it stands.
+  function soFar(desired: TheatreDesired) {
+    return answerSoFar(desired, state.phase, state.availability === "degraded" ? "degraded" : null, state.failure?.reason ?? null);
   }
 
   // Records an outcome. Only the transition's first ready or failed ends it
@@ -568,7 +568,7 @@ export function transitionTheatre(
       // The same request again: its answer so far, said again.
       trace("intent", "duplicate", null, {requestId: event.requestId});
       reconcile();
-      const said = answerSoFar(state.desired!);
+      const said = soFar(state.desired!);
       answer(event.requestId, said.outcome, said.reason, state.generation, event.activity);
       return;
     }
@@ -622,19 +622,6 @@ export function transitionTheatre(
     trace("intent", "accepted", null, {activity: event.activity, generation});
   }
 
-  // The desired request's answer as it stands: done while ready (with the
-  // reason its transition finished with); else its final answer, once
-  // given; else accepted.
-  function answerSoFar(desired: TheatreDesired): {outcome: AnswerOutcome; reason: string | null} {
-    if (state.phase === "ready") {
-      return {outcome: "done", reason: desired.answer?.outcome === "done" ? desired.answer.reason : state.availability === "degraded" ? "degraded" : null};
-    }
-    if (desired.answer) return desired.answer;
-    if (state.phase === "failed") return {outcome: "failed", reason: state.failure?.reason ?? null};
-    if (state.phase === "manual_override") return {outcome: "failed", reason: "manual_override"};
-    return {outcome: "accepted", reason: null};
-  }
-
   // A repeat of the desired request: nothing sent and no new generation. It
   // gets that request's answer: done now while it's ready, else accepted, and
   // its final answer with the transition's (held in desired.joined).
@@ -642,21 +629,18 @@ export function transitionTheatre(
     state.lastProposedGeneration = Math.max(state.lastProposedGeneration, event.generation);
     if (state.phase === "ready") {
       state.metrics.repeated += 1;
-      const done = answerSoFar(desired);
+      const done = soFar(desired);
       answer(event.requestId, done.outcome, done.reason, desired.generation, desired.activity);
       trace("intent", "repeat", "ready", {requestId: event.requestId, of: desired.requestId});
       return;
     }
-    const joined = desired.joined ?? [];
-    if (!joined.includes(event.requestId)) {
-      if (joined.length >= JOINED_MAX) {
-        answer(event.requestId, "rejected", "join-limit", null, event.activity);
-        trace("intent", "rejected", "join-limit", {requestId: event.requestId, of: desired.requestId});
-        return;
-      }
-      desired.joined = [...joined, event.requestId];
-      state.metrics.repeated += 1;
+    const joined = joinRequest(desired, event.requestId);
+    if (joined === "full") {
+      answer(event.requestId, "rejected", "join-limit", null, event.activity);
+      trace("intent", "rejected", "join-limit", {requestId: event.requestId, of: desired.requestId});
+      return;
     }
+    if (joined === "joined") state.metrics.repeated += 1;
     answer(event.requestId, "accepted", null, desired.generation, desired.activity);
     trace("intent", "repeat", "in-progress", {requestId: event.requestId, of: desired.requestId, phase: state.phase});
   }

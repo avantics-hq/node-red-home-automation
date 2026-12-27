@@ -336,6 +336,28 @@ test("cover group node: one request moves both members, and their results come b
   assert.equal(String((group.statuses.at(-1) as {text: string}).text), "2/2 confirmed");
 });
 
+test("cover group node: members already there take its request as a repeat, and their answers settle it", async (t) => {
+  const group = new (runtime(registerCoverGroup).Constructor)({members: "[\"left\",\"right\"]"});
+  const coverRuntime = runtime(registerCover);
+  const members = [new coverRuntime.Constructor({id: "left"}), new coverRuntime.Constructor({id: "right"})];
+  t.after(() => close(group));
+  for (const member of members) {
+    t.after(() => close(member));
+    await receive(member, {payload: 40});
+    await receive(member, {cover: {kind: "observed", position: 40, motion: "stopped", observedAt: new Date().toISOString()}});
+  }
+  const sent = (await receive<SendEnvelope>(group, {payload: 40}))[0] ?? [];
+  let done: SendEnvelope[] = [];
+  for (const [index, member] of members.entries()) {
+    const result = await receive<SendEnvelope>(member, sent[index + 1]?.[0] as Record<string, unknown>);
+    assert.equal(result.flatMap((envelope) => envelope[0] ?? []).length, 0, "nothing sent to the cover");
+    // Its target state names the request in hand; its answer names the group's.
+    for (const message of result.flatMap((envelope) => envelope[1] ?? [])) done = await receive<SendEnvelope>(group, message as Record<string, unknown>);
+  }
+  assert.equal((done[0]?.[0]?.[0] as {theatre?: {status: string}} | undefined)?.theatre?.status, "ready");
+  assert.equal(String((group.statuses.at(-1) as {text: string}).text), "2/2 confirmed");
+});
+
 test("cover node: a group's request it declines is answered with why, and only coverRequestId is read", async (t) => {
   const node = new (runtime(registerCover).Constructor)({id: "c-answer", coverType: "open-close"});
   t.after(() => close(node));
@@ -412,7 +434,8 @@ test("cover node publishing: a Home Assistant cover entity, its state as it chan
   coverRuntime.events.emit("flows:started");
   assert.equal(quiet.sent.length, 0, "off unless switched on");
   broker.connect();
-  assert.deepEqual(mqttOut(broker).map(({topic}) => topic), ["homeassistant/cover/nrha_cover-ha_cover_left/config", "home/bedroom/cover/left/availability"]);
+  assert.deepEqual(mqttOut(broker).map(({topic}) => topic),
+    ["homeassistant/cover/nrha_cover-ha_cover_left/config", "homeassistant/sensor/nrha_cover-ha_cover_left_last_request/config", "home/bedroom/cover/left/availability"]);
 
   // The cover reports: its state and position go to Home Assistant.
   let from = broker.published.length;
@@ -426,10 +449,15 @@ test("cover node publishing: a Home Assistant cover entity, its state as it chan
   let sentFrom = node.sent.length;
   broker.deliver("home/bedroom/cover/left/set", "OPEN");
   assert.deepEqual(commandsSince(sentFrom).map((command) => [command?.operation, command?.position]), [["set_position", 100]]);
-  // And a position from Home Assistant.
+  // Answered on Last request, under an ID named for Home Assistant.
+  const lastRequest = () => mqttOut(broker).filter(({topic}) => topic === "home/bedroom/cover/left/last-request").at(-1)?.payload as Record<string, unknown>;
+  const opening = lastRequest();
+  assert.deepEqual([String(opening.requestId).startsWith("ha-"), opening.outcome], [true, "accepted"]);
+  // And a position from Home Assistant: the newest is shown, not the open it supersedes.
   sentFrom = node.sent.length;
   broker.deliver("home/bedroom/cover/left/position/set", "40");
   assert.ok(commandsSince(sentFrom).some((command) => command?.position === 40));
+  assert.deepEqual([lastRequest().requestId === opening.requestId, lastRequest().outcome], [false, "accepted"]);
   // Anything else on its set topics is ignored, with a trace.
   sentFrom = node.sent.length;
   broker.deliver("home/bedroom/cover/left/set", "SIDEWAYS");
