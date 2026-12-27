@@ -88,6 +88,37 @@ test("sleep and new times send a style at once; enables take only true or false"
   }
 });
 
+test("a request with an ID is answered: done once taken, a repeat done with nothing sent, rejected with why; without one, as before", () => {
+  const answer = (result: ReturnType<typeof transitionCircadian>) => result.answer && [result.answer.requestId, result.answer.outcome, result.answer.reason, result.answer.generation];
+  const sleep = transitionCircadian(undefined, {kind: "sleep", enabled: true, requestId: "bed-1"}, config, at("22:00"));
+  assert.deepEqual([answer(sleep), Boolean(sleep.style), sleep.answer?.at], [["bed-1", "done", null, null], true, at("22:00").toISOString()]);
+  // Asked again for the sleep it has: done, with nothing sent.
+  const again = transitionCircadian(sleep.state, {kind: "sleep", enabled: true, requestId: "bed-2"}, config, at("22:01"));
+  assert.deepEqual([answer(again), again.style, again.stateChanged], [["bed-2", "done", null, null], null, false]);
+  // Circadian on, asked again: it takes back again, by design, and is done.
+  const on = transitionCircadian(sleep.state, {kind: "circadian", enabled: true, requestId: "on-1"}, config, at("22:02"));
+  assert.deepEqual([answer(on), on.style?.takeBack], [["on-1", "done", null, null], true]);
+  const times = transitionCircadian(undefined, {kind: "schedule", bedTime: "22:00", requestId: "times-1"}, config, at("12:00"));
+  assert.deepEqual(answer(times), ["times-1", "done", null, null]);
+
+  // Rejected, with why, and nothing changes.
+  const notBoolean = transitionCircadian(undefined, {kind: "sleep", enabled: "on", requestId: "bad-1"}, config, at("12:00"));
+  assert.deepEqual([answer(notBoolean), notBoolean.state.sleeping], [["bad-1", "rejected", "not-true-or-false", null], false]);
+  assert.deepEqual(answer(transitionCircadian(undefined, {kind: "schedule", wakeTime: "25:00", requestId: "bad-2"}, config, at("12:00"))),
+    ["bad-2", "rejected", "invalid-times", null]);
+  const badId = transitionCircadian(undefined, {kind: "sleep", enabled: true, requestId: "has spaces"}, config, at("12:00"));
+  assert.deepEqual([answer(badId), badId.state.sleeping, badId.style], [["has spaces", "rejected", "invalid-request-id", null], false, null]);
+  assert.ok(badId.traces.some((entry) => entry.notice && entry.reason === "invalid-request-id"));
+  // An ID that isn't text can't be answered: not acted on, and said.
+  const numberId = transitionCircadian(undefined, {kind: "sleep", enabled: true, requestId: 7}, config, at("12:00"));
+  assert.deepEqual([numberId.answer, numberId.state.sleeping], [null, false]);
+  assert.ok(numberId.traces.some((entry) => entry.notice && entry.reason === "invalid-request-id"));
+
+  // Without an ID: as before, and no answer.
+  assert.equal(transitionCircadian(undefined, {kind: "sleep", enabled: true}, config, at("22:00")).answer, null);
+  assert.equal(transitionCircadian(undefined, {kind: "tick", requestId: "ignored"}, config, at("22:00")).answer, null);
+});
+
 test("a time set at runtime lasts until the setting changes; following a house, the times are the house's", () => {
   const changed = transitionCircadian(undefined, {kind: "schedule", bedTime: "22:00"}, config, at("12:00")).state;
   assert.deepEqual(createCircadianState(config, changed).schedule, {wakeTime: "06:30", bedTime: "22:00"});
@@ -115,16 +146,19 @@ test("its entities keep the room's topics and are named after the node, in one b
   assert.deepEqual(own.map(([topic]) => topic), [
     "homeassistant/switch/nrha_c1_circadian_lighting/config",
     "homeassistant/switch/nrha_c1_sleep/config",
+    "homeassistant/sensor/nrha_c1_circadian_last_request/config",
     "homeassistant/time/nrha_c1_wake_time/config",
     "homeassistant/time/nrha_c1_bed_time/config"
   ]);
-  // The same entity IDs as the room's had.
-  const entityIds = [["switch", "circadian_lighting"], ["switch", "sleep"], ["time", "wake_time"], ["time", "bed_time"]]
+  // The same entity IDs as the room's had; and its Last request, on home/<area>/circadian/last-request.
+  const entityIds = [["switch", "circadian_lighting"], ["switch", "sleep"], ["sensor", "circadian_last_request"], ["time", "wake_time"], ["time", "bed_time"]]
     .map(([component, entity]) => `${component}.${"living_room"}_${entity}`);
   assert.deepEqual(own.map(([, entry]) => entry.default_entity_id), entityIds);
   assert.equal(own[0]![1].command_topic, "home/living_room/circadian/set");
   assert.equal(own[0]![1].availability_topic, "home/living_room/circadian/availability");
-  assert.deepEqual(starting.slice(clears.length + 4).map(({topic, payload}) => [topic, payload]), [
+  assert.equal(own[2]![1].state_topic, "home/living_room/circadian/last-request");
+  assert.ok(circadianRetainedTopics(publishing).includes("home/living_room/circadian/last-request"));
+  assert.deepEqual(starting.slice(clears.length + 5).map(({topic, payload}) => [topic, payload]), [
     ["home/living_room/circadian/availability", "online"],
     ["home/living_room/circadian/state", "ON"],
     ["home/living_room/sleep/state", "OFF"],

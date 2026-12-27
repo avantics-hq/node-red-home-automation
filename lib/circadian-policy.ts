@@ -7,8 +7,10 @@
 // controls (room-controller.ts); a style is never a request to change a
 // light.
 
-import type {TraceEntry} from "./bounded-trace";
+import {refusal, type TraceEntry} from "./bounded-trace";
 import type {CircadianLighting} from "./circadian";
+import {requestAnswer, type RequestAnswer} from "./request-core";
+import {REQUEST_ID} from "./topic-names";
 import {requestedSchedule, type DaySchedule} from "./circadian-schedule";
 import {NOT_TRUE_OR_FALSE, describeValue, enableValue} from "./enable-input";
 import type {LightStyle} from "./light-styling";
@@ -50,6 +52,9 @@ export interface CircadianEvent {
   enabled?: unknown;
   wakeTime?: unknown;
   bedTime?: unknown;
+  // Optional, on circadian, sleep and schedule: the request is answered
+  // (done, or rejected with why). Without one it isn't.
+  requestId?: unknown;
 }
 
 // What a room is sent: how lights should look. With circadian lighting off,
@@ -111,14 +116,31 @@ export function transitionCircadian(
   const traces: TraceEntry[] = [];
   let style: StyleMessage | null = null;
   let stateChanged = false;
+  let answer: RequestAnswer | null = null;
 
   function trace(name: string, outcome: string, reason: string | null = null, details: Record<string, unknown> = {}) {
     traces.push({event: name, outcome, reason, details});
   }
 
-  if ((event.kind === "circadian" || event.kind === "sleep") && enableValue(event.enabled) === null) {
+  // A request with an ID is answered: done once the state is taken (it has no
+  // generation, and nothing to wait for), else rejected with why.
+  const requested = event.kind === "circadian" || event.kind === "sleep" || event.kind === "schedule";
+  const requestId = requested && event.requestId !== undefined ? event.requestId : undefined;
+  const answered = (outcome: "done" | "rejected", reason: string | null) => {
+    if (typeof requestId === "string") answer = requestAnswer(requestId, outcome, reason, null, now.toISOString());
+  };
+
+  if (requestId !== undefined && (typeof requestId !== "string" || !REQUEST_ID.test(requestId))) {
+    // A request it can't name, so it can't answer it: not acted on, and said.
+    const shown = typeof requestId === "string" ? requestId.slice(0, 64) : describeValue(requestId);
+    traces.push(refusal(String(event.kind), "invalid-request-id", {
+      warning: `${event.kind}'s requestId ${JSON.stringify(shown)} isn't one: a letter or digit, then up to 127 letters, digits, ".", "_", ":" or "-"; not acted on`,
+      note: "request ID not valid"}, {requestId: shown}));
+    if (typeof requestId === "string" && requestId) answer = requestAnswer(requestId, "rejected", "invalid-request-id", null, now.toISOString());
+  } else if ((event.kind === "circadian" || event.kind === "sleep") && enableValue(event.enabled) === null) {
     // Refused, never read as off: the node warns.
     trace(event.kind, "ignored", NOT_TRUE_OR_FALSE, {source: event.kind, payload: describeValue(event.enabled)});
+    answered("rejected", NOT_TRUE_OR_FALSE);
   } else if (event.kind === "circadian") {
     const enabled = event.enabled === true;
     const changed = enabled !== state.enabled;
@@ -132,7 +154,9 @@ export function transitionCircadian(
     // Switched off, rooms stop styling.
     if (enabled) style = styleMessage(config, state, now, true);
     else if (changed) style = styleMessage(config, state, now);
+    answered("done", null);
   } else if (event.kind === "sleep") {
+    // Asked again for the sleep it has: done, with nothing sent.
     const sleeping = event.enabled === true;
     if (sleeping !== state.sleeping) {
       state.sleeping = sleeping;
@@ -140,15 +164,20 @@ export function transitionCircadian(
       trace("sleep", "changed", null, {enabled: sleeping});
       if (state.enabled) style = styleMessage(config, state, now);
     }
+    answered("done", null);
   } else if (event.kind === "schedule") {
     const next = requestedSchedule(state.schedule, event);
     if (!next) {
       trace("schedule", "ignored", "invalid-times", {wakeTime: event.wakeTime, bedTime: event.bedTime});
-    } else if (next.wakeTime !== state.schedule.wakeTime || next.bedTime !== state.schedule.bedTime) {
-      state.schedule = next;
-      stateChanged = true;
-      trace("schedule", "changed", null, {...next});
-      if (state.enabled) style = styleMessage(config, state, now);
+      answered("rejected", "invalid-times");
+    } else {
+      if (next.wakeTime !== state.schedule.wakeTime || next.bedTime !== state.schedule.bedTime) {
+        state.schedule = next;
+        stateChanged = true;
+        trace("schedule", "changed", null, {...next});
+        if (state.enabled) style = styleMessage(config, state, now);
+      }
+      answered("done", null);
     }
   } else if (event.kind === "tick") {
     // While off, a tick says so again, so a room that missed the change or
@@ -163,6 +192,7 @@ export function transitionCircadian(
     state,
     style,
     stateChanged,
+    answer,
     traces,
     status: {enabled: state.enabled, sleeping: state.sleeping, values: state.enabled ? styleMessage(config, state, now).values : null}
   };

@@ -67,8 +67,8 @@
         times();
       },
       inputs: 1,
-      outputs: 1,
-      outputLabels: ["style, to room lighting controllers"],
+      outputs: 2,
+      outputLabels: ["style, to room lighting controllers", "answers to requests"],
       icon: "font-awesome/fa-sun-o",
       label: function () { return this.name || (this.area ? this.area + " " : "") + "circadian lighting"; }
     });
@@ -123,6 +123,9 @@
     <dt>lighting.kind = "schedule"</dt>
     <dd><code>lighting.wakeTime</code> and <code>lighting.bedTime</code>, <code>"HH:MM"</code>, either alone. A time set
       this way lasts until the node is deployed with a different setting for it.</dd>
+    <dt class="optional">lighting.requestId</dt>
+    <dd>On circadian, sleep and schedule: the request is answered on output 2. Without one it does as before, and isn't
+      answered.</dd>
     <dt>lighting.kind = "startup"</dt>
     <dd>Sends the style, and with publishing on, its availability, state and discovery. Its style goes out as the flows start, never waiting on
       MQTT: its Broker's connects only announce.</dd>
@@ -137,6 +140,15 @@
   <ol class="node-ports">
     <li>Style, to room lighting controllers: <code>msg.lighting = {kind: "style", source: "circadian", values:
       {brightnessPct, colorTempKelvin} | null, transitionSeconds, until, takeBack?}</code>.</li>
+    <li>Answers: for each request with a <code>requestId</code>, and each from Home Assistant (named
+      <code>ha-&lt;time&gt;-&lt;n&gt;</code>), <code>msg.answer = {requestId, outcome, reason, generation, at}</code> beside
+      <code>msg.lighting = {kind: "answer", area}</code>. <code>done</code> once the policy has taken it: its style goes
+      to rooms, which apply it to the lights they control, and nothing confirms the lights. The sleep or times it already
+      has are <code>done</code> with nothing sent; circadian switched on when it already is takes back again, as above, and
+      is <code>done</code>. <code>rejected</code>: <code>not-true-or-false</code>, <code>invalid-times</code>, or
+      <code>invalid-request-id</code> for a <code>requestId</code> it can't use (not acted on, and said).
+      <code>generation</code> is always <code>null</code>. With publishing on, the newest is retained on
+      <code>home/&lt;area&gt;/circadian/last-request</code>, its <b>Last request</b> sensor.</li>
   </ol>
   <p>With publishing on, it publishes through its <b>Broker</b>: availability on
     <code>home/&lt;area&gt;/circadian/availability</code>, the circadian and sleep state on

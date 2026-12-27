@@ -7,6 +7,7 @@
 
 import type {TraceEntry} from "./bounded-trace";
 import type {CircadianEvent, CircadianState} from "./circadian-policy";
+import type {RequestAnswer} from "./request-core";
 import type {DaySchedule} from "./circadian-schedule";
 import {discoveryEntity, timeEntityValue} from "./ha-discovery";
 import {
@@ -31,6 +32,8 @@ type Time = "wake-time" | "bed-time";
 export const circadianSwitchTopic = (place: TopicPlace, which: Switch, end: "state" | "set") => homeTopic(place, which, end);
 export const circadianTimeTopic = (place: TopicPlace, which: Time, end: "state" | "set") => homeTopic(place, which, end);
 export const circadianAvailabilityTopic = (place: TopicPlace) => homeTopic(place, "circadian", "availability");
+// The newest request's answer (lib/request-core.ts RequestAnswer).
+export const circadianLastRequestTopic = (place: TopicPlace) => homeTopic(place, "circadian", "last-request");
 
 const DEVICE = {kind: "circadian", label: "Circadian Lighting", model: "Circadian lighting policy"};
 const TIMES: Array<[Time, string, string, string]> = [
@@ -53,6 +56,14 @@ export function circadianDiscovery(config: CircadianPublishingConfig): RetainedT
   return [
     toggle("circadian", "circadian_lighting", "Circadian lighting", "mdi:clock-time-seven-outline"),
     toggle("sleep", "sleep", "Sleep", "mdi:sleep"),
+    discoveryEntry(config, DEVICE, availability, {
+      component: "sensor", id: "circadian_last_request", name: "Last request", fields: {
+        icon: "mdi:message-reply-text-outline",
+        state_topic: circadianLastRequestTopic(config),
+        value_template: "{{ value_json.outcome if value_json else none }}",
+        json_attributes_topic: circadianLastRequestTopic(config)
+      }
+    }),
     ...(config.timesFrom === "house" ? [] : TIMES.map(([which, id, name, icon]) => discoveryEntry(config, DEVICE, availability, {
       component: "time", id, name, fields: {
         icon,
@@ -98,10 +109,15 @@ export function circadianStateOutputs(config: CircadianPublishingConfig, state: 
 const circadian = publishingNode<CircadianState, CircadianPublishingConfig>({
   entries: circadianDiscovery,
   availabilityTopic: circadianAvailabilityTopic,
-  stateTopics: (config) => circadianStateTopics(config).filter((topic) =>
-    config.timesFrom !== "house" || !/\/(wake|bed)-time\/state$/.test(topic)),
+  stateTopics: (config) => [...circadianStateTopics(config).filter((topic) =>
+    config.timesFrom !== "house" || !/\/(wake|bed)-time\/state$/.test(topic)), circadianLastRequestTopic(config)],
   stateOutputs: circadianStateOutputs
 });
+
+// An answer to a request, as Last request shows it, while it publishes.
+export function circadianAnswerOutputs(config: CircadianPublishingConfig, answer: RequestAnswer): RetainedText[] {
+  return publishesState(config) ? [retainedText(circadianLastRequestTopic(config), JSON.stringify(answer))] : [];
+}
 
 // What it publishes as the flows start and at its startup message, in one
 // batch: following a house, its own time entities cleared first; then its
