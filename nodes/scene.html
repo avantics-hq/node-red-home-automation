@@ -173,7 +173,8 @@
       vacancy delay starts when the pause lifts.</li>
     <li>Answers: for each start or end with a <code>requestId</code>, and each from Home Assistant (named
       <code>ha-&lt;time&gt;-&lt;n&gt;</code>), <code>msg.answer = {requestId, outcome, reason, generation, at}</code>
-      beside <code>msg.scene = {kind: "answer", name, area}</code> (its <b>Name</b>, and its <b>Area</b> if set).
+      beside <code>msg.scene = {kind: "answer", name, area}</code> (its <b>Name</b>, and its <b>Area</b> if set), on
+      the request's own message, with whatever the caller put there (so a <b>link call</b> can wait on it).
       <code>done</code> once the scene has taken the state: on with
       its owner intents sent, or off with its releases sent; the rooms set the lights, and nothing confirms them here.
       An end while it is off is <code>done</code> with nothing sent. <code>rejected</code>:

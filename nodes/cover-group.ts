@@ -5,6 +5,7 @@ import {DEFAULT_GROUP_DEADLINE_SECONDS, coverGroupMembers, coverGroupRequestId, 
 import {numberSetting} from "../lib/settings";
 import {fromStatusNode, guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
 import {inputNotice} from "./input-notice";
+import {requestMessages} from "./request-messages";
 
 interface CoverGroupConfig extends NodeDef {
   area?: string;
@@ -30,6 +31,8 @@ const registerCoverGroup: NodeInitializer = (RED) => {
 
     const trace = {area, component: "cover-group"};
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // Each request's own message, for its final answer.
+    const messages = requestMessages();
 
     function process(event: CoverGroupEvent, send: Send) {
       const result = runReducer(node, trace, (saved: Partial<CoverGroupState> | undefined, now) =>
@@ -38,7 +41,9 @@ const registerCoverGroup: NodeInitializer = (RED) => {
       // per member, in the order of Members, each with that member's request
       // (msg.topic still names it).
       const outputs = [
-        result.events.length || result.answers.length ? [...result.events, ...result.answers].map((entry) => ({payload: undefined, ...entry})) : null,
+        result.events.length || result.answers.length
+          ? [...result.events.map((entry) => ({payload: undefined, ...entry})), ...result.answers.map(({answer, ...fields}) => messages.answer(answer, fields))]
+          : null,
         ...members.map((member) => {
           const request = result.commands.filter((command) => command.topic === member);
           return request.length ? request.map((command) => ({...command})) : null;
@@ -111,14 +116,14 @@ const registerCoverGroup: NodeInitializer = (RED) => {
           "then letters, digits, \".\", \"_\", \":\" or \"-\", short enough that \"<id>:<member>\" stays within 128; " +
           "the request goes out under the group's own ID and isn't answered", "request ID not valid", {}, false);
       }
-      process({
+      messages.take(requestId, msg, () => process({
         kind: "request",
         payload: msg.payload,
         ...(requestId !== null ? {requestId} : {}),
         stopIfMoving: msg.stopIfMoving === true,
         respectManual: msg.respectManual === true,
         source: typeof msg.source === "string" ? msg.source : undefined
-      }, send);
+      }, send));
     });
 
     node.on("close", (_removed: boolean, done: () => void) => {

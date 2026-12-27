@@ -141,7 +141,9 @@
     optional.</p>
   <h3>Outputs</h3>
   <ol class="node-ports">
-    <li>Activity requests, for the theatre activity controller.</li>
+    <li>Activity requests, for the theatre activity controller. A flow's request goes on as its own message, with
+      whatever the caller put there, so the controller's final answer goes out on it; Home Assistant's go on new
+      messages. A request the contract rejects itself is answered only on its Last request topic.</li>
   </ol>
   <h3>Broker</h3>
   <p>Choose Node-RED's <b>MQTT broker</b> node, and it publishes and reads its request topic itself: it announces everything each time the

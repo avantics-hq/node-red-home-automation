@@ -75,6 +75,7 @@ try {
   if (!failure) failure = await checkExamples();
   if (!failure) failure = await checkBrokerRequired();
   if (!failure) failure = await checkBrokerLink();
+  if (!failure) failure = await checkLinkCall();
 } catch (error) {
   failure = error instanceof Error ? error.message : String(error);
 } finally {
@@ -193,8 +194,9 @@ async function checkBrokerLink() {
     if (!subscription) problems.push("the room's Home Assistant status subscription isn't stored with the broker node");
     // Its MQTT.js client, as connected; everything above it is the broker node's own.
     const published = [];
+    // end: as the broker node closes, which a later check's deploy does.
     broker.client = {publish: (topic, payload, options, done) => { published.push([topic, String(payload), options.retain === true]); done?.(); },
-      on() {}, removeListener() {}, subscribe() {}, unsubscribe() {}};
+      on() {}, removeListener() {}, subscribe() {}, unsubscribe() {}, end: (...args) => args.find((arg) => typeof arg === "function")?.()};
     broker.connected = true;
     proxy?.status({fill: "green", shape: "dot", text: "node-red:common.status.connected"});
     await settle();
@@ -221,9 +223,83 @@ async function checkBrokerLink() {
   return problems.length ? `broker link: ${problems.join("; ")}` : null;
 }
 
+// A stock link call waits on a controller: link call → link in → the
+// controller → its Answers output → a switch passing what carries
+// msg._linkSource → link out in return mode. Only the final answer goes on
+// the request's own message, so the link call's output gets that one, once,
+// with the caller's fields: a scene's, answered at once, and a cover's,
+// accepted first and done once the cover reports. A cover redeployed while
+// a request is on its way has lost the request's message: its answer goes
+// out on a new one, and the link call times out.
+async function checkLinkCall() {
+  const tab = {id: "smoke0call0tab", type: "tab", label: "link call"};
+  const node = (id, type, wires, settings = {}) => ({id, type, z: tab.id, wires, ...settings});
+  const route = (name, controller, answersPort, outputs) => {
+    const wires = Array.from({length: outputs}, (_, port) => (port === answersPort ? [`smoke0call0${name}0switch`] : []));
+    return [
+      node(`smoke0call0${name}0call`, "link call", [[`smoke0call0${name}0sink`]], {links: [`smoke0call0${name}0in`], linkType: "static", timeout: "1"}),
+      node(`smoke0call0${name}0in`, "link in", [[controller.id]], {links: []}),
+      {...controller, z: tab.id, wires},
+      node(`smoke0call0${name}0switch`, "switch", [[`smoke0call0${name}0out`]], {property: "_linkSource", propertyType: "msg", rules: [{t: "nnull"}], checkall: "true", outputs: 1}),
+      node(`smoke0call0${name}0out`, "link out", [], {mode: "return", links: []}),
+      node(`smoke0call0${name}0sink`, "debug", [], {active: false, tosidebar: false, console: false, complete: "true"})
+    ];
+  };
+  const scene = {id: "smoke0call0scene", type: "home-lighting-scene", name: "Smoke", area: "", safetyHours: 0, homeAssistant: "off", broker: "",
+    lights: "[{\"area\":\"smoke\",\"target\":\"main\",\"state\":\"ON\"}]"};
+  const cover = {id: "smoke0call0cover", type: "home-cover-controller", name: "", area: "", homeAssistant: "off", broker: "", settleMs: 0};
+  const returned = new Map();
+  RED.hooks.add("onReceive.smokeLinkCall", (event) => {
+    const id = event.destination.id;
+    if (id.endsWith("0sink")) returned.set(id, [...(returned.get(id) ?? []), event.msg]);
+  });
+  const timeouts = [];
+  const errors = new EventEmitter();
+  errors.on("log", (entry) => {
+    if (entry.level === RED.log.ERROR && entry.id === "smoke0call0cover0call") timeouts.push(String(entry.msg));
+  });
+  RED.log.addHandler(errors);
+  const settle = () => new Promise((done) => setTimeout(done, 200));
+  const problems = [];
+  try {
+    await RED.runtime.flows.setFlows({flows: {flows: [tab, ...route("scene", scene, 2, 4), ...route("cover", cover, 1, 3)]}, deploymentType: "full"});
+    await settle();
+    RED.nodes.getNode("smoke0call0scene0call").receive({payload: "go", mine: "scene", scene: {kind: "start", requestId: "smoke-1"}});
+    RED.nodes.getNode("smoke0call0cover0call").receive({payload: 40, mine: "cover", coverRequestId: "smoke-2"});
+    await settle();
+    RED.nodes.getNode(cover.id).receive({cover: {kind: "observed", position: 40, motion: "stopped", observedAt: new Date(Date.now() + 1000).toISOString()}});
+    await settle();
+    const got = (name) => (returned.get(`smoke0call0${name}0sink`) ?? []).map((msg) => [msg.answer?.requestId, msg.answer?.outcome, msg.mine, "_linkSource" in msg]);
+    const scenes = got("scene");
+    const covers = got("cover");
+    console.log(JSON.stringify({linkCall: {scene: scenes, cover: covers}}));
+    if (JSON.stringify(scenes) !== JSON.stringify([["smoke-1", "done", "scene", false]])) problems.push(`the scene's link call returned ${JSON.stringify(scenes)}`);
+    if (JSON.stringify(covers) !== JSON.stringify([["smoke-2", "done", "cover", false]])) problems.push(`the cover's link call returned ${JSON.stringify(covers)}`);
+
+    // Redeployed with a request on its way: nothing comes back, and the link call times out.
+    const flows = [tab, ...route("scene", scene, 2, 4), ...route("cover", {...cover, name: "redeployed"}, 1, 3)];
+    RED.nodes.getNode("smoke0call0cover0call").receive({payload: 70, mine: "lost", coverRequestId: "smoke-3"});
+    await settle();
+    await RED.runtime.flows.setFlows({flows: {flows}, deploymentType: "nodes"});
+    await settle();
+    RED.nodes.getNode(cover.id).receive({cover: {kind: "observed", position: 70, motion: "stopped", observedAt: new Date(Date.now() + 2000).toISOString()}});
+    await new Promise((done) => setTimeout(done, 1200));
+    const afterRedeploy = got("cover").slice(1);
+    console.log(JSON.stringify({linkCallRedeployed: {returned: afterRedeploy, errors: timeouts}}));
+    if (afterRedeploy.length) problems.push(`after a redeploy the cover's link call returned ${JSON.stringify(afterRedeploy)}`);
+    if (!timeouts.includes("timeout")) problems.push(`after a redeploy the cover's link call didn't time out: ${JSON.stringify(timeouts)}`);
+  } catch (error) {
+    problems.push(error instanceof Error ? error.message : String(error));
+  } finally {
+    RED.hooks.remove("onReceive.smokeLinkCall");
+    RED.log.removeHandler(errors);
+  }
+  return problems.length ? `link call: ${problems.join("; ")}` : null;
+}
+
 if (failure) {
   console.error(`Node-RED smoke failed: ${failure}`);
   process.exit(1);
 }
-console.log(`Node-RED smoke passed: ${expected.length} node sets loaded, example flows deployed, a Broker required for device nodes and noted on a room, the broker link pinned.`);
+console.log(`Node-RED smoke passed: ${expected.length} node sets loaded, example flows deployed, a Broker required for device nodes and noted on a room, the broker link pinned, a link call answered.`);
 process.exit(0);
