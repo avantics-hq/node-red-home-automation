@@ -76,6 +76,8 @@ test("a newer generation supersedes; an older is stale; the same is a duplicate 
   assert.equal(requestArrival(current, 4, "other", true), "conflict");
   assert.equal(requestArrival(current, 4, "r4", false), "conflict", "the same request asking something else");
   assert.equal(requestArrival(current, 5, "r5", false), "supersedes");
+  assert.equal(requestArrival(current, 5, "r5", true, true), "repeats", "asking for what the one in hand does, while it can answer");
+  assert.equal(requestArrival(current, 4, "r4", true, true), "duplicate", "the same request again is still a duplicate");
   const t = target();
   sendOperation(t.slot, "set", 2, 0, timing, t.publish);
   resetRequest(t.slot);

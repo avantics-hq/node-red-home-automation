@@ -1,6 +1,7 @@
 "use strict";
 
-import type {TraceEntry} from "./bounded-trace";
+import {refusal, type TraceEntry} from "./bounded-trace";
+import {requestArrival, type AnswerOutcome, type RequestAnswer} from "./request-core";
 import {numberSetting} from "./settings";
 
 import {boundObservedAt, isFresh as isFreshAt, isOutOfOrder, parseObservedAt} from "./observation-time";
@@ -16,6 +17,7 @@ import {
   type TheatreTarget
 } from "./theatre-profiles";
 import {
+  JOINED_MAX,
   REFRESH_ATTEMPTS,
   TARGET_CLASSIFICATIONS,
   createTheatreState,
@@ -94,8 +96,11 @@ export type TheatreInputEvent =
   | {kind: "tick"; generation?: number}
   | {kind: "recover"; reason: "startup" | "manual_override"; observations: RecoveryObservations};
 
+// An event on output 2; an answer to a request (msg.theatre.kind "answer")
+// carries it in msg.answer, the shape every controller shares.
 export interface TheatreOutput {
   theatre: Record<string, unknown>;
+  answer?: RequestAnswer;
 }
 
 export interface TheatreMessage {
@@ -272,6 +277,27 @@ export function transitionTheatre(
     });
   }
 
+  // An answer to a request, on output 2 (msg.answer). generation: the one it
+  // was taken under; null, never taken.
+  function answer(requestId: string, outcome: AnswerOutcome, reason: string | null, generation: number | null, activity: string | null) {
+    events.push({
+      theatre: {kind: "answer", area: config.area, activity},
+      answer: {requestId, outcome, reason, generation, at: now.toISOString()}
+    });
+  }
+
+  // The desired request's final answer, once, and its repeats' with it.
+  function finish(outcome: AnswerOutcome, reason: string | null) {
+    const desired = state.desired;
+    if (!desired) return;
+    if (desired.answer === null) {
+      desired.answer = {outcome, reason};
+      answer(desired.requestId, outcome, reason, desired.generation, desired.activity);
+    }
+    for (const requestId of desired.joined ?? []) answer(requestId, outcome, reason, desired.generation, desired.activity);
+    desired.joined = [];
+  }
+
   // Records an outcome. Only the transition's first ready or failed ends it
   // and is timed: a later override or failure is not part of the transition.
   function completeTransition(outcome: "ready" | "failed" | "manual_override") {
@@ -362,6 +388,7 @@ export function transitionTheatre(
         completeTransition("manual_override");
         emit("manual_override", {target: manualTarget});
         trace("activity", "manual_override", null, {target: manualTarget});
+        finish("failed", "manual_override");
       }
       return;
     }
@@ -380,6 +407,7 @@ export function transitionTheatre(
       if (previousPhase !== "failed") {
         emit("failed", {failure});
         trace("activity", "failed", failure.reason, {target: failure.target});
+        finish("failed", failure.reason);
       }
       return;
     }
@@ -451,6 +479,7 @@ export function transitionTheatre(
       }
       emit("ready");
       trace("activity", "ready", null, {activity: state.currentActivity});
+      finish("done", state.availability === "degraded" ? "degraded" : null);
     }
   }
 
@@ -487,20 +516,30 @@ export function transitionTheatre(
     }
   }
 
+  // A request it can't take, said (a warning and a status note) and answered
+  // rejected, never taken.
+  function refuse(event: Extract<TheatreInputEvent, {kind: "intent"}>, reason: string, words: string) {
+    answer(event.requestId, "rejected", reason, null, typeof event.activity === "string" ? event.activity : null);
+    traces.push(refusal("intent", reason, {warning: `theatre request ${event.requestId}: ${words}; rejected`, note: "request rejected"},
+      {requestId: event.requestId}));
+  }
+
   function acceptIntent(event: Extract<TheatreInputEvent, {kind: "intent"}>) {
     if (typeof event.requestId !== "string" || !event.requestId) {
       throw new Error("theatre requestId is required");
     }
     if (!Number.isInteger(event.generation) || event.generation < 1) {
-      throw new Error("theatre generation must be a positive integer");
+      refuse(event, "invalid-generation", "its generation must be a positive integer");
+      return;
     }
-    if (!Object.hasOwn(config.activityProfiles, event.activity)) {
-      throw new Error("unknown theatre activity");
+    if (typeof event.activity !== "string" || !Object.hasOwn(config.activityProfiles, event.activity)) {
+      refuse(event, "unknown-activity", `${JSON.stringify(event.activity)} isn't one of its activities`);
+      return;
     }
     if (event.requestedAt && observationTime({observedAt: event.requestedAt}) === null) {
-      throw new Error("theatre requestedAt must be an ISO timestamp");
+      refuse(event, "invalid-requested-at", "its requestedAt must be an ISO timestamp");
+      return;
     }
-
 
     // The controller owns generations: a new request whose proposed number is
     // already taken (for example by a recovery) gets the next free one.
@@ -512,22 +551,36 @@ export function transitionTheatre(
       trace("intent", "reassigned", "generation-taken", {requestId: event.requestId, proposed: event.generation, assigned: generation});
     } else if (event.generation < state.generation) {
       emit("rejected", {reason: "stale-generation", rejectedRequestId: event.requestId});
+      answer(event.requestId, "rejected", "stale-generation", null, event.activity);
       trace("intent", "rejected", "stale-generation");
       return;
     }
-    if (generation === state.generation && state.desired) {
-      const duplicate = state.desired.requestId === event.requestId &&
-        state.desired.activity === event.activity;
-      if (duplicate) {
-        trace("intent", "duplicate", null, {requestId: event.requestId});
-        reconcile();
-        return;
-      }
-      emit("rejected", {
-        reason: state.desired.requestId === event.requestId ? "request-conflict" : "generation-conflict",
-        rejectedRequestId: event.requestId
-      });
+    const desired = state.desired;
+    const sameActivity = desired?.activity === event.activity;
+    // A repeat: the activity already desired, while its request can still
+    // answer it (not failed, nor held as someone else's, which a repeat
+    // re-asserts as a new request).
+    const answerable = !["failed", "manual_override", "idle", "recovering"].includes(state.phase) &&
+      state.blockedGeneration !== state.generation;
+    const arrival = requestArrival(desired ? {generation: state.generation, requestId: desired.requestId} : null,
+      generation, event.requestId, sameActivity, sameActivity && answerable);
+    if (arrival === "duplicate") {
+      // The same request again: its answer so far, said again.
+      trace("intent", "duplicate", null, {requestId: event.requestId});
+      reconcile();
+      const said = answerSoFar(state.desired!);
+      answer(event.requestId, said.outcome, said.reason, state.generation, event.activity);
+      return;
+    }
+    if (arrival === "conflict") {
+      const reason = desired!.requestId === event.requestId ? "request-conflict" : "generation-conflict";
+      emit("rejected", {reason, rejectedRequestId: event.requestId});
+      answer(event.requestId, "rejected", reason, null, event.activity);
       trace("intent", "rejected", "generation-conflict");
+      return;
+    }
+    if (arrival === "repeats") {
+      acceptRepeat(event, desired!);
       return;
     }
 
@@ -538,6 +591,7 @@ export function transitionTheatre(
         supersededGeneration: state.desired.generation,
         supersededBy: event.requestId
       });
+      finish("superseded", null);
       state.metrics.superseded += 1;
     }
     const requestedAt = event.requestedAt || now.toISOString();
@@ -545,7 +599,9 @@ export function transitionTheatre(
       requestId: event.requestId,
       generation,
       activity: event.activity,
-      requestedAt
+      requestedAt,
+      answer: null,
+      joined: []
     };
     state.generation = generation;
     state.lastProposedGeneration = Math.max(state.lastProposedGeneration, event.generation);
@@ -562,7 +618,47 @@ export function transitionTheatre(
     state.metrics.requests += 1;
     resetTransitionMetrics(state.metrics);
     commands.push(...targetIntentCommands(state.desired, config, previousDesired));
+    answer(event.requestId, "accepted", null, generation, event.activity);
     trace("intent", "accepted", null, {activity: event.activity, generation});
+  }
+
+  // The desired request's answer as it stands: done while ready (with the
+  // reason its transition finished with); else its final answer, once
+  // given; else accepted.
+  function answerSoFar(desired: TheatreDesired): {outcome: AnswerOutcome; reason: string | null} {
+    if (state.phase === "ready") {
+      return {outcome: "done", reason: desired.answer?.outcome === "done" ? desired.answer.reason : state.availability === "degraded" ? "degraded" : null};
+    }
+    if (desired.answer) return desired.answer;
+    if (state.phase === "failed") return {outcome: "failed", reason: state.failure?.reason ?? null};
+    if (state.phase === "manual_override") return {outcome: "failed", reason: "manual_override"};
+    return {outcome: "accepted", reason: null};
+  }
+
+  // A repeat of the desired request: nothing sent and no new generation. It
+  // gets that request's answer: done now while it's ready, else accepted, and
+  // its final answer with the transition's (held in desired.joined).
+  function acceptRepeat(event: Extract<TheatreInputEvent, {kind: "intent"}>, desired: TheatreDesired) {
+    state.lastProposedGeneration = Math.max(state.lastProposedGeneration, event.generation);
+    if (state.phase === "ready") {
+      state.metrics.repeated += 1;
+      const done = answerSoFar(desired);
+      answer(event.requestId, done.outcome, done.reason, desired.generation, desired.activity);
+      trace("intent", "repeat", "ready", {requestId: event.requestId, of: desired.requestId});
+      return;
+    }
+    const joined = desired.joined ?? [];
+    if (!joined.includes(event.requestId)) {
+      if (joined.length >= JOINED_MAX) {
+        answer(event.requestId, "rejected", "join-limit", null, event.activity);
+        trace("intent", "rejected", "join-limit", {requestId: event.requestId, of: desired.requestId});
+        return;
+      }
+      desired.joined = [...joined, event.requestId];
+      state.metrics.repeated += 1;
+    }
+    answer(event.requestId, "accepted", null, desired.generation, desired.activity);
+    trace("intent", "repeat", "in-progress", {requestId: event.requestId, of: desired.requestId, phase: state.phase});
   }
 
   function acceptTargetState(event: Extract<TheatreInputEvent, {kind: "target_state"}>) {

@@ -134,6 +134,7 @@ const registerTheatreStateContract: NodeInitializer = (RED) => {
         payload: msg.payload,
         retain: msg.retain === true,
         theatre: objectField<TheatreStateContractMessage["theatre"]>(msg, "theatre"),
+        answer: objectField<Record<string, unknown>>(msg, "answer"),
         theatreStateContract: objectField<TheatreStateContractMessage["theatreStateContract"]>(msg, "theatreStateContract")
       }, send);
     }

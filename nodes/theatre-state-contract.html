@@ -117,6 +117,14 @@
     <code>&lt;base&gt;/profiles</code>: <code>{"activities": {"&lt;activity&gt;": {"display", "source", "avrSource"}}}</code>,
     each activity's display mode, the <code>sourceId</code> it activates and its AVR source from the activity controller's
     profiles, <code>null</code> where a profile sets none. With discovery, they are the Requested activity select's attributes.</p>
+  <p>The controller's answers (<code>msg.theatre.kind</code> <code>answer</code>, with <code>msg.answer = {requestId, outcome,
+    reason, generation, at}</code>) are published on <code>&lt;base&gt;/last-request</code>, with the activity: the newest
+    request's, as the <b>Last request</b> sensor. <code>outcome</code> is <code>accepted</code> while in progress, then
+    <code>done</code>, <code>superseded</code>, <code>failed</code> or <code>rejected</code>. A request for the activity last
+    asked for is a repeat: passed on with nothing published ahead of the controller, which sends nothing again and answers
+    it as the request it repeats. A request it can't take (an activity not in its list, a <code>requestId</code> reused
+    for another activity) is rejected there and said: a warning once per deploy and <code>request rejected</code> on its
+    status.</p>
   <p>With discovery, a contract added since node IDs suggests its <b>Area</b> to Home Assistant for its device, and
     Home Assistant creates an area of that name if none exists. With no area, its entity IDs come from the
     <b>Display name</b> and no area is suggested.</p>

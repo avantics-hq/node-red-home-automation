@@ -93,7 +93,7 @@ test("startup publishes retained Home Assistant discovery for requests and truth
     theatreStateContract: {kind: "startup"}
   }, config, at(0));
 
-  assert.equal(result.publications.length, 14);
+  assert.equal(result.publications.length, 15);
   assert.equal(result.publications.every(({retain}) => retain), true);
   assert.deepEqual(result.publications.at(-1), {topic: "home/lounge/theatre/availability", payload: "online", retain: true}, "online, after discovery");
   const select = result.publications.find(({topic}) => topic ===
@@ -142,10 +142,15 @@ test("non-retained requests allocate generations and exact duplicates are idempo
   // Its topics already say so: nothing is published again.
   assert.equal(result.publications.length, 0);
 
-  assert.throws(() => request(result.state, {
+  // The same requestId for another activity: rejected, on Last request, and said.
+  const reused = request(result.state, {
     requestId: "ha-request-1",
     activity: "off"
-  }, false, 2), /cannot be reused/);
+  }, false, 2);
+  assert.equal(reused.requests.length, 0);
+  assert.deepEqual(JSON.parse(reused.publications.find(({topic}) => topic === "home/lounge/theatre/last-request")!.payload),
+    {requestId: "ha-request-1", outcome: "rejected", reason: "request-conflict", generation: null, at: at(2).toISOString(), activity: "off"});
+  assert.ok(reused.traces.some((entry) => entry.notice && entry.reason === "request-conflict"));
 
   result = request(result.state, {
     requestId: "ha-request-2",
@@ -164,10 +169,13 @@ test("retained requests are inert and unknown activities fail closed", () => {
   assert.equal(retained.state.generation, 0);
   assert.equal(retained.traces.at(-1)?.reason, "retained-request");
 
-  assert.throws(() => request(undefined, {
+  const unknown = request(undefined, {
     requestId: "bad-activity",
     activity: "movie"
-  }), /unknown theatre activity/);
+  });
+  assert.equal(unknown.requests.length, 0);
+  assert.equal(JSON.parse(unknown.publications[0]!.payload).reason, "unknown-activity");
+  assert.ok(unknown.traces.some((entry) => entry.notice && entry.reason === "unknown-activity"));
 });
 
 test("controller snapshots publish retained desired, current, phase, failure and target health", () => {
@@ -259,6 +267,64 @@ test("stale controller snapshots cannot overwrite a newer requested generation",
   assert.equal(result.traces.at(-1)?.reason, "stale-generation");
 });
 
+// The controller's answer to a request, as it arrives on output 2.
+function answered(state: Partial<TheatreStateContractState> | undefined, requestId: string, outcome: string, generation: number | null, seconds: number,
+  reason: string | null = null) {
+  return transitionTheatreStateContract(state, {
+    theatre: {kind: "answer", area: "lounge", activity: "tv_streamer"},
+    answer: {requestId, outcome, reason, generation, at: at(seconds).toISOString()}
+  }, config, at(seconds));
+}
+
+const lastRequest = (result: ReturnType<typeof answered>) =>
+  result.publications.filter(({topic}) => topic === "home/lounge/theatre/last-request").map(({payload}) => JSON.parse(payload) as Record<string, unknown>);
+
+test("Last request is the newest request's answer: a superseded answer for an older one doesn't replace it", () => {
+  let result = answered(undefined, "first", "accepted", 1, 0);
+  assert.deepEqual(lastRequest(result), [{requestId: "first", outcome: "accepted", reason: null, generation: 1, at: at(0).toISOString(), activity: "tv_streamer"}]);
+  result = answered(result.state, "repeat", "accepted", 1, 1);
+  // Its request's answer, then the repeat's: the newest shown last.
+  result = answered(result.state, "first", "done", 1, 2, "degraded");
+  result = answered(result.state, "repeat", "done", 1, 2, "degraded");
+  assert.deepEqual(lastRequest(result).map(({requestId, outcome, reason}) => [requestId, outcome, reason]), [["repeat", "done", "degraded"]]);
+  result = answered(result.state, "newer", "accepted", 2, 3);
+  result = answered(result.state, "repeat", "superseded", 1, 3);
+  assert.deepEqual(lastRequest(result), [], "an older request's");
+  assert.equal(result.state.answered, "newer");
+  // Not an answer: ignored, and traced.
+  const junk = transitionTheatreStateContract(result.state, {theatre: {kind: "answer"}, answer: {outcome: "maybe"}}, config, at(4));
+  assert.deepEqual([junk.publications, junk.traces.at(-1)?.reason], [[], "not-an-answer"]);
+});
+
+test("a repeat publishes nothing ahead of the controller, and the snapshots that follow are still published", () => {
+  let result = request(undefined, {requestId: "first", activity: "tv_streamer"});
+  result = transitionTheatreStateContract(result.state, {theatre: snapshot({requestId: "first", phase: "ready"})}, config, at(1));
+  result = request(result.state, {requestId: "again", activity: "tv_streamer"}, false, 2);
+  assert.equal(result.requests[0]?.theatre.generation, 2, "proposed the next");
+  assert.deepEqual(result.publications, [], "no phase requested");
+  assert.equal(result.traces.at(-1)?.outcome, "repeat");
+  // The controller answers it under the generation it already has, and keeps publishing it.
+  result = answered(result.state, "again", "done", 1, 2.1);
+  result = transitionTheatreStateContract(result.state, {theatre: snapshot({requestId: "first", phase: "transitioning"})}, config, at(3));
+  assert.equal(result.publications.find(({topic}) => topic === "home/lounge/theatre/phase")?.payload, "transitioning");
+  // The next new request is proposed past both.
+  result = request(result.state, {requestId: "other", activity: "off"}, false, 4);
+  assert.equal(result.requests[0]?.theatre.generation, 3);
+});
+
+test("a request it published ahead is awaited until the controller answers it or publishes its generation", () => {
+  let result = request(undefined, {requestId: "first", activity: "tv_streamer"});
+  assert.equal(result.state.awaiting, "first");
+  // A snapshot from before it: stale, as the request's own state is newer.
+  result = transitionTheatreStateContract(result.state, {theatre: snapshot({generation: 0, requestId: null, desiredActivity: null})}, config, at(1));
+  assert.equal(result.traces.at(-1)?.reason, "stale-generation");
+  // The controller rejects it: no longer awaited, so its snapshots publish again.
+  result = answered(result.state, "first", "rejected", null, 2, "unknown-activity");
+  assert.equal(result.state.awaiting, null);
+  result = transitionTheatreStateContract(result.state, {theatre: snapshot({generation: 0, requestId: null, desiredActivity: null, phase: "idle"})}, config, at(3));
+  assert.equal(result.publications.find(({topic}) => topic === "home/lounge/theatre/phase")?.payload, "idle");
+});
+
 test("a contract area that isn't an identifier names topics and IDs by its ID", () => {
   const living = normaliseStateContractConfig({...config, topicRoot: "home", area: "Living Room", displayName: "", baseTopic: ""});
   assert.equal(living.area, "Living Room");
@@ -280,7 +346,7 @@ test("discovery is a setting: on publishes it, off clears it, unset means on", (
   assert.deepEqual(startup({}).at(-1), online, "the contract publishes its state, so its availability, either way");
   assert.deepEqual(startup({discovery: false}).at(-1), online);
   const on = discovery(startup({}));
-  assert.equal(on.length, 13);
+  assert.equal(on.length, 14);
   assert.ok(on.every(({payload}) => payload.startsWith("{")));
   const off = discovery(startup({discovery: false}));
   assert.deepEqual(off.map(({topic}) => topic), on.map(({topic}) => topic), "the same discovery topics");
