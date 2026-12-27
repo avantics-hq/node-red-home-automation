@@ -2,11 +2,13 @@
 
 // The routine's MQTT and Home Assistant side: a Run button, whose press runs
 // it like any other start, and a Last run sensor saying when it last ran,
-// from where and how many requests it sent. All of it is opt-in (see
+// from where and how many requests it sent, and with Report answers on, what
+// came of each. All of it is opt-in (see
 // publishing-node.ts). An area may have several routines, so each is named
 // in its topics: home/<area>/routine/<name>/...
 
 import {refusal, type TraceEntry} from "./bounded-trace";
+import type {ReportEntry} from "./routine-report";
 import {discoveryEntry, publishesState, publishingNode, retainedText, type OptInPublishingConfig, type RetainedText} from "./publishing-node";
 import {areaId, homeTopic, type TopicPlace} from "./topic-names";
 
@@ -22,6 +24,9 @@ export interface RoutineRun {
   // "home-assistant" for its Run button, "flow" for a message.
   from: "home-assistant" | "flow";
   sent: number;
+  // With Report answers on: "done 14/15 · 1 sent", and each request.
+  outcome?: string;
+  requests?: Array<Pick<ReportEntry, "n" | "target" | "action" | "outcome" | "reason" | "answers">>;
 }
 
 export const RUN_PRESS = "PRESS";

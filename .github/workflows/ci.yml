@@ -38,7 +38,9 @@ jobs:
 
       # The oldest Node-RED 5.x the package claims and the newest: the broker link
       # rests on the mqtt-broker node's undocumented user API
-      # (nodes/mqtt-broker-link.ts), so both ends of the range are checked.
+      # (nodes/mqtt-broker-link.ts), and a routine's report on link out's return
+      # to the node named in msg._linkSource (nodes/routine.ts), so both ends of
+      # the range are checked.
       - name: Node-RED 5 smoke (5.0.0 and the newest 5.x)
         shell: bash
         run: |

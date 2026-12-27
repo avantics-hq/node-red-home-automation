@@ -10,7 +10,7 @@ import registerRoutine from "../nodes/routine";
 import registerRoom from "../nodes/room-controller";
 import registerScene from "../nodes/scene";
 import {normaliseRoutineConfig} from "../lib/routine";
-import {close, mqttOut, receive, runtime, settle, withBroker} from "./helpers/node-runtime";
+import {close, mqttOut, receive, runtime, settle, traces, withBroker, type RuntimeNode} from "./helpers/node-runtime";
 
 type Message = Record<string, unknown>;
 type Envelope = Array<Message | null>;
@@ -128,4 +128,65 @@ test("Home Assistant: a Run button and a Last run sensor; a press runs it under 
   await settle();
   assert.equal(node.sent.length, before);
   assert.equal(node.warnings.filter((warning) => /takes PRESS/.test(String(warning))).length, 1);
+});
+
+test("Report answers: each request carries a return to the routine; the controllers' final answers come back through it to Last run and the status, worst first", async (t) => {
+  const {config, broker} = withBroker({id: "routine-report", name: "Good night", area: "house", homeAssistant: "state", targets, requests, reportAnswers: true});
+  const node = new (runtime(registerRoutine).Constructor)(config);
+  const room = new (runtime(registerRoom).Constructor)({id: "report-room", area: "Lounge", targets: "[{\"id\":\"main\"},{\"id\":\"lamp\"}]", homeAssistant: "off"});
+  const scene = new (runtime(registerScene).Constructor)({id: "report-scene", name: "Film night", safetyHours: 0,
+    lights: "[{\"area\":\"lounge\",\"target\":\"main\",\"state\":\"ON\",\"brightnessPct\":30}]"});
+  for (const each of [node, room, scene]) t.after(() => close(each));
+  broker.connect();
+  await settle();
+  type Returning = RuntimeNode & {returnLinkMessage: (eventId: string, msg: Message) => void};
+  // A link out set to return, as Node-RED's does: the last entry of msg._linkSource names the node and the event.
+  const linkOut = (msg: Message) => {
+    const entry = (msg._linkSource as Array<{id: string; node: string}>).pop()!;
+    assert.equal(entry.node, "routine-report");
+    (node as Returning).returnLinkMessage(entry.id, msg);
+  };
+  const lastRun = () => mqttOut(broker).filter(({topic}) => topic === "home/house/routine/good_night/last-run").at(-1)!.payload as
+    {outcome?: string; requests?: Array<{n: number; target: string; action: string; outcome: string; reason: string | null; answers: number}>};
+  const status = () => (node.statuses.at(-1) as {text: string}).text;
+
+  const out = sent(await receive(node, {routine: {requestId: "night-1"}}));
+  assert.deepEqual(out.map(({msg}) => msg._linkSource), [1, 2, 3].map((n) => [{id: `night-1.${n}`, node: "routine-report"}]));
+  assert.equal(lastRun().outcome, "done 0/3 · 3 sent");
+  assert.match(status(), /^ran \d\d:\d\d · done 0\/3 · 3 sent$/);
+
+  // The scene answers at once, on the request's own message: back through the return.
+  const answersOf = (envelopes: unknown[]) => (envelopes as Envelope[]).flatMap((envelope) => envelope.flat())
+    .filter((message): message is Message => Boolean((message as Message | null)?.answer));
+  const ended = answersOf(await receive(scene, out[1]!.msg));
+  assert.equal(ended.length, 1);
+  linkOut(ended[0]!);
+  assert.equal(lastRun().outcome, "done 1/3 · 2 sent");
+  // The room: accepted goes on a new message, with no return; its final answer, on the request's own, comes back.
+  const first = await receive(room, out[0]!.msg);
+  assert.deepEqual(answersOf(first).map((message) => [(message.answer as {outcome: string}).outcome, "_linkSource" in message]), [["accepted", false]]);
+  const command = ((first as Envelope[])[0]![0] as unknown as Message[])[0]!.light as {target: string; id: string};
+  const confirmed = answersOf(await receive(room, {light: {kind: "observed", target: command.target, on: false, fields: [], showsLast: true, id: command.id,
+    observedAt: new Date().toISOString()}}));
+  linkOut(confirmed[0]!);
+  assert.match(status(), /· done 2\/3 · 1 sent$/);
+  // The same request answered again, as by a second controller on its output: counted, the worst shown.
+  linkOut({...confirmed[0]!, answer: {requestId: "night-1.1", outcome: "failed", reason: "not-confirmed"}, _linkSource: [{id: "night-1.1", node: "routine-report"}]});
+  assert.deepEqual(lastRun().requests![0], {n: 1, target: "Lounge", action: "set lights", outcome: "failed", reason: "not-confirmed", answers: 2});
+  assert.equal(lastRun().outcome, "done 1/3 · 1 failed · 1 sent");
+
+  // The next run replaces it: an answer for the last one is ignored, with a trace.
+  await receive(node, {routine: {requestId: "night-2"}});
+  (node as Returning).returnLinkMessage("night-1.3", {answer: {requestId: "night-1.3", outcome: "done", reason: null}});
+  assert.equal(lastRun().outcome, "done 0/3 · 3 sent");
+  assert.equal(traces(node).at(-1)?.reason, "other-run");
+});
+
+test("without Report answers its requests carry no return, and Last run is as it was", async (t) => {
+  const node = new (runtime(registerRoutine).Constructor)({id: "routine-quiet", name: "Good night", targets, requests});
+  t.after(() => close(node));
+  const out = sent(await receive(node, {}));
+  assert.ok(out.every(({msg}) => !("_linkSource" in msg)));
+  assert.equal((node as RuntimeNode & {returnLinkMessage?: unknown}).returnLinkMessage, undefined);
+  assert.match((node.statuses.at(-1) as {text: string}).text, /^ran \d\d:\d\d · 3 sent$/);
 });

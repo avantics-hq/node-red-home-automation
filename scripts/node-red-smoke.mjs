@@ -76,6 +76,7 @@ try {
   if (!failure) failure = await checkBrokerRequired();
   if (!failure) failure = await checkBrokerLink();
   if (!failure) failure = await checkLinkCall();
+  if (!failure) failure = await checkRoutineReport();
 } catch (error) {
   failure = error instanceof Error ? error.message : String(error);
 } finally {
@@ -297,9 +298,50 @@ async function checkLinkCall() {
   return problems.length ? `link call: ${problems.join("; ")}` : null;
 }
 
+// A routine with Report answers on, its requests going to a scene and a
+// cover, whose answers outputs go through a switch to a link out set to
+// return: each final answer comes back to the routine through Node-RED's own
+// link out, as to a link call, and its status counts them.
+async function checkRoutineReport() {
+  const tab = {id: "smoke0report0tab", type: "tab", label: "routine report"};
+  const node = (id, type, wires, settings = {}) => ({id, type, z: tab.id, wires, ...settings});
+  const flows = [tab,
+    node("smoke0report0routine", "home-routine", [["smoke0report0scene"], ["smoke0report0cover"]], {name: "Smoke report", reportAnswers: true, homeAssistant: "off",
+      broker: "", area: "", outputs: 2, targets: [{id: "t1", name: "Scene", type: "home-lighting-scene"}, {id: "t2", name: "Cover", type: "home-cover-controller"}],
+      requests: [{target: "t1", action: "start", args: {}}, {target: "t2", action: "position", args: {position: 40}}]}),
+    node("smoke0report0scene", "home-lighting-scene", [[], [], ["smoke0report0switch"], []], {name: "Smoke report scene", area: "", safetyHours: 0, homeAssistant: "off",
+      broker: "", lights: "[{\"area\":\"smoke\",\"target\":\"main\",\"state\":\"ON\"}]"}),
+    node("smoke0report0cover", "home-cover-controller", [[], ["smoke0report0switch"], []], {name: "", area: "", homeAssistant: "off", broker: "", settleMs: 0}),
+    node("smoke0report0switch", "switch", [["smoke0report0out"]], {property: "_linkSource", propertyType: "msg", rules: [{t: "nnull"}], checkall: "true", outputs: 1}),
+    node("smoke0report0out", "link out", [], {mode: "return", links: []})];
+  const statuses = [];
+  const listener = (event) => { if (event.id === "smoke0report0routine") statuses.push(String(event.status?.text ?? "")); };
+  RED.events.on("node-status", listener);
+  const settle = () => new Promise((done) => setTimeout(done, 200));
+  const problems = [];
+  try {
+    await RED.runtime.flows.setFlows({flows: {flows}, deploymentType: "full"});
+    await settle();
+    RED.nodes.getNode("smoke0report0routine").receive({});
+    await settle();
+    const before = statuses.at(-1) ?? "";
+    RED.nodes.getNode("smoke0report0cover").receive({cover: {kind: "observed", position: 40, motion: "stopped", observedAt: new Date(Date.now() + 1000).toISOString()}});
+    await settle();
+    const after = statuses.at(-1) ?? "";
+    console.log(JSON.stringify({routineReport: {before, after}}));
+    if (!/· done 1\/2 · 1 sent$/.test(before)) problems.push(`before the cover reported, the routine showed ${JSON.stringify(before)}`);
+    if (!/· done 2\/2$/.test(after)) problems.push(`once the cover reported, the routine showed ${JSON.stringify(after)}`);
+  } catch (error) {
+    problems.push(error instanceof Error ? error.message : String(error));
+  } finally {
+    RED.events.removeListener("node-status", listener);
+  }
+  return problems.length ? `routine report: ${problems.join("; ")}` : null;
+}
+
 if (failure) {
   console.error(`Node-RED smoke failed: ${failure}`);
   process.exit(1);
 }
-console.log(`Node-RED smoke passed: ${expected.length} node sets loaded, example flows deployed, a Broker required for device nodes and noted on a room, the broker link pinned, a link call answered.`);
+console.log(`Node-RED smoke passed: ${expected.length} node sets loaded, example flows deployed, a Broker required for device nodes and noted on a room, the broker link pinned, a link call answered, a routine's report returned.`);
 process.exit(0);
