@@ -99,8 +99,8 @@
         publishRows();
       },
       inputs: 1,
-      outputs: 3,
-      outputLabels: ["to room lighting controllers", "to motion lighting policies", "answers to requests"],
+      outputs: 4,
+      outputLabels: ["to room lighting controllers", "to motion lighting policies", "answers to requests", "on or off, for flows"],
       icon: "font-awesome/fa-magic",
       label: function () { return this.name || "scene"; },
       paletteLabel: "scene"
@@ -133,6 +133,7 @@
   <ol>
     <li>Output 1 → each <b>room lighting controller</b> whose lights it sets.</li>
     <li>Output 2 → each <b>motion lighting policy</b> it should pause while on.</li>
+    <li>Output 4 → any flow that should follow whether it is on, such as a switch node.</li>
   </ol>
   <p>With publishing on, it publishes its switch for Home Assistant and reads its set topic itself, through its
     <b>Broker</b>.</p>
@@ -172,13 +173,19 @@
       vacancy delay starts when the pause lifts.</li>
     <li>Answers: for each start or end with a <code>requestId</code>, and each from Home Assistant (named
       <code>ha-&lt;time&gt;-&lt;n&gt;</code>), <code>msg.answer = {requestId, outcome, reason, generation, at}</code>
-      beside <code>msg.scene = {kind: "answer"}</code>. <code>done</code> once the scene has taken the state: on with
+      beside <code>msg.scene = {kind: "answer", name, area}</code> (its <b>Name</b>, and its <b>Area</b> if set).
+      <code>done</code> once the scene has taken the state: on with
       its owner intents sent, or off with its releases sent; the rooms set the lights, and nothing confirms them here.
       An end while it is off is <code>done</code> with nothing sent. <code>rejected</code>:
       <code>invalid-request-id</code> for a <code>requestId</code> it can't use (not acted on, and said). Its power
       and timer ends answer nothing. <code>generation</code> is always <code>null</code>. With publishing on, the
       newest is retained on <code>home/&lt;area&gt;/scene/&lt;name&gt;/last-request</code>, its <b>Last request</b>
       sensor.</li>
+    <li>On or off, for flows: <code>msg.payload</code> <code>true</code> or <code>false</code>, <code>msg.topic</code>
+      its <b>Name</b>, and <code>msg.scene = {kind: "state", name, area, active, by}</code> (<code>area</code> if set;
+      <code>by</code>, once off, what ended it, such as <code>timer</code>, <code>power</code> or
+      <code>home-assistant</code>). Sent when it turns on or off, whatever turned it, and once as the flows start, so a
+      flow following it starts from the scene's own state. A start while it is on sends none.</li>
   </ol>
   <h3>Settings</h3>
   <dl class="message-properties">

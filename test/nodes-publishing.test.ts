@@ -786,7 +786,7 @@ test("scene node: answers on output 3 and as Last request, Home Assistant's unde
   broker.deliver("home/test/scene/bath/set", "ON");
   const on = node.sent.slice(sentFrom) as Out[];
   const answer = on[0]?.[2] as {scene?: {kind: string}; answer?: {requestId: string; outcome: string}} | null;
-  assert.deepEqual([answer?.scene, answer?.answer?.requestId.startsWith("ha-"), answer?.answer?.outcome], [{kind: "answer"}, true, "done"]);
+  assert.deepEqual([answer?.scene, answer?.answer?.requestId.startsWith("ha-"), answer?.answer?.outcome], [{kind: "answer", name: "Bath", area: "test"}, true, "done"]);
   const lastRequest = published(from).find(({topic}) => topic === "home/test/scene/bath/last-request");
   assert.equal((JSON.parse(lastRequest!.payload) as {requestId: string}).requestId, answer?.answer?.requestId);
 
@@ -947,7 +947,7 @@ test("room: a broker that isn't in the flows is an invalid configuration; with P
 // publication output was removed in 7.0.
 const WITH_BROKER: Array<[string, number]> = [
   ["circadian lighting policy", 1], ["house schedule MQTT", 0], ["motion policy", 1], ["occupancy fusion", 1],
-  ["cover controller", 3], ["AVR controller", 2], ["theatre state contract", 1], ["scene", 2]
+  ["cover controller", 3], ["AVR controller", 2], ["theatre state contract", 1], ["scene", 4]
 ];
 
 test("each publishing node with a broker publishes itself: announced on connect, its set topics from the broker, no publication output, offline on close", async (t) => {

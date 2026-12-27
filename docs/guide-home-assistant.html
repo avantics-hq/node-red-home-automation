@@ -39,7 +39,7 @@
 <tr><td>AVR controller (<code>home-theatre-avr-controller</code>)</td><td>Output 1 carries receiver commands, output 2 state and results.</td><td><code>home/&lt;area&gt;/receiver/volume/set</code></td></tr>
 <tr><td>cover controller (<code>home-cover-controller</code>)</td><td>Output 1 carries device commands, output 2 state and results, output 3 whether it is moving.</td><td><code>home/&lt;area&gt;/cover/&lt;name&gt;/set</code> and, for a position cover, <code>…/position/set</code></td></tr>
 <tr><td>house schedule MQTT (<code>home-house-schedule-mqtt</code>)</td><td>None.</td><td><code>home/&lt;name&gt;/schedule/wake-time/set</code> and <code>…/bed-time/set</code></td></tr>
-<tr><td>scene (<code>home-lighting-scene</code>)</td><td>Output 1 is its lighting, output 2 its motion pauses, output 3 its answers to requests.</td><td><code>home/&lt;area&gt;/scene/&lt;name&gt;/set</code></td></tr>
+<tr><td>scene (<code>home-lighting-scene</code>)</td><td>Output 1 is its lighting, output 2 its motion pauses, output 3 its answers to requests, output 4 whether it is on, for flows.</td><td><code>home/&lt;area&gt;/scene/&lt;name&gt;/set</code></td></tr>
 <tr><td>routine (<code>home-routine</code>)</td><td>One output per target, carrying its requests.</td><td><code>home/&lt;area&gt;/routine/&lt;name&gt;/run</code></td></tr>
 </tbody></table></div>
 <p>A room’s light commands leave through each light’s adapter. A light’s control sensor shows its availability as an attribute once its adapter reports it.</p>

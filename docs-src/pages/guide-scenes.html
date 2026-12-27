@@ -18,6 +18,7 @@
 <div class="table-wrap" role="region" aria-label="Scene connections; scroll horizontally on a phone" tabindex="0"><table><caption>Scene connections</caption><thead><tr><th scope="col">From</th><th scope="col">To</th><th scope="col">Carries</th></tr></thead><tbody>
 <tr><td>Scene output 1</td><td>Each room lighting controller whose lights it sets</td><td>Owner intents as it starts, releases as it ends.</td></tr>
 <tr><td>Scene output 2</td><td>Each motion lighting policy to pause</td><td>An owner pause, renewed every minute, lifted as it ends.</td></tr>
+<tr><td>Scene output 4 (optional)</td><td>Any flow that should follow whether the scene is on</td><td><code>msg.payload</code> <code>true</code> as it starts, <code>false</code> as it ends, and its state once as the flows start.</td></tr>
 <tr><td>Scene <strong>Broker</strong> setting</td><td>Node-RED’s MQTT broker node</td><td>When it publishes: its Home Assistant switch out, and Home Assistant’s ON and OFF in, announced again on each connect. No wire.</td></tr>
 </tbody></table></div>
 <ol class="step-list">
