@@ -431,10 +431,11 @@ test("a 5.x room's topic targets survive an editor deploy (Targets JSON is one s
 
 test("a publishing node's MQTT output is removed where it was the last; the room's and the device nodes' dropped first output is gone", () => {
   // Its outputs since 7.0: the publication output (its last) is gone, so no other wire moves. The circadian
-  // policy's second output and the scene's third are their Answers since 9.1, never a publication.
+  // policy's second output and the scene's third are their Answers since 9.1, and the scene's fourth its state for
+  // flows: never a publication.
   const removed: Array<[string, number]> = [
     ["circadian-policy.html", 2], ["motion-policy.html", 1], ["occupancy-fusion.html", 1], ["theatre-state-contract.html", 1],
-    ["scene.html", 3], ["avr-controller.html", 2], ["cover-controller.html", 3], ["house-schedule-mqtt.html", 0]
+    ["scene.html", 4], ["avr-controller.html", 2], ["cover-controller.html", 3], ["house-schedule-mqtt.html", 0]
   ];
   for (const [file, outputs] of removed) {
     const definition = editorDefinition(file);

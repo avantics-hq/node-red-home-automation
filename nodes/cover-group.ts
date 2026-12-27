@@ -1,7 +1,7 @@
 "use strict";
 
 import type {Node, NodeDef, NodeInitializer} from "node-red";
-import {DEFAULT_GROUP_DEADLINE_SECONDS, coverGroupMembers, transitionCoverGroup, type CoverGroupEvent, type CoverGroupState} from "../lib/cover-group";
+import {DEFAULT_GROUP_DEADLINE_SECONDS, coverGroupMembers, coverGroupRequestId, transitionCoverGroup, type CoverGroupEvent, type CoverGroupState} from "../lib/cover-group";
 import {numberSetting} from "../lib/settings";
 import {fromStatusNode, guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
 import {inputNotice} from "./input-notice";
@@ -34,11 +34,11 @@ const registerCoverGroup: NodeInitializer = (RED) => {
     function process(event: CoverGroupEvent, send: Send) {
       const result = runReducer(node, trace, (saved: Partial<CoverGroupState> | undefined, now) =>
         transitionCoverGroup(saved, event, members, now, deadlineSeconds));
-      // The group's result on output 1, then one output per member, in the
-      // order of Members, each with that member's request (msg.topic still
-      // names it).
+      // The group's result (and its answers) on output 1, then one output
+      // per member, in the order of Members, each with that member's request
+      // (msg.topic still names it).
       const outputs = [
-        result.events.length ? result.events.map((entry) => ({payload: undefined, ...entry})) : null,
+        result.events.length || result.answers.length ? [...result.events, ...result.answers].map((entry) => ({payload: undefined, ...entry})) : null,
         ...members.map((member) => {
           const request = result.commands.filter((command) => command.topic === member);
           return request.length ? request.map((command) => ({...command})) : null;
@@ -101,9 +101,20 @@ const registerCoverGroup: NodeInitializer = (RED) => {
           ({state, traces: [{event: "input", outcome: "ignored", reason: theatre ? "not-a-member-answer" : "moving-signal", details: {}}]}));
         return;
       }
+      // The caller's ID, in the field a cover takes. One the group can't use
+      // (not an ID, or too long to name each member's own) is said, and the
+      // request goes out under the group's own ID, unanswered, as a cover
+      // does with one it can't use.
+      const requestId = coverGroupRequestId(msg.coverRequestId, members);
+      if (msg.coverRequestId !== undefined && requestId === null) {
+        tell("invalid-request-id", `coverRequestId ${JSON.stringify(String(msg.coverRequestId).slice(0, 64))} can't be used: a letter or digit, ` +
+          "then letters, digits, \".\", \"_\", \":\" or \"-\", short enough that \"<id>:<member>\" stays within 128; " +
+          "the request goes out under the group's own ID and isn't answered", "request ID not valid", {}, false);
+      }
       process({
         kind: "request",
         payload: msg.payload,
+        ...(requestId !== null ? {requestId} : {}),
         stopIfMoving: msg.stopIfMoving === true,
         respectManual: msg.respectManual === true,
         source: typeof msg.source === "string" ? msg.source : undefined

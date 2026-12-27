@@ -710,6 +710,13 @@ test("scene node: on and off from a flow and from Home Assistant, its switch, it
     {kind: "intent", area: "lounge", targets: ["tv"], state: "ON", owner: "scene:Exercise mode", source: "scene"}
   ]);
   assert.deepEqual(port(on, 1), [{source: "pause", payload: true, owner: "scene:Exercise mode"}]);
+  // On, for flows, on output 4; its answer names it on output 3.
+  const state = (active: boolean, by?: string) => ({topic: "Exercise mode", payload: active,
+    scene: {kind: "state", name: "Exercise mode", area: "lounge", active, ...(by ? {by} : {})}});
+  assert.deepEqual(port(on, 3), [state(true)]);
+  assert.deepEqual(port(on, 2).map(({scene}) => scene), [{kind: "answer", name: "Exercise mode", area: "lounge"}]);
+  // A start while on: no state.
+  assert.deepEqual(port(await receive(node, {scene: {kind: "start"}}), 3), []);
   // Its state, then its answer to Home Assistant's request as Last request.
   assert.deepEqual(mqttOut(broker, from)[0], {topic: "home/lounge/scene/exercise_mode/state", payload: "ON", retain: true});
   assert.deepEqual(mqttOut(broker, from).map(({topic, retain}) => [topic, retain]).slice(1), [["home/lounge/scene/exercise_mode/last-request", true]]);
@@ -724,6 +731,8 @@ test("scene node: on and off from a flow and from Home Assistant, its switch, it
   assert.deepEqual(port(after.sent, 0), []);
   // Renewed as the flows start, once: its Broker's connect only announces (#287).
   assert.deepEqual(port(after.sent, 1), [{source: "pause", payload: true, owner: "scene:Exercise mode"}]);
+  // Its state, once, as the flows start.
+  assert.deepEqual(port(after.sent, 3), [state(true)]);
   assert.ok(mqttOut(broker, from).some(({topic, payload}) => topic === "home/lounge/scene/exercise_mode/state" && payload === "ON"));
 
   // Deleted while on: it lets go.
@@ -732,6 +741,7 @@ test("scene node: on and off from a flow and from Home Assistant, its switch, it
   await new Promise<void>((resolve) => after.emit("close", true, resolve));
   const gone = after.sent.slice(before);
   assert.deepEqual(port(gone, 0).map(({lighting}) => lighting), [{kind: "release", area: "lounge", owner: "scene:Exercise mode", targets: ["main", "tv"], source: "scene"}]);
+  assert.deepEqual(port(gone, 3), [state(false, "deleted")]);
   assert.deepEqual(port(gone, 1), [{source: "pause", payload: false, owner: "scene:Exercise mode"}]);
 });
 
@@ -744,8 +754,10 @@ test("scene node: an end trigger from the flow names what ended it; anything els
   assert.equal(traces(node).at(-1)?.reason, "not-a-scene-message");
   await receive(node, {payload: "ON"});
   assert.equal(node.warnings.filter((warning) => /a scene takes msg\.scene/.test(String(warning))).length, 1, "said once per deploy");
-  await receive(node, {scene: {kind: "end", by: "lights switched off"}});
+  const ended = await receive<Array<unknown[]>>(node, {scene: {kind: "end", by: "lights switched off"}});
   assert.equal((node.statuses.at(-1) as {text: string}).text, "off · ended by lights switched off · input not understood");
+  // With no area, its state names it alone, and what ended it.
+  assert.deepEqual(ended[0]?.[3], {topic: "Bath", payload: false, scene: {kind: "state", name: "Bath", active: false, by: "lights switched off"}});
 });
 
 test("scene node: settings it can't use are an invalid configuration naming them", () => {

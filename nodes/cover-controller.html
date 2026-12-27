@@ -142,6 +142,9 @@
       such as a schedule or a position computed from the weather: it is refused while a person's move holds the cover
       (output 2 reports it failed, reason <code>manual-hold</code>), not kept for later; ask again when you next want it.
       A request without it (a button, say) takes the cover back.</dd>
+    <dt class="optional">coverRequestId <span class="property-type">string</span></dt><dd>the caller's request ID,
+      such as a routine's or a cover group's: the request is answered under it on output 2. Without one, or with
+      one that isn't an ID, the cover names the request itself.</dd>
     <dt>cover <span class="property-type">object</span></dt><dd>what the cover reports, as
       <code>{kind: "observed", position, motion, observedAt, battery, charging}</code>, where <code>motion</code> is
       <code>opening</code>, <code>closing</code> or <code>stopped</code> and <code>battery</code> and
@@ -163,7 +166,10 @@
       outcome, reason, generation, at}</code>, <code>accepted</code> while it moves, then once <code>done</code>,
       <code>superseded</code>, <code>failed</code> or <code>rejected</code> (<code>unavailable</code>,
       <code>manual-hold</code>, <code>stale-generation</code>, <code>generation-conflict</code>,
-      <code>join-limit</code>, or a request it can't read, which is also said). A repeat of the request in hand takes
+      <code>join-limit</code>, or a request it can't read, which is also said). A request it can't use (a position
+      out of range, a position or preset on an open-and-close-only cover, a payload it doesn't know) is answered
+      <code>rejected</code> with that reason when it carries a <code>coverRequestId</code>, after a
+      <code>failed</code> target state; without one it is only traced. A repeat of the request in hand takes
       its answer: <code>done</code> at once while it is confirmed, else with it; up to 8 wait on one request. After a
       failure or a person's move, the same position is a new request.</li>
     <li>Whether the cover is moving, <code>msg.payload</code> <code>true</code> or <code>false</code> with

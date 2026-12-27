@@ -87,6 +87,9 @@ const registerScene: NodeInitializer = (RED) => {
     const trace = {area, component: "scene"};
     const saved = () => context.get("state") as Partial<SceneState> | undefined;
     const active = () => saved()?.active === true;
+    // Which scene, beside its answers and its state: its name, and its area
+    // if it has one.
+    const which = {name: publishing.name, ...(area ? {area} : {})};
 
     // Its switch, available and clear of what it no longer publishes once
     // it can be (with a broker, on each connect; without one, on output 3
@@ -111,12 +114,19 @@ const registerScene: NodeInitializer = (RED) => {
     function process(event: SceneEvent, send: Send) {
       const wasActive = active();
       const result = runReducer(node, trace, (state: Partial<SceneState> | undefined, now) => transitionScene(state, {scene: event}, scene, now));
+      // Whether it is on, for flows: when that changes, and as the flows
+      // start, so a flow following it starts from the scene's own state.
+      const isActive = result.state.active;
+      const state = isActive !== wasActive || event.kind === "startup"
+        ? {topic: publishing.name, payload: isActive, scene: {kind: "state", ...which, active: isActive,
+          ...(!isActive && result.state.ended ? {by: result.state.ended.by} : {})}}
+        : null;
       // Owner intents and releases for room controllers on output 1, owner
       // pauses for motion policies on output 2, its answer to a request on
-      // output 3.
-      if (result.lighting.length || result.motion.length || result.answer) {
+      // output 3, its state on output 4.
+      if (result.lighting.length || result.motion.length || result.answer || state) {
         send([result.lighting.length ? result.lighting : null, result.motion.length ? result.motion : null,
-          result.answer ? {payload: undefined, scene: {kind: "answer"}, answer: result.answer} : null] as Parameters<Send>[0]);
+          result.answer ? {payload: undefined, scene: {kind: "answer", ...which}, answer: result.answer} : null, state] as Parameters<Send>[0]);
       }
       if (result.state.active !== wasActive) lifecycle.publish(send, sceneStateOutputs(publishing, result.state.active));
       // The newest request's answer, as Last request.

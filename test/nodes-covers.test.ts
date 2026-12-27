@@ -358,12 +358,58 @@ test("cover group node: members already there take its request as a repeat, and 
   assert.equal(String((group.statuses.at(-1) as {text: string}).text), "2/2 confirmed");
 });
 
+test("cover group node: a request with the caller's ID is answered on output 1, done once every member is; one it can't use is said", async (t) => {
+  const group = new (runtime(registerCoverGroup).Constructor)({members: "[\"left\",\"right\"]"});
+  const coverRuntime = runtime(registerCover);
+  const members = [new coverRuntime.Constructor({id: "left"}), new coverRuntime.Constructor({id: "right"})];
+  t.after(() => close(group));
+  for (const member of members) {
+    t.after(() => close(member));
+    await receive(member, {payload: 40});
+    await receive(member, {cover: {kind: "observed", position: 40, motion: "stopped", observedAt: new Date().toISOString()}});
+  }
+  type Answer = {theatre?: {kind: string}; answer?: {requestId: string; outcome: string; reason: string | null; generation: number}};
+  const answers = (sent: SendEnvelope[]) => sent.flatMap((envelope) => envelope[0] ?? []).map((message) => message as Answer)
+    .filter(({theatre}) => theatre?.kind === "answer").map(({answer}) => [answer?.requestId, answer?.outcome, answer?.reason]);
+  const sent = await receive<SendEnvelope>(group, {payload: 40, coverRequestId: "night-1.4"});
+  assert.deepEqual(answers(sent), [["night-1.4", "accepted", null]]);
+  const requests = sent[0] ?? [];
+  let settled: SendEnvelope[] = [];
+  for (const [index, member] of members.entries()) {
+    const request = requests[index + 1]?.[0] as Record<string, unknown>;
+    assert.equal(request.coverRequestId, `night-1.4:${index ? "right" : "left"}`);
+    for (const message of (await receive<SendEnvelope>(member, request)).flatMap((envelope) => envelope[1] ?? [])) {
+      settled = settled.concat(await receive<SendEnvelope>(group, message as Record<string, unknown>));
+    }
+  }
+  assert.deepEqual(answers(settled), [["night-1.4", "done", null]]);
+  // The older result is still sent, as before.
+  assert.ok(settled.some((envelope) => (envelope[0] as Array<{theatre?: {kind: string; status?: string}}> | null)?.some(({theatre}) =>
+    theatre?.kind === "target_state" && theatre.status === "ready")));
+
+  // An ID it can't use: said once, and the request goes out under the group's own ID, unanswered.
+  const bad = await receive<SendEnvelope>(group, {payload: "open", coverRequestId: "has spaces"});
+  assert.deepEqual(answers(bad), []);
+  assert.match(String((bad[0]?.[1]?.[0] as {coverRequestId?: string}).coverRequestId), /^group-\d+-\d+:left$/);
+  assert.match(String(group.warnings.at(-1)), /coverRequestId "has spaces" can't be used/);
+  assert.match(String((group.statuses.at(-1) as {text?: string}).text), /request ID not valid$/);
+});
+
 test("cover node: a group's request it declines is answered with why, and only coverRequestId is read", async (t) => {
   const node = new (runtime(registerCover).Constructor)({id: "c-answer", coverType: "open-close"});
   t.after(() => close(node));
   const declined = await receive<SendEnvelope>(node, {payload: 40, coverRequestId: "group-1:left"});
-  const theatre = (declined[0]?.[1] as {theatre?: {requestId: string; status: string; failure: {reason: string}}} | undefined)?.theatre;
+  const [result, answered] = (declined[0]?.[1] ?? []) as Array<{theatre?: {kind: string; requestId: string; status: string; failure: {reason: string}};
+    answer?: {requestId: string; outcome: string; reason: string; generation: number | null}}>;
+  const theatre = result?.theatre;
   assert.deepEqual([theatre?.requestId, theatre?.status, theatre?.failure.reason], ["group-1:left", "failed", "position-not-supported"]);
+  // And its answer, in the shared shape: rejected, with why, never taken.
+  assert.deepEqual([answered?.theatre?.kind, answered?.answer?.requestId, answered?.answer?.outcome, answered?.answer?.reason, answered?.answer?.generation],
+    ["answer", "group-1:left", "rejected", "position-not-supported", null]);
+  // A request it can't read at all, the same.
+  const unknown = await receive<SendEnvelope>(node, {payload: "sideways", coverRequestId: "run-9.1"});
+  assert.deepEqual(((unknown[0]?.[1] ?? []) as Array<{answer?: {outcome: string; reason: string}}>).flatMap(({answer}) => answer ? [[answer.outcome, answer.reason]] : []),
+    [["rejected", "unknown-request"]]);
   // Not answered without a caller's ID.
   assert.deepEqual(await receive(node, {payload: "half"}), []);
   // msg.requestId from elsewhere is not taken as the caller's.
@@ -480,6 +526,9 @@ test("cover node publishing: a Home Assistant cover entity, its state as it chan
   assert.ok(fromFlow.flatMap((envelope) => envelope[0] ?? []).some((message) => (message as {cover_command?: {position?: number}}).cover_command?.position === 10));
   const fromGroup = await receive<SendEnvelope>(node, {topic: "left", payload: 30});
   assert.ok(fromGroup.flatMap((envelope) => envelope[0] ?? []).some((message) => (message as {cover_command?: {position?: number}}).cover_command?.position === 30));
+  // A caller's request it can't use: rejected, and shown as Last request.
+  await receive(node, {payload: 140, coverRequestId: "night-2.3"});
+  assert.deepEqual([lastRequest().requestId, lastRequest().outcome, lastRequest().reason], ["night-2.3", "rejected", "position-out-of-range"]);
 });
 
 // The adapter has no timers, so nothing to close.
