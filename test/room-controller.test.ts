@@ -789,6 +789,36 @@ test("state reports are traced as confirming our command, stale, or someone else
   assert.equal(external.state.desired.cooking, false, "someone else's change becomes the intended state");
 });
 
+test("a light held off keeps its owner across a routine OFF report; a report of the other power, or a first report, acts as before", () => {
+  const room = {area: "lounge", displayName: "", initialTransitionSeconds: 1, targets: [{id: "main"}]};
+  const at = (seconds: number) => new Date(now.getTime() + seconds * 1000);
+  const report = (state: RoomState | undefined, on: boolean, seconds: number) =>
+    transitionRoom(state, {light: {kind: "observed", target: "main", on, fields: [], showsLast: false, observedAt: at(seconds).toISOString()}}, room, at(seconds));
+  const film = {owner: "theatre", overridden: {state: "overridden", owner: "theatre"}};
+  // On, then held off by an owner, its OFF confirmed.
+  let state = report(undefined, true, 0).state;
+  state = transitionRoom(state, {lighting: {kind: "intent", targets: ["main"], state: "OFF", owner: film.owner, source: "activity"}}, room, at(1)).state;
+  state = report(state, false, 1).state;
+  assert.deepEqual(state.control.main, film.overridden);
+  // The same OFF again, long after (a device repeating its state, or a broker's retained copy): still held.
+  for (const seconds of [30, 60]) {
+    const again = report(state, false, seconds);
+    assert.deepEqual([again.state.control.main, again.controlChanged], [film.overridden, []], `report at ${seconds} s`);
+    state = again.state;
+  }
+  // Motion still can't reach it.
+  const motion = transitionRoom(state, {lighting: {kind: "intent", targets: ["main"], state: "ON", source: "motion"}}, room, at(61));
+  assert.deepEqual(motion.commands, []);
+  // Switched on at the light (the power changed): a person's, as before.
+  const switched = report(state, true, 70);
+  assert.deepEqual(switched.state.control.main, {state: "manual"});
+  // Then off at the light: the room's again, as before.
+  assert.equal(report(switched.state, false, 80).state.control.main, undefined);
+  // A light's first report, with nothing observed before, acts as today: held off and reported off, it's the room's.
+  const unseen = transitionRoom(undefined, {lighting: {kind: "intent", targets: ["main"], state: "OFF", owner: film.owner, source: "activity"}}, room, at(0)).state;
+  assert.equal(report(unseen, false, 30).state.control.main, undefined);
+});
+
 test("a confirmed OFF leaves control as the OFF intent set it", () => {
   // A person set values, so the light is manual; our OFF intent returns it to
   // in-control. The confirming report changes nothing more.

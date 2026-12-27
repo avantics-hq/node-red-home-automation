@@ -717,13 +717,23 @@ export function transitionRoom(
       // Older than our pending command; the light will report again.
       trace("state-observed", "ignored", "stale-report", {target: target.id, state: nextOn ? "ON" : "OFF"});
     } else {
-      // A change the controller didn't cause: a request still waiting on this
-      // light is a person's change; it becomes the intended state.
+      // A report the controller didn't cause. For a light an owner holds,
+      // only a change of power (or its first report) is a person's: a
+      // routine report of the same power, as a light repeats it, leaves the
+      // hold alone. Not traced: some lights report every few seconds.
+      const changed = previousOn === undefined || previousOn !== nextOn;
+      const keepsHold = !changed && controlOf(target.id) === "overridden";
+      // A request still waiting on this light: a person's change.
       if (previousOn !== undefined && previousOn !== nextOn) endWaiting(target.id, () => true, "failed", "manual_override");
       state.desired[target.id] = nextOn;
-      if (!nextOn) setControl(target.id, null, "observed-off");
-      // Switched on while an owner holds it off: a person's now.
-      else if (heldOff(target.id)) setControl(target.id, {state: "manual"}, "person-changed");
+      if (keepsHold) {
+        // Still the owner's.
+      } else if (!nextOn) {
+        setControl(target.id, null, "observed-off");
+      } else if (heldOff(target.id)) {
+        // Switched on while an owner holds it off: a person's now.
+        setControl(target.id, {state: "manual"}, "person-changed");
+      }
     }
   } else if (reading?.kind === "echo-changed") {
     // Our own command, changed on the way (the command path should pass it
