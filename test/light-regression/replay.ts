@@ -33,8 +33,14 @@ export function replay(history: RegressionHistory, {perturb = false, publishRoom
   // Each event's decisions and /set publications together, to find the
   // first event where two rooms part.
   const steps: unknown[] = [];
+  // For each event: a report to a light an owner held, of the power it
+  // already showed (which no longer hands the light back).
+  const heldRepeats: boolean[] = [];
   for (const event of history.events) {
     const setsBefore = sets.length;
+    const target = "target" in event ? event.target : null;
+    const heldBefore = target !== null && room?.control[target]?.state === "overridden";
+    const onBefore = target !== null ? room?.observed[target]?.on : undefined;
     const now = START + event.at * 1000;
     const traces: string[] = [];
     const control: Array<[string, string]> = [];
@@ -112,6 +118,8 @@ export function replay(history: RegressionHistory, {perturb = false, publishRoom
     const decision = [event.at, control, traces.sort(), room ? JSON.stringify(room.control) : null, room ? JSON.stringify(room.personAt) : null];
     decisions.push(decision);
     steps.push([decision, sets.slice(setsBefore)]);
+    heldRepeats.push((event.type === "report" || event.type === "obey") && heldBefore && onBefore !== undefined &&
+      room?.observed[target!]?.on === onBefore);
   }
-  return {sets, decisions, steps};
+  return {sets, decisions, steps, heldRepeats};
 }

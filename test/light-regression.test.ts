@@ -11,9 +11,10 @@
 //   and decision is 6.0.0's, byte for byte.
 // - With them, a history may part from 6.0.0 only at an owner intent or a
 //   release: owners now hold lights off, stack, and on the last release give
-//   a light back what it was (room-controller.test.ts tests each rule). From
-//   there on its decisions follow from a different state, so only the first
-//   difference is checked.
+//   a light back what it was (room-controller.test.ts tests each rule); or at
+//   a held light's report of the power it already showed, which no longer
+//   hands the light back. From there on its decisions follow from a
+//   different state, so only the first difference is checked.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
@@ -49,12 +50,13 @@ test("with owners, a history parts from 6.0.0 only at an owner intent or a relea
   let parted = 0;
   for (const [index, history] of histories.entries()) {
     const expected = golden.histories[index]!.steps;
-    const steps = replay(history).steps.map((step) => fingerprintOf(step).slice(0, 8));
+    const replayed = replay(history);
+    const steps = replayed.steps.map((step) => fingerprintOf(step).slice(0, 8));
     assert.equal(steps.length * 8, expected.length, `seed ${history.seed}`);
     const first = steps.findIndex((step, at) => step !== expected.slice(at * 8, at * 8 + 8));
     if (first < 0) continue;
     parted += 1;
-    assert.ok(isOwnerEvent(history.events[first]!), `seed ${history.seed}, event ${first}: ${JSON.stringify(history.events[first])}`);
+    assert.ok(isOwnerEvent(history.events[first]!) || replayed.heldRepeats[first], `seed ${history.seed}, event ${first}: ${JSON.stringify(history.events[first])}`);
   }
   // Most histories have an owner switch a light off, or release one that was off.
   assert.ok(parted > 200, `${parted} histories parted`);
