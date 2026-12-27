@@ -129,7 +129,11 @@ function roundTrip(model: CoverModel, shelly: ReturnType<typeof z2mDevice>, requ
       if (to === "cover") {
         const result = model.transition(cover, message, at(seconds));
         cover = result.state;
-        for (const event of result.events) results.push(String((event.theatre as {status?: string} | undefined)?.status));
+        // Its target states; a position cover's answers follow them.
+        for (const event of result.events) {
+          const theatre = event.theatre as {kind?: string; status?: string} | undefined;
+          if (theatre?.kind === "target_state") results.push(String(theatre.status));
+        }
         for (const entry of result.commands) queue.push({to: "adapter", message: {cover_command: entry}});
       } else if (to === "adapter") {
         const result = apply(adapter, message as Z2mCoverMessage, seconds);

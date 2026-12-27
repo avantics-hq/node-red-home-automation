@@ -187,6 +187,72 @@ export function isFinal(outcome: AnswerOutcome): boolean {
   return outcome !== "accepted";
 }
 
+export function requestAnswer(requestId: string, outcome: AnswerOutcome, reason: string | null, generation: number | null, at: string): RequestAnswer {
+  return {requestId, outcome, reason, generation, at};
+}
+
+// The most repeats the request in hand holds; another is rejected
+// (join-limit).
+export const JOINED_MAX = 8;
+
+// What a controller keeps of the request in hand to answer it: its final
+// answer, given once (null until then; absent: none is owed, as for one the
+// controller took up itself), and its repeats (requestIds) still waiting.
+export interface AnsweredRequest {
+  requestId: string;
+  generation: number;
+  answer?: {outcome: AnswerOutcome; reason: string | null} | null;
+  joined?: string[];
+}
+
+// The repeats saved with a request: request IDs, at most JOINED_MAX.
+export function savedJoined(value: unknown): string[] | undefined {
+  return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string").slice(0, JOINED_MAX) : undefined;
+}
+
+// The final answers the request in hand owes, given now: its own, once, and
+// its repeats', which wait no more.
+export function settleRequest(request: AnsweredRequest, outcome: AnswerOutcome, reason: string | null, at: string): RequestAnswer[] {
+  const answers: RequestAnswer[] = [];
+  if (request.answer === null) {
+    request.answer = {outcome, reason};
+    answers.push(requestAnswer(request.requestId, outcome, reason, request.generation, at));
+  }
+  for (const requestId of request.joined ?? []) answers.push(requestAnswer(requestId, outcome, reason, request.generation, at));
+  request.joined = [];
+  return answers;
+}
+
+// A repeat in progress waits on the request in hand: joined, already
+// waiting (said again), or full (JOINED_MAX wait).
+export function joinRequest(request: AnsweredRequest, requestId: string): "joined" | "waiting" | "full" {
+  const joined = request.joined ?? [];
+  if (joined.includes(requestId)) return "waiting";
+  if (joined.length >= JOINED_MAX) return "full";
+  request.joined = [...joined, requestId];
+  return "joined";
+}
+
+// The request in hand's answer as it stands, by the controller's phase: done
+// while ready (with the reason its own done had, else readyReason); else its
+// final answer, once given; else failed, while failed (failureReason) or
+// held as someone else's; else accepted.
+export function answerSoFar(request: AnsweredRequest, phase: string, readyReason: string | null,
+  failureReason: string | null): {outcome: AnswerOutcome; reason: string | null} {
+  if (phase === "ready") return {outcome: "done", reason: request.answer?.outcome === "done" ? request.answer.reason : readyReason};
+  if (request.answer) return request.answer;
+  if (phase === "failed") return {outcome: "failed", reason: failureReason};
+  if (phase === "manual_override") return {outcome: "failed", reason: "manual_override"};
+  return {outcome: "accepted", reason: null};
+}
+
+// Whether a Last request showing `shown` takes this answer: the newest
+// request's. A final answer for an older request (superseded, as a newer one
+// is taken) doesn't replace it.
+export function showsAnswer(shown: string | null, answer: RequestAnswer): boolean {
+  return !(answer.outcome === "superseded" && shown !== null && shown !== answer.requestId);
+}
+
 // A new request taken: the loop starts again.
 export function resetRequest<Op extends string>(slot: RequestSlot<Op>): void {
   slot.pending = null;

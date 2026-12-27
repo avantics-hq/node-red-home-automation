@@ -225,6 +225,8 @@ const registerCoverComfortPolicy: NodeInitializer = (RED) => {
       // The cover controller's state output: its current request, the cover's
       // position, and a person's move it latched.
       const theatre = objectField<{kind?: unknown; target?: unknown; requestId?: unknown; classification?: unknown; details?: Record<string, unknown>}>(msg, "theatre");
+      // Its answers to requests on the same output: the target state says what comfort needs.
+      if (theatre?.kind === "answer") return;
       if (theatre?.kind === "target_state" && theatre.target === "cover") {
         const details = theatre.details ?? {};
         const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);

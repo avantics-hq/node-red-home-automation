@@ -12,6 +12,7 @@
 
 import {refusal, type TraceEntry} from "./bounded-trace";
 import type {CoverView} from "./cover-models";
+import type {RequestAnswer} from "./request-core";
 import {
   discoveryEntry,
   publishesState,
@@ -38,6 +39,8 @@ export const coverPositionTopic = (config: TopicPlace & {name: string}) => cover
 export const coverCommandTopic = (config: TopicPlace & {name: string}) => coverTopic(config, "set");
 export const coverSetPositionTopic = (config: TopicPlace & {name: string}) => coverTopic(config, "position/set");
 export const coverAvailabilityTopic = (config: TopicPlace & {name: string}) => coverTopic(config, "availability");
+// The newest request's answer (lib/request-core.ts RequestAnswer).
+export const coverLastRequestTopic = (config: TopicPlace & {name: string}) => coverTopic(config, "last-request");
 
 function device(config: CoverPublishingConfig) {
   return {kind: "cover_" + areaId(config.name), label: "Cover " + config.name, model: "Cover controller"};
@@ -71,8 +74,24 @@ export function coverDiscovery(config: CoverPublishingConfig): RetainedText[] {
         optimistic: false,
         ...positions
       }
+    }),
+    discoveryEntry(config, device(config), coverAvailabilityTopic(config), {
+      component: "sensor",
+      id: "cover_" + areaId(config.name) + "_last_request",
+      name: config.name + " last request",
+      fields: {
+        icon: "mdi:message-reply-text-outline",
+        state_topic: coverLastRequestTopic(config),
+        value_template: "{{ value_json.outcome if value_json else none }}",
+        json_attributes_topic: coverLastRequestTopic(config)
+      }
     })
   ];
+}
+
+// An answer to a request, as Last request shows it, while it publishes.
+export function coverAnswerOutputs(config: CoverPublishingConfig, answer: RequestAnswer): RetainedText[] {
+  return publishesState(config) ? [retainedText(coverLastRequestTopic(config), JSON.stringify(answer))] : [];
 }
 
 // The cover's state, and its position when it has one, once it has
@@ -88,7 +107,7 @@ export function coverStateOutputs(config: CoverPublishingConfig, view: CoverView
 const cover = publishingNode<CoverView | null, CoverPublishingConfig>({
   entries: coverDiscovery,
   availabilityTopic: (config) => coverAvailabilityTopic(config),
-  stateTopics: (config) => [coverStateTopic(config), ...(config.positions ? [coverPositionTopic(config)] : [])],
+  stateTopics: (config) => [coverStateTopic(config), ...(config.positions ? [coverPositionTopic(config)] : []), coverLastRequestTopic(config)],
   stateOutputs: coverStateOutputs
 });
 
@@ -100,7 +119,7 @@ export const coverRetainedTopics = cover.retainedTopics;
 // a cover publishes, and its set topics. They come back to a cover through
 // a wildcard subscription (home/<area>/cover/#), and are never its requests
 // unless they are its own set topics.
-const COVER_TOPIC = /^home\/[^/]+\/cover\/[^/]+\/(?:state|position|availability|set|position\/set)$/;
+const COVER_TOPIC = /^home\/[^/]+\/cover\/[^/]+\/(?:state|position|availability|last-request|set|position\/set)$/;
 
 // A request from Home Assistant on the cover's set topics, as the payload the
 // cover node takes from a flow: "open", "close", "stop" or a position. Read

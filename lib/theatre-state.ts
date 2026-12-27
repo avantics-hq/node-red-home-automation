@@ -3,7 +3,7 @@
 // The theatre activity controller's state: what was asked for, what each
 // target last reported, its metrics, and the snapshot it publishes.
 
-import type {AnswerOutcome} from "./request-core";
+import {savedJoined, type AnsweredRequest} from "./request-core";
 import type {TargetStatus} from "./target-state";
 import {TARGETS, publishedActivities, type ActivityProfiles, type PublishedActivity, type TheatreTarget} from "./theatre-profiles";
 
@@ -25,25 +25,15 @@ const AVAILABILITIES: Record<TheatreAvailability, true> = {
   unavailable: true
 };
 
-export interface TheatreDesired {
-  requestId: string;
-  generation: number;
+// Its answer and the repeats waiting on it (lib/request-core.ts
+// AnsweredRequest): a recovered activity, which nobody asked for, owes none.
+export interface TheatreDesired extends AnsweredRequest {
   activity: string;
   requestedAt: string;
   // Recovered from what the devices showed (after a restart, or a probe),
   // not requested: not a transition, so never timed or counted by the SLO.
   recovered?: true;
-  // Its final answer (lib/request-core.ts RequestAnswer), given once: null
-  // until then. Absent: none is owed, so none is given (a recovered
-  // activity, which nobody asked for).
-  answer?: {outcome: AnswerOutcome; reason: string | null} | null;
-  // Repeats of it (requestIds) still in progress: each gets its final answer
-  // with it, or with the transition's next ready, failure or override.
-  joined?: string[];
 }
-
-// The most repeats a request in progress holds; another is rejected.
-export const JOINED_MAX = 8;
 
 export interface TargetFailure {
   operation?: string | null;
@@ -221,9 +211,7 @@ export function createTheatreState(
 ): TheatreState {
   const savedDesired = saved.desired && typeof saved.desired === "object" ? saved.desired : null;
   const desired = savedDesired && Object.hasOwn(activityProfiles, savedDesired.activity)
-    ? {...savedDesired, ...(Array.isArray(savedDesired.joined)
-      ? {joined: savedDesired.joined.filter((id): id is string => typeof id === "string").slice(0, JOINED_MAX)}
-      : {})}
+    ? {...savedDesired, ...(savedJoined(savedDesired.joined) ? {joined: savedJoined(savedDesired.joined)} : {})}
     : null;
   return {
     desired,

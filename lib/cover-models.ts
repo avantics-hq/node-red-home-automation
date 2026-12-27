@@ -46,7 +46,8 @@ export function positionCover(settings: Record<string, unknown>): CoverModel {
       return {
         state: result.state,
         commands: result.commands as unknown as Array<Record<string, unknown>>,
-        events: result.events as unknown as Array<Record<string, unknown>>,
+        // The target state, then each answer.
+        events: [...result.events, ...result.answers] as unknown as Array<Record<string, unknown>>,
         traces: result.traces,
         status: {...result.status, battery: result.state.observed?.battery ?? null, observed: result.state.observed !== null}
       };
@@ -78,7 +79,8 @@ export function openCloseCover(settings: Record<string, unknown>): CoverModel {
       return {
         state: result.state,
         commands: result.commands as unknown as Array<Record<string, unknown>>,
-        events: openCloseTargetStates(result, now) as unknown as Array<Record<string, unknown>>,
+        // The target states, then each answer.
+        events: [...openCloseTargetStates(result, now), ...result.answers] as unknown as Array<Record<string, unknown>>,
         traces: result.traces,
         status: {...result.status, battery: null, observed: result.state.reports}
       };

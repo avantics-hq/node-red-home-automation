@@ -1,7 +1,18 @@
 "use strict";
 
 import {applyCoverAvailability} from "./cover-availability";
-import type {TraceEntry} from "./bounded-trace";
+import {refusal, type TraceEntry} from "./bounded-trace";
+import {
+  answerSoFar,
+  joinRequest,
+  requestAnswer,
+  requestArrival,
+  savedJoined,
+  settleRequest,
+  type AnsweredRequest,
+  type AnswerOutcome,
+  type RequestAnswer
+} from "./request-core";
 import {boundObservedAt, isOutOfOrder, parseObservedAt} from "./observation-time";
 import {booleanSetting, numberSetting} from "./settings";
 import {targetStateEvent, type TargetStateEvent} from "./target-state";
@@ -26,9 +37,9 @@ export interface CoverConfig {
   settleMs: number;
 }
 
-export interface CoverDesired {
-  requestId: string;
-  generation: number;
+// With its answer and the repeats waiting on it (lib/request-core.ts
+// AnsweredRequest).
+export interface CoverDesired extends AnsweredRequest {
   operation: "set_position" | "stop";
   // For stop, null until the stopped position is confirmed.
   position: number | null;
@@ -118,6 +129,13 @@ export interface CoverCommand {
   attempt: number;
 }
 
+// An answer to a request, on output 2 after the target state: msg.answer, the
+// shape every controller shares.
+export interface CoverAnswerEvent {
+  theatre: {kind: "answer"; target: "cover"};
+  answer: RequestAnswer;
+}
+
 export interface CoverOutputEvent {
   theatre: TargetStateEvent<"cover", {
     operation: "set_position" | "stop";
@@ -146,7 +164,9 @@ export function normaliseCoverConfig(config: Partial<Record<keyof CoverConfig, u
 
 function initialState(saved: Partial<CoverState> = {}): CoverState {
   return {
-    desired: saved.desired && typeof saved.desired === "object" ? {...saved.desired} : null,
+    desired: saved.desired && typeof saved.desired === "object"
+      ? {...saved.desired, ...(savedJoined(saved.desired.joined) ? {joined: savedJoined(saved.desired.joined)} : {})}
+      : null,
     generation: Number.isInteger(saved.generation) && (saved.generation ?? -1) >= 0 ? saved.generation! : 0,
     phase: typeof saved.phase === "string" ? saved.phase : "idle",
     observed: saved.observed && typeof saved.observed === "object" ? {...saved.observed} : null,
@@ -197,6 +217,7 @@ export function transitionCover(
   const event = msg?.cover;
   const commands: CoverCommand[] = [];
   const events: CoverOutputEvent[] = [];
+  const answers: CoverAnswerEvent[] = [];
   const traces: TraceEntry[] = [];
 
   if (!event || typeof event.kind !== "string") throw new Error("msg.cover.kind is required");
@@ -218,6 +239,24 @@ export function transitionCover(
     }
     commands.push(command);
     trace("command", "emitted", null, {operation, position: command.position ?? null, attempt});
+  }
+
+  // An answer to a request. generation: the one it was taken under; null,
+  // never taken.
+  function answer(requestId: string, outcome: AnswerOutcome, reason: string | null, generation: number | null) {
+    answers.push({theatre: {kind: "answer", target: "cover"}, answer: requestAnswer(requestId, outcome, reason, generation, now.toISOString())});
+  }
+
+  // The request in hand's final answer, once, and its repeats' with it.
+  function finish(outcome: AnswerOutcome, reason: string | null) {
+    if (!state.desired) return;
+    for (const given of settleRequest(state.desired, outcome, reason, now.toISOString())) {
+      answers.push({theatre: {kind: "answer", target: "cover"}, answer: given});
+    }
+  }
+
+  function soFar(desired: CoverDesired) {
+    return answerSoFar(desired, state.phase, null, state.failure?.reason ?? null);
   }
 
   function issue(operation: CoverOperation, attempt: number, verifying = false) {
@@ -249,6 +288,7 @@ export function transitionCover(
     state.blockedGeneration = state.generation;
     state.failure = {operation: pending.operation, reason, occurredAt: now.toISOString()};
     trace("cover", "failed", reason, {operation: pending.operation, position: state.desired?.position ?? null});
+    finish("failed", reason);
   }
 
   function ready(position: number) {
@@ -259,6 +299,7 @@ export function transitionCover(
     state.classification = null;
     state.phase = "ready";
     trace("observation", "ready", null, {position});
+    finish("done", null);
   }
 
   // A request not carried out: nothing is sent, the request is answered
@@ -285,7 +326,16 @@ export function transitionCover(
       },
       failure: {operation, reason, occurredAt: now.toISOString()}
     }});
+    answer(intent.requestId, "rejected", reason, null);
     trace("intent", "rejected", reason, {kind: intent.kind});
+  }
+
+  // A request it can't take, said (a warning and a status note) and answered
+  // rejected, never taken.
+  function refuse(intent: Extract<CoverEvent, IntentBase>, reason: string, words: string) {
+    answer(intent.requestId, "rejected", reason, null);
+    traces.push(refusal("intent", reason, {warning: `cover request ${intent.requestId}: ${words}; rejected`, note: "request rejected"},
+      {requestId: intent.requestId}));
   }
 
   // Read the cover again rather than trust what it reported before: after a
@@ -310,6 +360,7 @@ export function transitionCover(
   }
 
   function acceptIntent(intent: Extract<CoverEvent, IntentBase>) {
+    if (typeof intent.requestId !== "string" || !intent.requestId) throw new Error("cover requestId is required");
     if (!state.available) {
       rejectRequest(intent, "unavailable");
       return;
@@ -318,31 +369,62 @@ export function transitionCover(
       rejectRequest(intent, "manual-hold");
       return;
     }
-    if (typeof intent.requestId !== "string" || !intent.requestId) throw new Error("cover requestId is required");
     if (!Number.isInteger(intent.generation) || intent.generation < 1) {
-      throw new Error("cover generation must be a positive integer");
+      refuse(intent, "invalid-generation", "its generation must be a positive integer");
+      return;
     }
-    const position = intent.kind === "set_position"
-      ? validPosition(intent.position, "cover position")
-      : intent.kind === "open" ? 100 : intent.kind === "close" ? 0 : null;
+    if (intent.kind === "set_position" && (typeof intent.position !== "number" || !Number.isFinite(intent.position) ||
+      intent.position < 0 || intent.position > 100)) {
+      refuse(intent, "invalid-position", "its position must be a number from 0 to 100");
+      return;
+    }
+    const position = intent.kind === "set_position" ? intent.position : intent.kind === "open" ? 100 : intent.kind === "close" ? 0 : null;
+    const operation = position === null ? "stop" : "set_position";
     const requestedAt = intent.requestedAt || now.toISOString();
-    if (!Number.isFinite(Date.parse(requestedAt))) throw new Error("cover requestedAt must be an ISO timestamp");
+    if (!Number.isFinite(Date.parse(requestedAt))) {
+      refuse(intent, "invalid-requested-at", "its requestedAt must be an ISO timestamp");
+      return;
+    }
     if (intent.generation < state.generation) {
+      answer(intent.requestId, "rejected", "stale-generation", null);
       trace("intent", "ignored", "stale-generation");
       return;
     }
-    if (intent.generation === state.generation && state.desired) {
-      const duplicate = state.desired.requestId === intent.requestId;
-      trace("intent", duplicate ? "duplicate" : "rejected", duplicate ? null : "generation-conflict");
+    const desired = state.desired;
+    // A repeat: what the request in hand asks for (its operation, and for a
+    // move its position), while it can still answer it: ready or in
+    // progress, not failed nor held as someone else's.
+    const same = desired !== null && desired.operation === operation && (operation === "stop" || desired.position === position);
+    const answerable = ["moving", "stopping", "confirming", "ready"].includes(state.phase) && state.blockedGeneration !== state.generation;
+    const arrival = requestArrival(desired ? {generation: state.generation, requestId: desired.requestId} : null,
+      intent.generation, intent.requestId, true, same && answerable);
+    if (arrival === "duplicate") {
+      // The same request again: its answer so far, said again.
+      trace("intent", "duplicate");
+      const said = soFar(desired!);
+      answer(intent.requestId, said.outcome, said.reason, state.generation);
       return;
     }
+    if (arrival === "conflict") {
+      answer(intent.requestId, "rejected", "generation-conflict", null);
+      trace("intent", "rejected", "generation-conflict");
+      return;
+    }
+    if (arrival === "repeats") {
+      acceptRepeat(intent, desired!);
+      return;
+    }
+    // Superseded: the request in hand and its repeats are answered so.
+    finish("superseded", null);
     state.desired = {
       requestId: intent.requestId,
       generation: intent.generation,
-      operation: position === null ? "stop" : "set_position",
+      operation,
       position,
       source: typeof intent.source === "string" && intent.source ? intent.source : null,
-      requestedAt
+      requestedAt,
+      answer: null,
+      joined: []
     };
     state.generation = intent.generation;
     state.failure = null;
@@ -360,7 +442,27 @@ export function transitionCover(
       return;
     }
     issue(state.desired.operation, 1);
+    answer(intent.requestId, "accepted", null, intent.generation);
     trace("intent", "accepted", null, {kind: intent.kind, position, generation: intent.generation});
+  }
+
+  // A repeat of the request in hand: nothing sent and no new generation. It
+  // gets that request's answer: done now while ready, else accepted, and its
+  // final answer with it (held in desired.joined).
+  function acceptRepeat(intent: Extract<CoverEvent, IntentBase>, desired: CoverDesired) {
+    if (state.phase === "ready") {
+      const done = soFar(desired);
+      answer(intent.requestId, done.outcome, done.reason, desired.generation);
+      trace("intent", "repeat", "ready", {requestId: intent.requestId, of: desired.requestId});
+      return;
+    }
+    if (joinRequest(desired, intent.requestId) === "full") {
+      answer(intent.requestId, "rejected", "join-limit", null);
+      trace("intent", "rejected", "join-limit", {requestId: intent.requestId, of: desired.requestId});
+      return;
+    }
+    answer(intent.requestId, "accepted", null, desired.generation);
+    trace("intent", "repeat", "in-progress", {requestId: intent.requestId, of: desired.requestId, phase: state.phase});
   }
 
   function acceptObservation(observation: Extract<CoverEvent, {kind: "observed"}>) {
@@ -484,6 +586,7 @@ export function transitionCover(
     state.classification = "manual_override";
     state.phase = "manual_override";
     trace("observation", "manual_override", reason, {expected, observed});
+    finish("failed", "manual_override");
   }
 
   if (event.kind === "set_position" || event.kind === "open" || event.kind === "close" || event.kind === "stop") {
@@ -557,5 +660,5 @@ export function transitionCover(
     events.push({theatre});
   }
 
-  return {state, commands, events, traces, status: statusFor(state)};
+  return {state, commands, events, answers, traces, status: statusFor(state)};
 }
