@@ -62,11 +62,12 @@ test("each reference page's meta line gives its node's outputs, and its outputs 
     const outputs = editorDefinition(page.node).outputs ?? 0;
     const meta = /<div class="meta">([\s\S]*?)<\/div>/.exec(page.text)![1]!;
     const count = Number(/(\d+) outputs?\b/.exec(meta)?.[1] ?? 0);
-    // A cover group's outputs follow its members.
-    if (count !== outputs && !/per member/.test(meta)) problems.push(`${page.file}: the meta line says ${count} outputs, the node has ${outputs}`);
+    // A cover group's outputs follow its members, and a routine's its targets.
+    const varies = /per (member|target)/.test(meta);
+    if (count !== outputs && !varies) problems.push(`${page.file}: the meta line says ${count} outputs, the node has ${outputs}`);
     const table = /<section id="outputs">[\s\S]*?<\/section>/.exec(page.text)?.[0] ?? "";
     const ports = [...table.matchAll(/<tr><td>(\d+) · /g)].map(([, port]) => Number(port));
-    if (ports.length && !/per member/.test(meta) && ports.join() !== Array.from({length: outputs}, (_, port) => port + 1).join()) {
+    if (ports.length && !varies && ports.join() !== Array.from({length: outputs}, (_, port) => port + 1).join()) {
       problems.push(`${page.file}: the outputs table's ports are ${ports.join(", ")}, the node has ${outputs}`);
     }
   }

@@ -15,11 +15,15 @@ const PRESET: ActionArgument = {name: "preset", label: "Preset", type: "choice",
 // A cover's requests, for a cover or a cover group: one that answers takes
 // the caller's ID.
 export function coverActions(answers: boolean, presets: boolean): RequestAction[] {
-  const action = (id: string, label: string, args: readonly ActionArgument[], payload: (args: Record<string, unknown>) => unknown): RequestAction => ({
+  const action = (id: string, label: string, args: readonly ActionArgument[], payload: (args: Record<string, unknown>) => unknown,
+    positions = false): RequestAction => ({
     id,
     label,
     answers,
     arguments: args,
+    // A cover that only opens and closes has no positions (a group has no
+    // such setting of its own).
+    ...(positions ? {notWhen: {setting: "coverType", equals: "open-close"}} : {}),
     build: (given, requestId) => ({
       payload: payload(given),
       ...(answers ? {coverRequestId: requestId} : {}),
@@ -30,8 +34,8 @@ export function coverActions(answers: boolean, presets: boolean): RequestAction[
     action("open", "open", [RESPECT_MANUAL], () => "open"),
     action("close", "close", [RESPECT_MANUAL], () => "close"),
     action("stop", "stop", [], () => "stop"),
-    action("position", "move to a position", [POSITION, RESPECT_MANUAL], (args) => args.position),
-    ...presets ? [action("preset", "move to a preset", [PRESET, RESPECT_MANUAL], (args) => args.preset)] : []
+    action("position", "move to a position", [POSITION, RESPECT_MANUAL], (args) => args.position, true),
+    ...presets ? [action("preset", "move to a preset", [PRESET, RESPECT_MANUAL], (args) => args.preset, true)] : []
   ];
 }
 

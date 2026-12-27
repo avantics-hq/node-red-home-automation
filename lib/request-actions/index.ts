@@ -5,7 +5,7 @@
 // (resources/request-actions.json, written by the build): the same, without
 // the builders.
 
-import type {ActionArgument, ControllerActions} from "./action";
+import type {ControllerActions, RequestAction} from "./action";
 import theatre from "./theatre-state-contract";
 import cover from "./cover-controller";
 import coverGroup from "./cover-group";
@@ -17,13 +17,13 @@ export const requestActions: readonly ControllerActions[] = [theatre, cover, cov
 
 export interface ControllerActionData {
   label: string;
-  actions: Array<{id: string; label: string; answers: boolean; arguments: readonly ActionArgument[]}>;
+  actions: Array<Omit<RequestAction, "build">>;
 }
 
 // By node type.
 export function requestActionData(): Record<string, ControllerActionData> {
   return Object.fromEntries(requestActions.map(({type, label, actions}) => [type, {
     label,
-    actions: actions.map(({id, label, answers, arguments: args}) => ({id, label, answers, arguments: args}))
+    actions: actions.map(({build: _build, ...data}) => data)
   }]));
 }

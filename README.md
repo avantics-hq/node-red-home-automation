@@ -78,7 +78,7 @@ safety timer, a plug's power dropping, a wall switch or the room going vacant.
 
 ## Included nodes
 
-Forty-six nodes in six groups of the Node-RED palette. Each links to its
+Forty-seven nodes in six groups of the Node-RED palette. Each links to its
 reference page; each group has an example flow to import.
 
 **Home lighting**
@@ -144,6 +144,7 @@ reference page; each group has an example flow to import.
 - [time window](https://avantics-hq.github.io/node-red-home-automation/node-time-window.html): on and off at clock times or around sunrise and sunset, on chosen days and dates: Christmas lights, garden lighting.
 - [heating](https://avantics-hq.github.io/node-red-home-automation/node-heating.html): the heating from a heating receiver, read-only, with when it last reported in Home Assistant.
 - [hot water](https://avantics-hq.github.io/node-red-home-automation/node-hot-water.html): the hot water from a heating receiver, the same way.
+- [routine](https://avantics-hq.github.io/node-red-home-automation/node-routine.html): a named list of requests, such as Good night, sent once each time it runs.
 ## Works with
 
 [Zigbee2MQTT](https://www.zigbee2mqtt.io) lights, covers, buttons, sensors and
