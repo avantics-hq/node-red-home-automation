@@ -61,8 +61,8 @@
         follow();
       },
       inputs: 1,
-      outputs: 2,
-      outputLabels: ["light commands (to each light's adapter)", "light readings (to activity lighting)"],
+      outputs: 3,
+      outputLabels: ["light commands (to each light's adapter)", "light readings (to activity lighting)", "answers to requests"],
       icon: "font-awesome/fa-lightbulb-o",
       label: function () { return this.name || (this.area ? this.area + " " : "") + "lighting controller"; }
     });
@@ -177,7 +177,12 @@
     <dt>lighting.owner <span class="property-type">string</span></dt>
     <dd>on an <code>intent</code>, holds its targets on or off for this owner (overridden), on top of any other
       owner's. With
-      <code>preserveManual: true</code>, manual lights are skipped.</dd>
+      <code>preserveManual: true</code>, manual lights are skipped. The same owner asking again for what it holds a
+      light at sends that light nothing while its own report still shows the owner's command; one a person changed,
+      or that never confirmed, is set again.</dd>
+    <dt class="optional">lighting.requestId <span class="property-type">string</span></dt>
+    <dd>on an <code>intent</code> or <code>release</code>: the request is answered on output 3. Without one it does
+      as before, and isn't answered.</dd>
     <dt>lighting.area <span class="property-type">string</span></dt>
     <dd>on an <code>intent</code> or <code>release</code>, the room it is for: this room acts on it only when it
       matches its <b>Area</b> (compared as in topics), so a scene wired to several rooms reaches only its own
@@ -198,6 +203,17 @@
       for an activity's refresh.</li>
     <li>Each light's reading, <code>msg.light</code>, passed on with <code>control</code> and <code>manual</code>, for
       activity lighting.</li>
+    <li>Answers: for each intent or release with a <code>requestId</code>, <code>msg.answer = {requestId, outcome,
+      reason, generation, at}</code> beside <code>msg.lighting = {kind: "answer", area}</code>. <code>accepted</code>
+      while its lights confirm; <code>done</code> once every light it commanded reports the power asked (at once when
+      nothing needed sending), with reason <code>partial</code> when the room's own rules left some out, or
+      <code>held</code> when it is kept beneath a newer owner; <code>failed</code> when a light hasn't confirmed within
+      5 seconds (<code>unavailable</code> while it is offline, else <code>not-confirmed</code>), or
+      <code>manual_override</code> when a person changed it first; <code>superseded</code> when something else asked
+      for the other power first; <code>rejected</code>: <code>held-by</code>, <code>not-in-room</code>,
+      <code>unknown-state</code>, <code>invalid-request-id</code> (not acted on, and said) or
+      <code>too-many-requests</code>. <code>generation</code> is always <code>null</code>. An intent for another
+      room's Area isn't answered here.</li>
   </ol>
   <h3>What it publishes</h3>
   <p>Unless <b>Publish</b> is <i>Don't publish</i>, it publishes through its Broker, on startup and whenever a

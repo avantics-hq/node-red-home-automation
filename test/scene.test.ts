@@ -178,10 +178,10 @@ function room(config: RoomConfig = roomConfig) {
     state = result.state;
     for (const command of result.commands as LightRoomMessage[]) {
       if (command.kind !== "command") continue;
-      const {target, state: power, brightnessPct} = command as LightCommandMessage;
+      const {target, state: power, brightnessPct, id} = command as LightCommandMessage;
       commands.push([target, power, brightnessPct]);
       const reading = {kind: "observed", target, on: power === "ON", ...(brightnessPct !== undefined ? {brightnessPct} : {}),
-        fields: ["brightness"], showsLast: true, observedAt: new Date(at(seconds)).toISOString()};
+        fields: ["brightness"], showsLast: true, id, observedAt: new Date(at(seconds)).toISOString()};
       state = transitionRoom(state, {light: reading}, roomConfig, at(seconds)).state;
     }
   }
@@ -241,8 +241,10 @@ test("a person's change stands until the scene is started again: a start while o
   scene = run(exercise, scene.state, {kind: "start", requestId: "gym-again"}, 30);
   assert.equal(scene.answer!.outcome, "done");
   for (const msg of scene.lighting) lounge.send(msg, 30);
-  assert.deepEqual(lounge.commands.filter(([target]) => target === "main"), [["main", "OFF", undefined]], "taken back");
+  // Only the light the person changed: tv still shows the scene's command, and is left as it is.
+  assert.deepEqual(lounge.commands, [["main", "OFF", undefined]], "taken back, and nothing else");
   assert.deepEqual(lounge.state().control.main, {state: "overridden", owner: "scene:Exercise"});
+  assert.deepEqual(lounge.state().control.tv, {state: "overridden", owner: "scene:Exercise"});
 });
 
 test("lights by area: two rooms each with a main, one scene for one of them; a room with no Area takes none of its lights", () => {

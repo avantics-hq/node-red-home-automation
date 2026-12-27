@@ -443,8 +443,9 @@ test("a publishing node's MQTT output is removed where it was the last; the room
     assert.equal(labels.length, outputs, file);
     assert.ok(!labels.some((label) => /MQTT|publication/i.test(label)), `${file}: ${labels.join(", ")}`);
   }
-  // Where the port wasn't the last, the renamed type dropped it: no port is left unused.
-  for (const [file, outputs] of [["room-controller.html", 2], ["z2m-light.html", 1], ["z2m-cover.html", 1], ["shelly-cover.html", 1], ["shelly-switch.html", 2],
+  // Where the port wasn't the last, the renamed type dropped it: no port is left unused. The room's third
+  // output is its Answers since 9.1.
+  for (const [file, outputs] of [["room-controller.html", 3], ["z2m-light.html", 1], ["z2m-cover.html", 1], ["shelly-cover.html", 1], ["shelly-switch.html", 2],
     ["display-mode-controller.html", 2]] as const) {
     const definition = editorDefinition(file);
     assert.equal(definition.outputs, outputs, file);

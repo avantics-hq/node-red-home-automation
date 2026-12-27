@@ -21,8 +21,10 @@ export interface HeldFrom {
 
 // The owners holding an overridden light, oldest first: the newest is its
 // control entry's owner and sets the light. `before` is null when not known.
+// sent: the room's id for the command that last set the light to the
+// owner's spec, while it was on top.
 export interface LightHold {
-  owners: Array<{owner: string; spec: HeldSpec | null}>;
+  owners: Array<{owner: string; spec: HeldSpec | null; sent?: string}>;
   before: HeldFrom | null;
 }
 
@@ -52,7 +54,8 @@ export function savedHolds(saved: unknown, overridden: (target: string) => boole
   return Object.fromEntries(Object.entries(saved as Record<string, LightHold>)
     .filter(([target, hold]) => overridden(target) && Array.isArray(hold?.owners) && hold.owners.length > 0)
     .map(([target, hold]) => [target, {
-      owners: hold.owners.map((entry) => ({owner: String(entry.owner), spec: entry.spec ? {...entry.spec} : null})),
+      owners: hold.owners.map((entry) => ({owner: String(entry.owner), spec: entry.spec ? {...entry.spec} : null,
+        ...(typeof entry.sent === "string" ? {sent: entry.sent} : {})})),
       before: hold.before ? {...hold.before} : null
     }]));
 }
@@ -72,6 +75,12 @@ export function addOwner(hold: LightHold, owner: string): "top" | "beneath" | "p
 export function setOwnerSpec(hold: LightHold, owner: string, spec: HeldSpec): void {
   const entry = hold.owners.find((held) => held.owner === owner);
   if (entry) entry.spec = {...spec};
+}
+
+// The owner on top's command, as sent to set the light to its spec.
+export function setOwnerSent(hold: LightHold, owner: string, id: string): void {
+  const entry = hold.owners.at(-1);
+  if (entry?.owner === owner) entry.sent = id;
 }
 
 // Whether the owner on top holds the light off.

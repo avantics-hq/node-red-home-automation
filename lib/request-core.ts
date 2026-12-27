@@ -198,9 +198,10 @@ export const JOINED_MAX = 8;
 // What a controller keeps of the request in hand to answer it: its final
 // answer, given once (null until then; absent: none is owed, as for one the
 // controller took up itself), and its repeats (requestIds) still waiting.
-export interface AnsweredRequest {
+// generation: null for a controller that has none (a room).
+export interface AnsweredRequest<Generation extends number | null = number> {
   requestId: string;
-  generation: number;
+  generation: Generation;
   answer?: {outcome: AnswerOutcome; reason: string | null} | null;
   joined?: string[];
 }
@@ -212,7 +213,7 @@ export function savedJoined(value: unknown): string[] | undefined {
 
 // The final answers the request in hand owes, given now: its own, once, and
 // its repeats', which wait no more.
-export function settleRequest(request: AnsweredRequest, outcome: AnswerOutcome, reason: string | null, at: string): RequestAnswer[] {
+export function settleRequest(request: AnsweredRequest<number | null>, outcome: AnswerOutcome, reason: string | null, at: string): RequestAnswer[] {
   const answers: RequestAnswer[] = [];
   if (request.answer === null) {
     request.answer = {outcome, reason};
@@ -225,7 +226,7 @@ export function settleRequest(request: AnsweredRequest, outcome: AnswerOutcome, 
 
 // A repeat in progress waits on the request in hand: joined, already
 // waiting (said again), or full (JOINED_MAX wait).
-export function joinRequest(request: AnsweredRequest, requestId: string): "joined" | "waiting" | "full" {
+export function joinRequest(request: AnsweredRequest<number | null>, requestId: string): "joined" | "waiting" | "full" {
   const joined = request.joined ?? [];
   if (joined.includes(requestId)) return "waiting";
   if (joined.length >= JOINED_MAX) return "full";
