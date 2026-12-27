@@ -768,6 +768,46 @@ test("circadian node: a style once the flows start and every interval, with its 
   assert.ok(published(from).some(({topic, payload}) => topic === "home/den/circadian/last-request" && payload.includes("good-night-1")));
 });
 
+test("scene node: answers on output 3 and as Last request, Home Assistant's under an ID named for it; a start without one isn't answered", async (t) => {
+  type Out = Array<Array<Record<string, unknown>> | Record<string, unknown> | null>;
+  const {config: settings, broker} = withBroker({id: "scene-answers", name: "Bath", area: "test", homeAssistant: "discovery", safetyHours: 0,
+    lights: "[{\"area\":\"test\",\"target\":\"main\",\"state\":\"ON\",\"brightnessPct\":30}]"});
+  const node = new (runtime(registerScene).Constructor)(settings);
+  t.after(() => close(node));
+  assert.deepEqual(node.errors, []);
+  broker.connect();
+  const published = (from: number) => broker.published.slice(from);
+  assert.ok(published(0).some(({topic, payload}) => topic === "homeassistant/sensor/nrha_scene-answers_scene_bath_last_request/config" && payload !== ""),
+    "its Last request sensor announced");
+
+  // Home Assistant's switch: answered on output 3 and as Last request.
+  let from = broker.published.length;
+  const sentFrom = node.sent.length;
+  broker.deliver("home/test/scene/bath/set", "ON");
+  const on = node.sent.slice(sentFrom) as Out[];
+  const answer = on[0]?.[2] as {scene?: {kind: string}; answer?: {requestId: string; outcome: string}} | null;
+  assert.deepEqual([answer?.scene, answer?.answer?.requestId.startsWith("ha-"), answer?.answer?.outcome], [{kind: "answer"}, true, "done"]);
+  const lastRequest = published(from).find(({topic}) => topic === "home/test/scene/bath/last-request");
+  assert.equal((JSON.parse(lastRequest!.payload) as {requestId: string}).requestId, answer?.answer?.requestId);
+
+  // A flow's start while on, without an ID: its intents again, and no answer.
+  const again = await receive<Out>(node, {scene: {kind: "start"}});
+  assert.equal((again[0]![0] as Array<{lighting: {kind: string}}>)[0]!.lighting.kind, "intent");
+  assert.equal(again[0]![2], null);
+
+  // An end with an ID: answered and shown; an ID it can't use is said, and nothing ends.
+  from = broker.published.length;
+  await receive(node, {scene: {kind: "end", requestId: "bad id"}});
+  assert.match(String(node.warnings.at(-1)), /requestId "bad id" isn't one/);
+  assert.match(String((node.statuses.at(-1) as {text?: string}).text), /^on · request ID not valid$/);
+  const ended = await receive<Out>(node, {scene: {kind: "end", requestId: "bath-done-1"}});
+  assert.deepEqual((ended[0]![2] as {answer?: Record<string, unknown>}).answer, {requestId: "bath-done-1", outcome: "done", reason: null, generation: null,
+    at: (ended[0]![2] as {answer: {at: string}}).answer.at});
+  assert.deepEqual(published(from).filter(({topic}) => topic === "home/test/scene/bath/last-request")
+    .map(({payload}) => (JSON.parse(payload) as {requestId: string; outcome: string})).map(({requestId, outcome}) => [requestId, outcome]),
+  [["bad id", "rejected"], ["bath-done-1", "done"]]);
+});
+
 // Each node that announces itself as its Broker connects, with publishing on,
 // and its own startup message.
 const ANNOUNCING: Array<[string, NodeInitializer, Record<string, unknown>, Record<string, unknown>]> = [

@@ -8,9 +8,11 @@
 // beneath it. The scene speaks the room's owner intents and releases and the
 // motion policy's owner pauses, so it reaches its lights only through rooms.
 
-import type {TraceEntry} from "./bounded-trace";
+import {refusal, type TraceEntry} from "./bounded-trace";
+import {describeValue} from "./enable-input";
+import {requestAnswer, type RequestAnswer} from "./request-core";
 import {jsonSetting, numberSetting} from "./settings";
-import {areaId} from "./topic-names";
+import {REQUEST_ID, areaId} from "./topic-names";
 
 export interface SceneLight {
   // Its room, by the room controller's Area, and its id in that room's
@@ -67,6 +69,9 @@ export interface SceneEvent {
   by?: unknown;
   // On kind "power": a power meter's reading, in watts.
   watts?: unknown;
+  // Optional, on a start or an end: the request is answered (done, or
+  // rejected with why). Without one it isn't.
+  requestId?: unknown;
 }
 
 // Messages for its outputs: owner intents and releases for room controllers,
@@ -164,6 +169,30 @@ export function transitionScene(
   const event = msg.scene && typeof msg.scene === "object" ? msg.scene : {};
   const kind = String(event.kind ?? "");
   const pause = (on: boolean) => motion.push({source: "pause", payload: on, owner: state.owner!});
+  // A start or an end with an ID is answered: done once the scene has taken
+  // the state (it has no generation, and its lights are confirmed by rooms,
+  // not by it), else rejected with why. Its power and timer ends answer
+  // nothing.
+  let answer: RequestAnswer | null = null;
+  const requestId = (kind === "start" || kind === "end") && event.requestId !== undefined ? event.requestId : undefined;
+  const validId = requestId === undefined || (typeof requestId === "string" && REQUEST_ID.test(requestId));
+  const answered = () => {
+    if (typeof requestId === "string") answer = requestAnswer(requestId, "done", null, null, new Date(now).toISOString());
+  };
+
+  // Its owner intents for the lights it holds, with the values its settings
+  // give them.
+  function intents(owner: string, held: Array<{area: string; target: string}>) {
+    for (const light of config.lights) {
+      if (!held.some(({area, target}) => area === light.area && target === light.target)) continue;
+      const values = {
+        ...(light.brightnessPct !== undefined ? {brightnessPct: light.brightnessPct} : {}),
+        ...(light.colorTempKelvin !== undefined ? {colorTempKelvin: light.colorTempKelvin} : {})
+      };
+      lighting.push({lighting: {kind: "intent", area: light.area, targets: [light.target], state: light.state, owner, source: "scene",
+        ...(Object.keys(values).length ? {values} : {})}});
+    }
+  }
 
   function end(by: string) {
     const owner = state.owner!;
@@ -176,11 +205,20 @@ export function transitionScene(
     Object.assign(state, {active: false, owner: null, lights: [], startedAt: null, endsAt: null, ended: {by, at: now}, powerBelowSince: null, powerUsed: false});
   }
 
-  if (kind === "start") {
+  if (!validId) {
+    // A request it can't name, so it can't answer it: not acted on, and said.
+    const shown = typeof requestId === "string" ? requestId.slice(0, 64) : describeValue(requestId);
+    traces.push(refusal(kind, "invalid-request-id", {
+      warning: `${kind}'s requestId ${JSON.stringify(shown)} isn't one: a letter or digit, then up to 127 letters, digits, ".", "_", ":" or "-"; not acted on`,
+      note: "request ID not valid"}, {requestId: shown}));
+    if (typeof requestId === "string" && requestId) answer = requestAnswer(requestId, "rejected", "invalid-request-id", null, new Date(now).toISOString());
+  } else if (kind === "start") {
     if (state.active) {
-      // On again: a fresh safety timer; its lights are left as they are, so
-      // a person's change during the scene stands.
+      // On again: a fresh safety timer, and its owner intents again, so
+      // lights a person changed during the scene are taken back. Only the
+      // lights it took, so it releases all it holds.
       state.endsAt = config.safetyMs > 0 ? now + config.safetyMs : null;
+      intents(state.owner!, state.lights);
       pause(true);
       trace("scene", "renewed", null, {owner: state.owner});
     } else {
@@ -193,20 +231,16 @@ export function transitionScene(
         powerBelowSince: null,
         powerUsed: false
       });
-      for (const light of config.lights) {
-        const values = {
-          ...(light.brightnessPct !== undefined ? {brightnessPct: light.brightnessPct} : {}),
-          ...(light.colorTempKelvin !== undefined ? {colorTempKelvin: light.colorTempKelvin} : {})
-        };
-        lighting.push({lighting: {kind: "intent", area: light.area, targets: [light.target], state: light.state, owner: config.owner, source: "scene",
-          ...(Object.keys(values).length ? {values} : {})}});
-      }
+      intents(config.owner, state.lights);
       pause(true);
       trace("scene", "started", null, {owner: config.owner, lights: state.lights});
     }
+    answered();
   } else if (kind === "end") {
+    // Ended again while off: done, with nothing sent.
     if (state.active) end(typeof event.by === "string" && event.by.trim() ? event.by.trim() : "request");
     else trace("scene", "ignored", "not-active");
+    answered();
   } else if (kind === "power") {
     const watts = Number(event.watts);
     if (!state.active) {
@@ -246,6 +280,7 @@ export function transitionScene(
     state,
     lighting,
     motion,
+    answer,
     traces,
     status: state.active
       ? {fill: "green", shape: "dot", text: "on" + (state.endsAt !== null ? ` · ${span(state.endsAt - now)} left` : "")}

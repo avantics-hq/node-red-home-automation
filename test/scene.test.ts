@@ -5,7 +5,8 @@ import test from "node:test";
 import type {LightCommandMessage, LightRoomMessage} from "../lib/light-contract";
 import {transitionRoom, type RoomConfig, type RoomState} from "../lib/room-controller";
 import {RENEW_MS, normaliseSceneConfig, sceneTickAt, transitionScene, type SceneConfig, type SceneState} from "../lib/scene";
-import {sceneDiscovery, sceneInbound, sceneStateOutputs} from "../lib/scene-publishing";
+import {sceneAnswerOutputs, sceneDiscovery, sceneInbound, sceneRetainedTopics, sceneStateOutputs} from "../lib/scene-publishing";
+import {requestAnswer} from "../lib/request-core";
 
 const at = (seconds: number) => Date.parse("2026-11-27T20:00:00Z") + seconds * 1000;
 const exercise = normaliseSceneConfig({owner: "scene:Exercise", safetyHours: 4,
@@ -64,12 +65,49 @@ test("starting holds each light for the scene and pauses motion; ending releases
   assert.equal(run(bath, bathOn.state, {kind: "end"}, 5).status.text, "off · ended by request");
 });
 
-test("on again renews its timer and pause and leaves its lights as they are", () => {
+test("on again renews its timer and pause and asks for its lights again, only those it took, under the owner it took them as", () => {
   const started = run(exercise, undefined, {kind: "start"}, 0);
   const again = run(exercise, started.state, {kind: "start"}, 3600);
-  assert.deepEqual(again.lighting, [], "a person's change during the scene stands");
+  assert.deepEqual(again.lighting, started.lighting, "its owner intents again, so a person's change is taken back");
   assert.deepEqual(again.motion, [{source: "pause", payload: true, owner: "scene:Exercise"}]);
   assert.equal(again.state.endsAt, at(3600) + 4 * 3_600_000);
+  // Its settings changed while on: a light it didn't take isn't taken, so its
+  // end releases all it holds.
+  const changed = normaliseSceneConfig({owner: "scene:Exercise", lights: JSON.stringify([{area: "lounge", target: "tv", state: "ON"},
+    {area: "study", target: "lamp", state: "ON"}])});
+  assert.deepEqual(run(changed, started.state, {kind: "start"}, 3600).lighting,
+    [{lighting: {kind: "intent", area: "lounge", targets: ["tv"], state: "ON", owner: "scene:Exercise", source: "scene"}}]);
+});
+
+test("a start or an end with an ID is answered: done once taken, a repeat done, rejected with why; without one, and its own ends, nothing", () => {
+  const answer = (result: ReturnType<typeof run>) => result.answer && [result.answer.requestId, result.answer.outcome, result.answer.reason, result.answer.generation];
+  const started = run(exercise, undefined, {kind: "start", requestId: "gym-1"}, 0);
+  assert.deepEqual(answer(started), ["gym-1", "done", null, null]);
+  assert.equal(started.answer!.at, new Date(at(0)).toISOString());
+  assert.equal(started.lighting.length, 2);
+  const again = run(exercise, started.state, {kind: "start", requestId: "gym-2"}, 60);
+  assert.deepEqual([answer(again), again.lighting.length], [["gym-2", "done", null, null], 2], "on again: done, its intents again");
+  const ended = run(exercise, again.state, {kind: "end", requestId: "gym-3"}, 120);
+  assert.deepEqual([answer(ended), ended.lighting[0]!.lighting.kind], [["gym-3", "done", null, null], "release"]);
+  const endedAgain = run(exercise, ended.state, {kind: "end", requestId: "gym-4"}, 180);
+  assert.deepEqual([answer(endedAgain), endedAgain.lighting, endedAgain.motion], [["gym-4", "done", null, null], [], []], "off already: done, nothing sent");
+
+  // An ID it can't use: not acted on, said, and rejected when it is text.
+  for (const requestId of ["bad id", "-starts-with-dash", "x".repeat(129), 7, ""]) {
+    const refused = run(exercise, undefined, {kind: "start", requestId}, 0);
+    assert.deepEqual([refused.state.active, refused.lighting, refused.motion], [false, [], []], String(requestId));
+    assert.deepEqual(refused.traces.map(({reason}) => reason), ["invalid-request-id"], String(requestId));
+    assert.ok((refused.traces[0] as {notice?: unknown}).notice, "said: a warning and a status note");
+    assert.deepEqual(answer(refused), typeof requestId === "string" && requestId ? [requestId, "rejected", "invalid-request-id", null] : null, String(requestId));
+  }
+  const notEnded = run(exercise, started.state, {kind: "end", requestId: "no good"}, 60);
+  assert.deepEqual([notEnded.state.active, notEnded.lighting], [true, []], "an end with a bad ID doesn't end it");
+
+  // Without an ID, as before; its timer, power and startup answer nothing.
+  assert.equal(run(exercise, undefined, {kind: "start"}, 0).answer, null);
+  assert.equal(run(exercise, started.state, {kind: "tick"}, 5 * 3600).answer, null);
+  assert.equal(run(exercise, started.state, {kind: "startup", requestId: "boot-1"}, 60).answer, null);
+  assert.equal(run(exercise, started.state, {kind: "power", watts: 5, requestId: "p-1"}, 60).answer, null);
 });
 
 test("its ticks renew the motion pause, and end it when the safety timer runs out", () => {
@@ -103,11 +141,21 @@ test("after a restart it stays on with its timer, or ends at once if its time ra
 
 test("Home Assistant: a switch per scene, its state, and ON or OFF on its set topic", () => {
   const publishing = {topicRoot: "home", area: "lounge", name: "Exercise mode", publishState: true, discovery: true, discoveryPrefix: "homeassistant", nodeId: "s1", idScheme: "node" as const};
-  const [entry] = sceneDiscovery(publishing);
+  const [entry, lastRequest] = sceneDiscovery(publishing);
   const config = JSON.parse(entry!.payload) as Record<string, unknown>;
   assert.equal(entry!.topic, "homeassistant/switch/nrha_s1_scene_exercise_mode/config");
   assert.deepEqual([config.command_topic, config.state_topic, config.availability_topic],
     ["home/lounge/scene/exercise_mode/set", "home/lounge/scene/exercise_mode/state", "home/lounge/scene/exercise_mode/availability"]);
+  // Its Last request sensor, beside the switch on the scene's device.
+  const entity = JSON.parse(lastRequest!.payload) as Record<string, unknown>;
+  assert.equal(lastRequest!.topic, "homeassistant/sensor/nrha_s1_scene_exercise_mode_last_request/config");
+  assert.deepEqual([entity.name, entity.state_topic, entity.json_attributes_topic, entity.device, entity.default_entity_id],
+    ["Last request", "home/lounge/scene/exercise_mode/last-request", "home/lounge/scene/exercise_mode/last-request", config.device,
+      String(config.default_entity_id).replace(/^switch\./, "sensor.") + "_last_request"]);
+  assert.ok(sceneRetainedTopics(publishing).includes("home/lounge/scene/exercise_mode/last-request"), "cleared with its other topics");
+  const done = requestAnswer("gym-1", "done", null, null, "2026-11-27T20:00:00.000Z");
+  assert.deepEqual(sceneAnswerOutputs(publishing, done), [{topic: "home/lounge/scene/exercise_mode/last-request", payload: JSON.stringify(done), retain: true}]);
+  assert.deepEqual(sceneAnswerOutputs({...publishing, publishState: false}, done), []);
   assert.deepEqual(sceneStateOutputs(publishing, true), [{topic: "home/lounge/scene/exercise_mode/state", payload: "ON", retain: true}]);
   assert.deepEqual(sceneStateOutputs({...publishing, publishState: false}, true), []);
   const set = (payload: unknown, retain = false) => sceneInbound({topic: "home/lounge/scene/exercise_mode/set", payload, retain}, publishing);
@@ -178,6 +226,24 @@ for (const order of [["bath", "exercise"], ["exercise", "bath"]] as const) {
     assert.deepEqual([lounge.state().desired.main, lounge.state().desired.tv], [true, false]);
   });
 }
+
+test("a person's change stands until the scene is started again: a start while on takes the light back", () => {
+  const lounge = room();
+  let scene = run(exercise, undefined, {kind: "start"}, 10);
+  for (const msg of scene.lighting) lounge.send(msg, 10);
+  assert.deepEqual(lounge.commands, [["main", "OFF", undefined], ["tv", "ON", undefined]]);
+  // A person switches main, which the scene holds off, back on: theirs now.
+  lounge.send({light: {kind: "observed", target: "main", on: true, brightnessPct: 80, fields: ["brightness"], showsLast: true,
+    observedAt: new Date(at(20)).toISOString()}}, 20);
+  assert.deepEqual(lounge.state().control.main, {state: "manual"});
+  lounge.commands.length = 0;
+
+  scene = run(exercise, scene.state, {kind: "start", requestId: "gym-again"}, 30);
+  assert.equal(scene.answer!.outcome, "done");
+  for (const msg of scene.lighting) lounge.send(msg, 30);
+  assert.deepEqual(lounge.commands.filter(([target]) => target === "main"), [["main", "OFF", undefined]], "taken back");
+  assert.deepEqual(lounge.state().control.main, {state: "overridden", owner: "scene:Exercise"});
+});
 
 test("lights by area: two rooms each with a main, one scene for one of them; a room with no Area takes none of its lights", () => {
   const lounge = room();

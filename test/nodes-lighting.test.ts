@@ -670,6 +670,7 @@ test("scene node: on and off from a flow and from Home Assistant, its switch, it
   const announced = mqttOut(broker).map(({topic, payload}) => [topic, typeof payload === "object" ? "config" : payload]);
   assert.deepEqual(announced, [
     ["homeassistant/switch/nrha_scene-ex_scene_exercise_mode/config", "config"],
+    ["homeassistant/sensor/nrha_scene-ex_scene_exercise_mode_last_request/config", "config"],
     ["home/lounge/scene/exercise_mode/availability", "online"],
     ["home/lounge/scene/exercise_mode/state", "OFF"]
   ]);
@@ -684,7 +685,9 @@ test("scene node: on and off from a flow and from Home Assistant, its switch, it
     {kind: "intent", area: "lounge", targets: ["tv"], state: "ON", owner: "scene:Exercise mode", source: "scene"}
   ]);
   assert.deepEqual(port(on, 1), [{source: "pause", payload: true, owner: "scene:Exercise mode"}]);
-  assert.deepEqual(mqttOut(broker, from), [{topic: "home/lounge/scene/exercise_mode/state", payload: "ON", retain: true}]);
+  // Its state, then its answer to Home Assistant's request as Last request.
+  assert.deepEqual(mqttOut(broker, from)[0], {topic: "home/lounge/scene/exercise_mode/state", payload: "ON", retain: true});
+  assert.deepEqual(mqttOut(broker, from).map(({topic, retain}) => [topic, retain]).slice(1), [["home/lounge/scene/exercise_mode/last-request", true]]);
   assert.equal((node.statuses.at(-1) as {text: string}).text, "on · 4h 0m left");
 
   // A redeploy with a context store: still on, its pause renewed, its lights not asked again.
