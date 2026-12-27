@@ -166,7 +166,9 @@
       outcome, reason, generation, at}</code>, <code>accepted</code> while it moves, then once <code>done</code>,
       <code>superseded</code>, <code>failed</code> or <code>rejected</code> (<code>unavailable</code>,
       <code>manual-hold</code>, <code>stale-generation</code>, <code>generation-conflict</code>,
-      <code>join-limit</code>, or a request it can't read, which is also said). A request it can't use (a position
+      <code>join-limit</code>, or a request it can't read, which is also said). For a request with a
+      <code>coverRequestId</code>, the final answer goes out on the request's own message, with whatever the caller
+      put there (so a <b>link call</b> can wait on it); other answers on new ones. A request it can't use (a position
       out of range, a position or preset on an open-and-close-only cover, a payload it doesn't know) is answered
       <code>rejected</code> with that reason when it carries a <code>coverRequestId</code>, after a
       <code>failed</code> target state; without one it is only traced. A repeat of the request in hand takes

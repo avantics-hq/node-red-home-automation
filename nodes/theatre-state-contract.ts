@@ -105,13 +105,17 @@ const registerTheatreStateContract: NodeInitializer = (RED) => {
       setTopics: [theatreTopic(controllerConfig.baseTopic, "request")]
     }, trace, (msg, send) => handle(msg, send));
 
-    function process(msg: TheatreStateContractMessage, send: Send) {
+    // own: a flow's request message, passed on to the controller with the
+    // request it takes (as Node-RED's nodes pass a message on), so the
+    // controller's final answer goes out on it with whatever the caller put
+    // there (link call's msg._linkSource). Home Assistant's go on new ones.
+    function process(msg: TheatreStateContractMessage, send: Send, own?: InputMessage) {
       const result = runReducer(node, trace,
         (saved: Partial<TheatreStateContractState> | undefined, now) =>
           transitionTheatreStateContract(saved, msg, controllerConfig, now));
       if (result.requests.length) {
         send([
-          result.requests.map((request) => ({payload: undefined, ...request}))
+          result.requests.map((request) => own ? Object.assign(own, request) : {payload: undefined, ...request})
         ]);
       }
       // Its publications go to its Broker.
@@ -129,14 +133,15 @@ const registerTheatreStateContract: NodeInitializer = (RED) => {
       if (objectField<TheatreStateContractMessage["theatreStateContract"]>(msg, "theatreStateContract")?.kind === "startup") {
         lifecycle.startup(send);
       }
+      const theatre = objectField<TheatreStateContractMessage["theatre"]>(msg, "theatre");
       process({
         topic: typeof msg.topic === "string" ? msg.topic : undefined,
         payload: msg.payload,
         retain: msg.retain === true,
-        theatre: objectField<TheatreStateContractMessage["theatre"]>(msg, "theatre"),
+        theatre,
         answer: objectField<Record<string, unknown>>(msg, "answer"),
         theatreStateContract: objectField<TheatreStateContractMessage["theatreStateContract"]>(msg, "theatreStateContract")
-      }, send);
+      }, send, (theatre as {kind?: unknown} | undefined)?.kind === "request" ? msg : undefined);
     }
     onInput(node, (msg, send) => {
       // With a broker, its requests come from the broker: an MQTT in or a

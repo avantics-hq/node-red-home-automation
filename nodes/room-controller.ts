@@ -24,6 +24,7 @@ import {isLightReading} from "../lib/light-contract";
 import {publishRoom, roomAnnouncement, roomRetainedTopics, roomStartingOutputs, roomStoppingOutputs, type RoomPublishingConfig} from "../lib/room-publishing";
 import {invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
 import {deadlineTimer} from "./deadline-timer";
+import {requestMessages} from "./request-messages";
 import {jsonSetting, numberSetting, optionalChoiceSetting} from "../lib/settings";
 import {homeAssistantSetting} from "../lib/home-assistant-setting";
 import {brokerLink, type BrokerNode} from "./mqtt-broker-link";
@@ -171,6 +172,8 @@ const registerRoomController: NodeInitializer = (RED) => {
       [MOVED_TO_CIRCADIAN, "circadian, sleep and schedule messages go to the circadian lighting policy: this room ignores them"]
     ];
     const warned = new Set<string>();
+    // Each request's own message, for its final answer.
+    const messages = requestMessages();
 
     function process(msg: RoomMessage, send: Send) {
       const result = runReducer(node, trace,
@@ -189,7 +192,7 @@ const registerRoomController: NodeInitializer = (RED) => {
         result.commands.length ? result.commands.map((light) => ({payload: undefined, light})) : null,
         reading ? {payload: undefined, light: {...reading, control, manual: control === "manual"}} : null,
         result.answers.length
-          ? result.answers.map((answer) => ({payload: undefined, lighting: {kind: "answer", area: controllerConfig.area}, answer}))
+          ? result.answers.map((answer) => messages.answer(answer, {lighting: {kind: "answer", area: controllerConfig.area}}))
           : null
       ];
       if (outputs.some((output) => output !== null)) send(outputs);
@@ -229,13 +232,14 @@ const registerRoomController: NodeInitializer = (RED) => {
         tell("status-node", STATUS_NODE_REFUSED, "Status node not used", {status: String(status.text ?? "")});
         return;
       }
-      process({
-        lighting: objectField<RoomMessage["lighting"]>(msg, "lighting"),
+      const lighting = objectField<RoomMessage["lighting"]>(msg, "lighting");
+      messages.take((lighting as {requestId?: unknown} | undefined)?.requestId, msg, () => process({
+        lighting,
         light: msg.light,
         topic: typeof msg.topic === "string" ? msg.topic : undefined,
         payload: msg.payload,
         retain: msg.retain === true
-      }, send);
+      }, send));
     });
   }
 

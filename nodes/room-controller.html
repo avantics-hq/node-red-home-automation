@@ -204,7 +204,9 @@
     <li>Each light's reading, <code>msg.light</code>, passed on with <code>control</code> and <code>manual</code>, for
       activity lighting.</li>
     <li>Answers: for each intent or release with a <code>requestId</code>, <code>msg.answer = {requestId, outcome,
-      reason, generation, at}</code> beside <code>msg.lighting = {kind: "answer", area}</code>. <code>accepted</code>
+      reason, generation, at}</code> beside <code>msg.lighting = {kind: "answer", area}</code>; the final answer on the
+      request's own message, with whatever the caller put there (so a <b>link call</b> can wait on it),
+      <code>accepted</code> on a new one. <code>accepted</code>
       while its lights confirm; <code>done</code> once every light it commanded reports the power asked (at once when
       nothing needed sending), with reason <code>partial</code> when the room's own rules left some out, or
       <code>held</code> when it is kept beneath a newer owner; <code>failed</code> when a light hasn't confirmed within

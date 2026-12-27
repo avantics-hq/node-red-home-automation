@@ -23,6 +23,7 @@ import {targetStateEvent} from "../lib/target-state";
 import {REQUEST_ID, areaId, publishingArea} from "../lib/topic-names";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type InputMessage, type Send} from "./adapter";
 import {brokerSetting, publishingSide} from "./publishing-side";
+import {requestMessages} from "./request-messages";
 import type {BrokerNode} from "./mqtt-broker-link";
 import {publishingChoice} from "../lib/home-assistant-setting";
 
@@ -69,6 +70,8 @@ const registerCoverController: NodeInitializer = (RED) => {
     let requests = 0;
     // The request whose answer Last request shows.
     let shownAnswer: string | null = null;
+    // Each request's own message, for its final answer.
+    const messages = requestMessages();
 
     let model: CoverModel;
     let presets: CoverPresets;
@@ -147,7 +150,12 @@ const registerCoverController: NodeInitializer = (RED) => {
       // cover is moving on output 3, whenever that changes.
       const outputs = [
         result.commands.length ? result.commands.map((command) => ({payload: {...command}, cover_command: command})) : null,
-        result.events.length ? result.events.map((entry) => ({payload: undefined, ...entry})) : null,
+        result.events.length
+          ? result.events.map((entry) => {
+            const {answer, ...fields} = entry as {answer?: RequestAnswer};
+            return answer ? messages.answer(answer, fields) : {payload: undefined, ...entry};
+          })
+          : null,
         moving !== wasMoving ? {topic: "moving", payload: moving} : null
       ];
       if (outputs.some((output) => output !== null)) send(outputs);
@@ -198,7 +206,7 @@ const registerCoverController: NodeInitializer = (RED) => {
     onInput(node, (msg, send) => {
       // With a broker, its set topics come from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
-      lifecycle.input(msg, send, handle);
+      messages.take(msg.coverRequestId, msg, () => lifecycle.input(msg, send, handle));
     });
 
     function handleRequest(msg: InputMessage, send: Send) {
@@ -234,7 +242,7 @@ const registerCoverController: NodeInitializer = (RED) => {
             observedAt: at,
             details: {request: msg.payload},
             failure: {reason: invalid}
-          })}, {payload: undefined, theatre: {kind: "answer", target: "cover"}, answer}]]);
+          })}, messages.answer(answer, {theatre: {kind: "answer", target: "cover"}})]]);
           if (showsAnswer(shownAnswer, answer)) {
             shownAnswer = callerId;
             lifecycle.publish(send, coverAnswerOutputs(publishing, answer));

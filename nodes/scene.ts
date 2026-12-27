@@ -21,6 +21,7 @@ import {refusal} from "../lib/bounded-trace";
 import {areaId, publishingArea} from "../lib/topic-names";
 import {invalidConfig, objectField, onInput, optionalArea, runReducer, wasDeleted, whenFlowsStarted, type InputMessage, type Send} from "./adapter";
 import {deadlineTimer} from "./deadline-timer";
+import {requestMessages} from "./request-messages";
 import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
 import {publishingChoice} from "../lib/home-assistant-setting";
@@ -54,6 +55,8 @@ const registerScene: NodeInitializer = (RED) => {
     // Home Assistant's requests, numbered; the request Last request shows.
     let haRequests = 0;
     let shownAnswer: string | null = null;
+    // Each request's own message, for its answer.
+    const messages = requestMessages();
 
     let scene: SceneConfig;
     let publishing: ScenePublishingConfig;
@@ -126,7 +129,7 @@ const registerScene: NodeInitializer = (RED) => {
       // output 3, its state on output 4.
       if (result.lighting.length || result.motion.length || result.answer || state) {
         send([result.lighting.length ? result.lighting : null, result.motion.length ? result.motion : null,
-          result.answer ? {payload: undefined, scene: {kind: "answer", ...which}, answer: result.answer} : null, state] as Parameters<Send>[0]);
+          result.answer ? messages.answer(result.answer, {scene: {kind: "answer", ...which}}) : null, state] as Parameters<Send>[0]);
       }
       if (result.state.active !== wasActive) lifecycle.publish(send, sceneStateOutputs(publishing, result.state.active));
       // The newest request's answer, as Last request.
@@ -172,7 +175,7 @@ const registerScene: NodeInitializer = (RED) => {
     onInput(node, (msg, send) => {
       // With a broker, its set topic comes from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
-      lifecycle.input(msg, send, handle);
+      messages.take(objectField<{requestId?: unknown}>(msg, "scene")?.requestId, msg, () => lifecycle.input(msg, send, handle));
     });
 
     node.on("close", (removed: boolean, done: () => void) => {

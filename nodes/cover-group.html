@@ -100,7 +100,8 @@
       <code>done</code> when every member is done, <code>superseded</code> when a newer request to the group
       replaced it, else <code>failed</code> with reason <code>partial</code> or <code>none-confirmed</code>; its trace
       names each member's outcome. The same ID sent again while it's the group's latest is answered as it stands,
-      and nothing is sent.</li>
+      and nothing is sent. The final answer goes out on the request's own message, with whatever the caller put
+      there (so a <b>link call</b> can wait on it); <code>accepted</code> on a new one.</li>
     <li>Then one output per member, in the order of <b>Members</b> and labelled with its name: that member's
       request, with its own <code>coverRequestId</code> (and <code>msg.topic</code> naming it). Wire each to its
       cover node; no switch node is needed. A cover node answers the request even when it doesn't carry it out,

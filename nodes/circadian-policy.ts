@@ -27,6 +27,7 @@ import {brokerSetting, publishingSide} from "./publishing-side";
 import type {BrokerNode} from "./mqtt-broker-link";
 import {publishingChoice} from "../lib/home-assistant-setting";
 import {refusedEnables} from "./refused-enable";
+import {requestMessages} from "./request-messages";
 import {referencedSchedule} from "./shared-schedule";
 
 interface CircadianPolicyConfig extends NodeDef {
@@ -63,6 +64,8 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
     // Home Assistant's requests, numbered; the request Last request shows.
     let haRequests = 0;
     let shownAnswer: string | null = null;
+    // Each request's own message, for its answer.
+    const messages = requestMessages();
 
     // A schedule that is set but not running, as when it was deleted: the
     // policy keeps to its own times and says so.
@@ -160,7 +163,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
       // Styles on output 1, then its answer to a request on output 2.
       if (result.style || result.answer) {
         send([result.style ? {payload: undefined, lighting: result.style} : null,
-          result.answer ? {payload: undefined, lighting: {kind: "answer", area: publishing.area}, answer: result.answer} : null]);
+          result.answer ? messages.answer(result.answer, {lighting: {kind: "answer", area: publishing.area}}) : null]);
       }
       // Published whenever it changes, and in answer to a set, so Home
       // Assistant shows what is in use.
@@ -212,7 +215,7 @@ const registerCircadianPolicy: NodeInitializer = (RED) => {
     onInput(node, (msg, send) => {
       // With a broker, its set topics come from the broker: an MQTT in or a
       // Status node still wired in changes nothing.
-      lifecycle.input(msg, send, handle);
+      messages.take(objectField<{requestId?: unknown}>(msg, "lighting")?.requestId, msg, () => lifecycle.input(msg, send, handle));
     });
 
     tickTimer = setInterval(guarded(node, () => process({kind: "tick"}, node.send.bind(node))), policyConfig.intervalSeconds * 1000);

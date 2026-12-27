@@ -142,7 +142,8 @@
       {brightnessPct, colorTempKelvin} | null, transitionSeconds, until, takeBack?}</code>.</li>
     <li>Answers: for each request with a <code>requestId</code>, and each from Home Assistant (named
       <code>ha-&lt;time&gt;-&lt;n&gt;</code>), <code>msg.answer = {requestId, outcome, reason, generation, at}</code> beside
-      <code>msg.lighting = {kind: "answer", area}</code>. <code>done</code> once the policy has taken it: its style goes
+      <code>msg.lighting = {kind: "answer", area}</code>, on the request's own message, with whatever the caller put
+      there (so a <b>link call</b> can wait on it). <code>done</code> once the policy has taken it: its style goes
       to rooms, which apply it to the lights they control, and nothing confirms the lights. The sleep or times it already
       has are <code>done</code> with nothing sent; circadian switched on when it already is takes back again, as above, and
       is <code>done</code>. <code>rejected</code>: <code>not-true-or-false</code>, <code>invalid-times</code>, or

@@ -16,6 +16,8 @@ import {
 } from "../lib/theatre-activity-controller";
 import {guarded, invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
 import {inputNotice} from "./input-notice";
+import {requestMessages} from "./request-messages";
+import type {RequestAnswer} from "../lib/request-core";
 import {jsonSetting, numberSetting} from "../lib/settings";
 
 interface TheatreActivityNodeConfig extends NodeDef {
@@ -50,6 +52,8 @@ const registerTheatreActivityController: NodeInitializer = (RED) => {
     }
     // Its notice before its first status, so a note joins the status it has.
     const tell = inputNotice(node, {area: controllerConfig.area, component: "theatre-activity-controller"});
+    // Each request's own message, for its final answer.
+    const messages = requestMessages();
 
     function updateStatus(status: TheatreStatus) {
       const appearances: Record<string, {fill: NodeStatusFill; shape: NodeStatusShape}> = {
@@ -76,7 +80,10 @@ const registerTheatreActivityController: NodeInitializer = (RED) => {
         ]);
       }
       if (result.events.length) {
-        send([null, result.events.map((event) => ({payload: undefined, ...event}))]);
+        send([null, result.events.map((event) => {
+          const {answer, ...fields} = event as {answer?: RequestAnswer};
+          return answer ? messages.answer(answer, fields) : {payload: undefined, ...event};
+        })]);
       }
       updateStatus(result.status);
       return result;
@@ -94,9 +101,9 @@ const registerTheatreActivityController: NodeInitializer = (RED) => {
         }
         return;
       }
-      process({
-        theatre: objectField<TheatreMessage["theatre"]>(msg, "theatre")
-      }, send);
+      const theatre = objectField<TheatreMessage["theatre"]>(msg, "theatre");
+      messages.take((theatre as {kind?: unknown; requestId?: unknown}).kind === "intent" ? (theatre as {requestId?: unknown}).requestId : null, msg,
+        () => process({theatre}, send));
     });
 
     timer = setInterval(guarded(node, () => {
