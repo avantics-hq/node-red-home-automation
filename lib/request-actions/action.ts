@@ -37,6 +37,9 @@ export interface RequestAction {
   // was built with). One that doesn't still acts on it.
   answers: boolean;
   arguments: readonly ActionArgument[];
+  // Not offered for a target node whose setting has this value, such as a
+  // cover that only opens and closes.
+  notWhen?: {setting: string; equals: string};
   // The message the controller takes: checking the arguments is the
   // controller's, which rejects or refuses what it can't use.
   build(args: ActionArgs, requestId: string): Record<string, unknown>;

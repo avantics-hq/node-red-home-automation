@@ -42,7 +42,7 @@ const room: ControllerActions = {
     label: "set lights",
     answers: true,
     arguments: [
-      {name: "state", label: "Lights", type: "choice", required: true, choices: ["ON", "OFF", "TOGGLE"]},
+      {name: "state", label: "On or off", type: "choice", required: true, choices: ["ON", "OFF", "TOGGLE"]},
       TARGETS,
       ...VALUES,
       OWNER,
