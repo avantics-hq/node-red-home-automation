@@ -16,7 +16,7 @@ import {
 } from "../lib/cover-publishing";
 import {coverPresets, coverRequest, type CoverPresets} from "../lib/cover-requests";
 import {ID_SCHEMES, discoveryPrefixSetting} from "../lib/ha-discovery";
-import {showsAnswer, type RequestAnswer} from "../lib/request-core";
+import {requestAnswer, showsAnswer, type RequestAnswer} from "../lib/request-core";
 import {publishesState} from "../lib/publishing-node";
 import {optionalBooleanSetting, optionalChoiceSetting, textSetting} from "../lib/settings";
 import {targetStateEvent} from "../lib/target-state";
@@ -220,17 +220,25 @@ const registerCoverController: NodeInitializer = (RED) => {
       if (invalid) {
         runReducer(node, trace, (state: unknown) =>
           ({state, traces: [{event: "request", outcome: "ignored", reason: invalid, details: {payload: msg.payload}}]}));
-        // A caller waiting on this request hears why nothing happened.
+        // A caller waiting on this request hears why nothing happened: its
+        // target state, as before, then its answer, rejected, shown as Last
+        // request like any other.
         if (callerId) {
-          send([null, {payload: undefined, theatre: targetStateEvent({
+          const at = new Date().toISOString();
+          const answer = requestAnswer(callerId, "rejected", invalid, null, at);
+          send([null, [{payload: undefined, theatre: targetStateEvent({
             target: "cover",
             requestId: callerId,
             generation: model.generation(current),
             status: "failed",
-            observedAt: new Date().toISOString(),
+            observedAt: at,
             details: {request: msg.payload},
             failure: {reason: invalid}
-          })}]);
+          })}, {payload: undefined, theatre: {kind: "answer", target: "cover"}, answer}]]);
+          if (showsAnswer(shownAnswer, answer)) {
+            shownAnswer = callerId;
+            lifecycle.publish(send, coverAnswerOutputs(publishing, answer));
+          }
         }
         return;
       }

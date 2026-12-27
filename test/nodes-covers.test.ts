@@ -399,8 +399,17 @@ test("cover node: a group's request it declines is answered with why, and only c
   const node = new (runtime(registerCover).Constructor)({id: "c-answer", coverType: "open-close"});
   t.after(() => close(node));
   const declined = await receive<SendEnvelope>(node, {payload: 40, coverRequestId: "group-1:left"});
-  const theatre = (declined[0]?.[1] as {theatre?: {requestId: string; status: string; failure: {reason: string}}} | undefined)?.theatre;
+  const [result, answered] = (declined[0]?.[1] ?? []) as Array<{theatre?: {kind: string; requestId: string; status: string; failure: {reason: string}};
+    answer?: {requestId: string; outcome: string; reason: string; generation: number | null}}>;
+  const theatre = result?.theatre;
   assert.deepEqual([theatre?.requestId, theatre?.status, theatre?.failure.reason], ["group-1:left", "failed", "position-not-supported"]);
+  // And its answer, in the shared shape: rejected, with why, never taken.
+  assert.deepEqual([answered?.theatre?.kind, answered?.answer?.requestId, answered?.answer?.outcome, answered?.answer?.reason, answered?.answer?.generation],
+    ["answer", "group-1:left", "rejected", "position-not-supported", null]);
+  // A request it can't read at all, the same.
+  const unknown = await receive<SendEnvelope>(node, {payload: "sideways", coverRequestId: "run-9.1"});
+  assert.deepEqual(((unknown[0]?.[1] ?? []) as Array<{answer?: {outcome: string; reason: string}}>).flatMap(({answer}) => answer ? [[answer.outcome, answer.reason]] : []),
+    [["rejected", "unknown-request"]]);
   // Not answered without a caller's ID.
   assert.deepEqual(await receive(node, {payload: "half"}), []);
   // msg.requestId from elsewhere is not taken as the caller's.
@@ -517,6 +526,9 @@ test("cover node publishing: a Home Assistant cover entity, its state as it chan
   assert.ok(fromFlow.flatMap((envelope) => envelope[0] ?? []).some((message) => (message as {cover_command?: {position?: number}}).cover_command?.position === 10));
   const fromGroup = await receive<SendEnvelope>(node, {topic: "left", payload: 30});
   assert.ok(fromGroup.flatMap((envelope) => envelope[0] ?? []).some((message) => (message as {cover_command?: {position?: number}}).cover_command?.position === 30));
+  // A caller's request it can't use: rejected, and shown as Last request.
+  await receive(node, {payload: 140, coverRequestId: "night-2.3"});
+  assert.deepEqual([lastRequest().requestId, lastRequest().outcome, lastRequest().reason], ["night-2.3", "rejected", "position-out-of-range"]);
 });
 
 // The adapter has no timers, so nothing to close.
