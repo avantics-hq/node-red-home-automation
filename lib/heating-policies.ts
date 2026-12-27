@@ -37,8 +37,6 @@ export const RETRY_GAP_MS = 10 * 60_000;
 export const FROST_RESTORE_TRIES = 3;
 // Boosted, and the receiver still idle this long: it isn't heating.
 export const IDLE_GRACE_MS = 10 * 60_000;
-// The oldest room sensor reading frost acts on, whatever Stale after says.
-export const FROST_ROOM_MAX_AGE_MS = 2 * 3_600_000;
 const DAY_MS = 86_400_000;
 
 // ---- Settings: none has a default ----
@@ -325,15 +323,14 @@ export function hygieneStep(input: {settings: HygieneSettings | null; dryRun: bo
 
 // ---- Frost (the heating node) ----
 
-// The room temperature it judges: the independent sensor's while current,
-// else the receiver's while it reports and isn't frozen, else unknown.
-export function frostTemperature(input: {roomC: number | null; receiverC: number | null; receiverFrozen: boolean | null; receiverProblem: boolean | null}):
-  {temperatureC: number; source: "room sensor" | "receiver"} | {temperatureC: null; why: string} {
-  if (input.roomC !== null) return {temperatureC: input.roomC, source: "room sensor"};
+// The room temperature it judges: the receiver's own, the one its thermostat
+// heats to, while it reports and isn't frozen; else unknown.
+export function frostTemperature(input: {receiverC: number | null; receiverFrozen: boolean | null; receiverProblem: boolean | null}):
+  {temperatureC: number} | {temperatureC: null; why: string} {
   if (input.receiverC === null) return {temperatureC: null, why: "no room temperature"};
   if (input.receiverProblem !== false) return {temperatureC: null, why: "the receiver isn't reporting"};
   if (input.receiverFrozen === true) return {temperatureC: null, why: "the receiver's room temperature is frozen"};
-  return {temperatureC: input.receiverC, source: "receiver"};
+  return {temperatureC: input.receiverC};
 }
 
 // Below Frost below: a boost to a degree above it, renewed while still below
@@ -349,7 +346,7 @@ export function frostStep(input: {floorC: number | null; dryRun: boolean; state:
   }
   const t = temperature.temperatureC;
   const target = floorC + FROST_MARGIN_C;
-  const reading = `${t}°C from the ${temperature.source}`;
+  const reading = `${t}°C from the receiver`;
   if (t < floorC) state = {...state, active: true};
   else if (t >= target) state = {...state, active: false, idleSince: null};
   // Its heat over the person's off: given back once warm, unless a person

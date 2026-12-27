@@ -429,14 +429,12 @@ test("Room temperature (heating) and Calling for heat (both): the room temperatu
   const shown = (report: Partial<ChannelReport>, last = at(1)) => shownReport({reading: null, online: true, lastReportedAt: last, ...report} as ChannelReport, nowMs, staleMs);
   const published = (config: typeof heating | typeof water, report: Partial<ChannelReport>, last = at(1)) => Object.fromEntries(heatingStateOutputs(config, shown(report, last))
     .filter(({topic}) => /\/(room-temperature|calling)\/state$/.test(topic)).map(({topic, payload}) => [topic, payload]));
-  const room = (temperatureC: number, minutesAgo: number) => ({temperatureC, available: true, observedAt: at(minutesAgo)});
-  // The independent room sensor's while current, preferred over the receiver's; to one decimal.
-  assert.deepEqual(published(heating, {reading: {temperatureC: 18.4, running: true}, room: room(19.26, 5)}),
-    {"home/house/heating/calling/state": "ON", "home/house/heating/room-temperature/state": "19.3"});
-  // Its room sensor stale: the receiver's own.
-  assert.deepEqual(published(heating, {reading: {temperatureC: 18.44, running: false}, room: room(19.2, 45)}),
+  // The receiver's own, the one its thermostat heats to; to one decimal.
+  assert.deepEqual(published(heating, {reading: {temperatureC: 18.26, running: true}}),
+    {"home/house/heating/calling/state": "ON", "home/house/heating/room-temperature/state": "18.3"});
+  assert.deepEqual(published(heating, {reading: {temperatureC: 18.44, running: false}}),
     {"home/house/heating/calling/state": "OFF", "home/house/heating/room-temperature/state": "18.4"});
-  assert.equal(roomTemperatureShown(shown({reading: {temperatureC: 18.4}, room: {...room(19, 1), available: false}})), 18.4);
+  assert.equal(roomTemperatureShown(shown({reading: {temperatureC: 18.4}})), 18.4);
   // Unknown: no reading, no running said; or the receiver's reporting stale or offline.
   assert.deepEqual(published(heating, {reading: null}), {"home/house/heating/calling/state": "None", "home/house/heating/room-temperature/state": "None"});
   assert.deepEqual(published(heating, {reading: {temperatureC: 18.4, running: null}}),
@@ -445,9 +443,6 @@ test("Room temperature (heating) and Calling for heat (both): the room temperatu
     {"home/house/heating/calling/state": "None", "home/house/heating/room-temperature/state": "None"});
   assert.deepEqual(published(heating, {reading: {temperatureC: 18.4, running: true}, online: false}),
     {"home/house/heating/calling/state": "None", "home/house/heating/room-temperature/state": "None"});
-  // A current room sensor still gives the room, with the receiver stale; calling stays unknown.
-  assert.deepEqual(published(heating, {reading: {temperatureC: 18.4, running: true}, room: room(19, 5)}, at(45)),
-    {"home/house/heating/calling/state": "None", "home/house/heating/room-temperature/state": "19"});
   // Hot water: Calling for heat only.
   assert.deepEqual(published(water, {reading: {running: true}}), {"home/house/hot-water/calling/state": "ON"});
 
