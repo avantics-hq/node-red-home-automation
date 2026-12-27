@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {coverGroupMembers, transitionCoverGroup, type CoverGroupState} from "../lib/cover-group";
+import {coverGroupMembers, coverGroupRequestId, transitionCoverGroup, type CoverGroupState} from "../lib/cover-group";
 
 const members = ["left", "right"];
 const now = new Date("2026-11-24T08:00:00Z");
@@ -35,6 +35,40 @@ test("when only one confirms, the group says which, rather than claiming the mov
   let none = run(undefined, {kind: "request", payload: "close"});
   for (const command of none.commands) none = run(none.state, {kind: "member", requestId: command.coverRequestId, status: "unavailable", reason: "unavailable"});
   assert.deepEqual(none.events[0]?.theatre.failure, {reason: "none-confirmed", confirmed: []});
+});
+
+test("a request with the caller's ID is answered: accepted, then failed with why when a member isn't done, superseded when replaced", () => {
+  type Answer = {requestId: string; outcome: string; reason: string | null; generation: number | null};
+  const answers = (result: ReturnType<typeof run>) => result.answers.map(({answer}) => answer as Answer)
+    .map(({requestId, outcome, reason, generation}) => [requestId, outcome, reason, generation]);
+  let result = run(undefined, {kind: "request", payload: 60, requestId: "night-1.2"});
+  assert.deepEqual(answers(result), [["night-1.2", "accepted", null, 1]]);
+  assert.deepEqual(result.commands.map(({coverRequestId}) => coverRequestId), ["night-1.2:left", "night-1.2:right"]);
+  result = run(result.state, {kind: "member", requestId: "night-1.2:left", status: "ready"});
+  assert.deepEqual(answers(result), [], "not final while a member is still moving");
+  result = run(result.state, {kind: "member", requestId: "night-1.2:right", status: "failed", reason: "manual-hold"});
+  assert.deepEqual(answers(result), [["night-1.2", "failed", "partial", 1]]);
+  // Each member's outcome, traced.
+  assert.deepEqual(result.traces.at(-1)?.details.members, {left: {outcome: "ready", reason: null}, right: {outcome: "failed", reason: "manual-hold"}});
+  // Sent again under its ID: said again, nothing sent; a late member result changes nothing.
+  const again = run(result.state, {kind: "request", payload: 60, requestId: "night-1.2"});
+  assert.deepEqual([answers(again), again.commands], [[["night-1.2", "failed", "partial", 1]], []]);
+  assert.deepEqual(answers(run(again.state, {kind: "member", requestId: "night-1.2:right", status: "ready"})), []);
+
+  // Replaced by a newer request before it settles: superseded, naming the new one.
+  let open = run(undefined, {kind: "request", payload: "open", requestId: "night-2.1"});
+  open = run(open.state, {kind: "request", payload: "close", requestId: "night-3.1"});
+  assert.deepEqual(answers(open), [["night-2.1", "superseded", null, 1], ["night-3.1", "accepted", null, 2]]);
+  assert.equal((open.events[0]?.theatre as {details: {supersededBy?: string}}).details.supersededBy, "night-3.1");
+  // Without the caller's ID, nothing is answered, as before.
+  assert.deepEqual(answers(run(undefined, {kind: "request", payload: "open"})), []);
+});
+
+test("a caller's ID is taken only when each member's own (<id>:<member>) is still an ID", () => {
+  assert.equal(coverGroupRequestId("night-1.2", members), "night-1.2");
+  assert.equal(coverGroupRequestId("a".repeat(122), members), "a".repeat(122));
+  assert.equal(coverGroupRequestId("a".repeat(123), members), null, "\"<id>:right\" would be 129");
+  for (const bad of ["has spaces", "", 7, null]) assert.equal(coverGroupRequestId(bad, members), null);
 });
 
 test("members are at least two unique lowercase names", () => {

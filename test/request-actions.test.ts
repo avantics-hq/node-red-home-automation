@@ -115,22 +115,25 @@ test("cover: open, close, stop, a position and a preset are each answered under 
   assert.deepEqual(answersTo(held, 1, "run-2.1"), [{outcome: "rejected", reason: "manual-hold"}]);
 });
 
-test("cover group: it doesn't answer under the request's ID, but sends each request on to every member", async (t) => {
+test("cover group: it answers under the request's ID, and sends each request on to every member under an ID of its own", async (t) => {
   const group = new (runtime(registerCoverGroup).Constructor)({members: "[\"left\",\"right\"]"});
   const member = new (runtime(registerCover).Constructor)({id: "actions-left"});
   t.after(() => close(group));
   t.after(() => close(member));
   const requests: Array<[string, ActionArgs, unknown]> = [["open", {}, "open"], ["close", {}, "close"], ["stop", {}, "stop"], ["position", {position: 45, respectManual: true}, 45]];
-  for (const [id, args, payload] of requests) {
+  for (const [index, [id, args, payload]] of requests.entries()) {
     const entry = action("home-cover-group", id);
-    assert.equal(entry.answers, false);
-    const sent = (await receive<Envelope>(group, entry.build(args, "run-3.1")))[0] ?? [];
-    const toMembers = sent.slice(1).map((port) => (port as Message[] | null)?.[0]);
-    assert.deepEqual(toMembers.map((message) => [message?.topic, message?.payload]), [["left", payload], ["right", payload]], id);
+    assert.equal(entry.answers, true);
+    const requestId = `run-3.${index + 1}`;
+    const sent = await receive<Envelope>(group, entry.build(args, requestId));
+    assert.deepEqual(answersTo(sent, 0, requestId), [{outcome: "accepted", reason: null}], id);
+    const toMembers = (sent[0] ?? []).slice(1).map((port) => (port as Message[] | null)?.[0]);
+    assert.deepEqual(toMembers.map((message) => [message?.topic, message?.payload, message?.coverRequestId]),
+      [["left", payload, `${requestId}:left`], ["right", payload, `${requestId}:right`]], id);
     assert.equal(toMembers[0]?.respectManual, args.respectManual);
-    // A member takes it as its own request, answering the group's ID.
+    // A member takes it as its own request, answering its own ID.
     const taken = await receive(member, toMembers[0]!);
-    assert.equal(answersTo(taken, 1, String(toMembers[0]!.coverRequestId)).length, 1, id);
+    assert.equal(answersTo(taken, 1, `${requestId}:left`).length, 1, id);
   }
 });
 

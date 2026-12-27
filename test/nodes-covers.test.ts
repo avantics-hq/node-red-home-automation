@@ -358,6 +358,43 @@ test("cover group node: members already there take its request as a repeat, and 
   assert.equal(String((group.statuses.at(-1) as {text: string}).text), "2/2 confirmed");
 });
 
+test("cover group node: a request with the caller's ID is answered on output 1, done once every member is; one it can't use is said", async (t) => {
+  const group = new (runtime(registerCoverGroup).Constructor)({members: "[\"left\",\"right\"]"});
+  const coverRuntime = runtime(registerCover);
+  const members = [new coverRuntime.Constructor({id: "left"}), new coverRuntime.Constructor({id: "right"})];
+  t.after(() => close(group));
+  for (const member of members) {
+    t.after(() => close(member));
+    await receive(member, {payload: 40});
+    await receive(member, {cover: {kind: "observed", position: 40, motion: "stopped", observedAt: new Date().toISOString()}});
+  }
+  type Answer = {theatre?: {kind: string}; answer?: {requestId: string; outcome: string; reason: string | null; generation: number}};
+  const answers = (sent: SendEnvelope[]) => sent.flatMap((envelope) => envelope[0] ?? []).map((message) => message as Answer)
+    .filter(({theatre}) => theatre?.kind === "answer").map(({answer}) => [answer?.requestId, answer?.outcome, answer?.reason]);
+  const sent = await receive<SendEnvelope>(group, {payload: 40, coverRequestId: "night-1.4"});
+  assert.deepEqual(answers(sent), [["night-1.4", "accepted", null]]);
+  const requests = sent[0] ?? [];
+  let settled: SendEnvelope[] = [];
+  for (const [index, member] of members.entries()) {
+    const request = requests[index + 1]?.[0] as Record<string, unknown>;
+    assert.equal(request.coverRequestId, `night-1.4:${index ? "right" : "left"}`);
+    for (const message of (await receive<SendEnvelope>(member, request)).flatMap((envelope) => envelope[1] ?? [])) {
+      settled = settled.concat(await receive<SendEnvelope>(group, message as Record<string, unknown>));
+    }
+  }
+  assert.deepEqual(answers(settled), [["night-1.4", "done", null]]);
+  // The older result is still sent, as before.
+  assert.ok(settled.some((envelope) => (envelope[0] as Array<{theatre?: {kind: string; status?: string}}> | null)?.some(({theatre}) =>
+    theatre?.kind === "target_state" && theatre.status === "ready")));
+
+  // An ID it can't use: said once, and the request goes out under the group's own ID, unanswered.
+  const bad = await receive<SendEnvelope>(group, {payload: "open", coverRequestId: "has spaces"});
+  assert.deepEqual(answers(bad), []);
+  assert.match(String((bad[0]?.[1]?.[0] as {coverRequestId?: string}).coverRequestId), /^group-\d+-\d+:left$/);
+  assert.match(String(group.warnings.at(-1)), /coverRequestId "has spaces" can't be used/);
+  assert.match(String((group.statuses.at(-1) as {text?: string}).text), /request ID not valid$/);
+});
+
 test("cover node: a group's request it declines is answered with why, and only coverRequestId is read", async (t) => {
   const node = new (runtime(registerCover).Constructor)({id: "c-answer", coverType: "open-close"});
   t.after(() => close(node));

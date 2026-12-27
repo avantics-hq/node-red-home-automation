@@ -488,7 +488,8 @@
     target's output as that controller's own message, with <code>requestId</code> set to
     <code>&lt;run id&gt;.&lt;n&gt;</code>, its place in the list from 1, so the controller's trace and Last
     request name the run. For example a room's <code>msg.lighting = {kind: "intent", state: "OFF", manual: true,
-    requestId: "good_night-1766870400000-1.1"}</code>. A cover group makes its own request IDs.</p>
+    requestId: "good_night-1766870400000-1.1"}</code>. A cover group takes <code>coverRequestId</code> as a cover
+    does, and gives each member <code>&lt;id&gt;:&lt;member&gt;</code>.</p>
   <h3>Settings</h3>
   <dl class="message-properties">
     <dt>Name</dt><dd>Required, and each routine's own: it names its topics and Home Assistant entities. The
