@@ -183,8 +183,9 @@
     <b>Heating cycles today</b>, blank until known. The status adds <code>2h 10m on today, 3 cycles</code> once there's any.</p>
   <h3>Another sensor's temperature</h3>
   <p>Not taken: the node goes by the receiver's own room temperature, the one its thermostat heats to. A reading from another
-    device node (<code>{source, payload}</code>, such as an Awair Element's temperature) wired into it isn't used, and is said:
-    a warning once per deploy and <code>room sensor not used</code> on its status. Remove the wire.</p>
+    device node (<code>{source, payload}</code>, such as an Awair Element's temperature) wired into it isn't used, and is said
+    as any message it doesn't take: a warning once per deploy and <code>input not understood</code> on its status. Remove the
+    wire.</p>
   <h3>Warm-up and schedule</h3>
   <p><b>Heating warm-up rate</b> (°C/h): learned from the receiver's room temperature in real runs while the heating runs, each run's rise to its peak over the
     time to it, at least 1 °C over 30 minutes; the median of recent runs, once there are 3. <b>Next schedule change</b>: when

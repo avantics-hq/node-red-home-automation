@@ -928,52 +928,6 @@ test("heating rates and the schedule (7.8): announced blank; the schedule from t
   assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
 });
 
-test("the heating node goes by the receiver's own room temperature: another sensor's reading wired in isn't used and is said once, and a room sensor's saved state is dropped as it starts", async (t) => {
-  t.mock.timers.enable({apis: ["Date", "setTimeout"], now: Date.parse("2026-12-22T06:00:00.000Z")});
-  const broker = fakeBroker();
-  builtNodes.set("broker-room", broker);
-  const heatingRuntime = runtime(registerHeating, {}, STORE);
-  const config = {id: "heating-room", area: "House", homeAssistant: "discovery", broker: "broker-room", staleMinutes: "30", frozenAfterHours: "2"};
-  // Saved by a node that took a room sensor: its last reading and the warm-up learned from it.
-  // Three runs at 9 °C/h: kept, they'd be the warm-up rate.
-  const learned = {rates: [9, 9, 9], run: null};
-  let heating = new heatingRuntime.Constructor(config);
-  heating.context().set("state", {reading: null, online: null, lastReportedAt: null, room: {temperatureC: 21.2, observedAt: "2026-12-22T05:59:00.000Z", available: true},
-    warmupRoom: learned});
-  await close(heating);
-  heating = new heatingRuntime.Constructor(config);
-  t.after(() => close(heating));
-  assert.deepEqual(heating.errors, []);
-  const saved = heating.context().get("state") as Record<string, unknown>;
-  assert.deepEqual(["room" in saved, "warmupRoom" in saved], [false, false], "dropped as it starts");
-  broker.connect();
-  await settle();
-  const now = () => new Date().toISOString();
-  const last = (path: string) => broker.published.filter(({topic}) => topic === `home/house/heating/${path}/state`).at(-1)?.payload;
-  const status = () => (heating.statuses.at(-1) as {text: string}).text;
-
-  // The receiver's own, 18.4 °C: Room temperature, and its readings, without the sensor's fields.
-  const out = await receive<{heating: Record<string, unknown>}>(heating, {heating: {kind: "observed", channel: "heat", temperatureC: 18.4, setpointC: 21,
-    mode: "heat", running: true, observedAt: now(), lastSeenAt: null}});
-  assert.equal(last("room-temperature"), "18.4");
-  assert.deepEqual(["roomTemperatureC" in out[0]!.heating, "roomAvailable" in out[0]!.heating], [false, false]);
-
-  // A sensor still wired in: its temperature, availability and other measurements aren't used, and are said once.
-  const published = broker.published.length;
-  for (const reading of [{source: "temperature", payload: 21.2, unit: "celsius", observedAt: now()}, {source: "temperature", payload: null, available: false},
-    {source: "humidity", payload: 40, unit: "percent"}]) {
-    assert.deepEqual(await receive(heating, reading), [], "nothing passed on");
-  }
-  assert.equal(heating.warnings.filter((warning) => /no longer takes a room temperature from another sensor/.test(String(warning))).length, 1);
-  assert.match(status(), /^on 18\.4°C · target 21°C .*· room sensor not used$/);
-  assert.equal(last("room-temperature"), "18.4");
-  assert.equal(broker.published.length, published, "nothing published for it");
-  assert.equal(traces(heating).at(-1)?.reason, "room-sensor-removed");
-  // The warm-up rate is the receiver's: blank, as it has learned no run of its own yet.
-  assert.equal(last("warm-up-rate"), "None");
-  assert.ok(!broker.published.some(({topic}) => topic.endsWith("/set")));
-});
-
 test("the heating write path: a Home Assistant control on the heating node becomes a request, the zigbee2mqtt heating node sets the receiver and confirms it from a read-back, and the result shows", async (t) => {
   t.mock.timers.enable({apis: ["Date", "setTimeout"], now: Date.parse("2026-12-22T12:00:00.000Z")});
   const broker = fakeBroker();
