@@ -1,11 +1,16 @@
 <!--{
  "title": "Release history",
  "lead": "Every release's notes, newest first, as written when it came out: what changed, and what to do when updating from the one before.",
- "description": "The notes of every release from 3.0.1 to 11.0.0: changes, fixes and what to do when updating.",
+ "description": "The notes of every release from 3.0.1 to 11.1.0: changes, fixes and what to do when updating.",
  "htmlTitle": "Release history · Node-RED Home Automation"
 }-->
 <div class="meta"><span class="tag">Project</span><a class="tag" href="releases.html">Releases and upgrading →</a><a class="tag" href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub release notes ↗</a></div>
 <section id="about"><h2>About these notes</h2><p>Each release’s notes, newest first, as written when it came out. For what each major version asks of you, step by step, start at <a href="releases.html">Releases and upgrading</a>; for 7.0, <a href="upgrade-7.html">Upgrade to 7.0</a>. Older notes describe nodes by the names and settings they had then.</p></section>
+<section id="1110"><h2>11.1.0</h2>
+<ul>
+<li><strong>Added: a time window at the house schedule’s wake or bed time.</strong> On and Off can each be a <strong>house schedule</strong> time, wake or bed, with an offset in minutes, from the schedule chosen in its new <strong>Schedule</strong> setting. It counts as a clock time and follows the schedule as it changes: a change from Home Assistant opens or closes the window at once, and a start-only window starts once a day however its time moves. Saved windows work as before.</li>
+</ul>
+</section>
 <section id="1100"><h2>11.0.0</h2>
 <p><strong>Changed (breaking):</strong> the routine node is now a named start with one output. It names each run and passes the message on with <code>msg.routine = {name, runId}</code>, to the run’s request nodes, which do the asking; its targets, request list and one output per target are gone, so what a run does is on the canvas. <strong>Report answers</strong> is removed, and Last run says only <code>runId</code>, <code>at</code> and <code>from</code>: Home Assistant knows a routine by its name, not what it asks for. A routine started by another routine’s run is nested in it: its run ID starts with the first run’s, and its <code>msg.routine</code> and Last run add <code>parentRunId</code>, <code>rootRunId</code> and <code>depth</code>, so a request five routines deep leads back to the first (<a href="node-routine.html#nested">Routines started by routines</a>). Its name, Run button and Last run sensor are unchanged, and so are the IDs of runs not nested in another. A 10.0 routine isn’t carried over: see <a href="releases.html#upgrade-11">When you upgrade from 10.x</a>.</p>
 <p><strong>Changed (breaking):</strong> the editor marks a node that needs a Broker when none is chosen: left empty, left on <em>Add new mqtt-broker…</em>, or pointing at a broker node that has gone, it shows a warning triangle. Every device node (Zigbee2MQTT, Shelly, WLED and ESPHome) needs one, as it already did to run, and so do the house schedule MQTT node and the theatre state contract, which always publish. A node that needs one only to publish, such as a room, a scene or a routine, is marked while its Publish is on, with <em>choose a broker, or set Publish to Don’t publish</em>; left so, it still runs and publishes nothing, as before. See <a href="releases.html#upgrade-11">When you upgrade from 10.x</a>.</p>
