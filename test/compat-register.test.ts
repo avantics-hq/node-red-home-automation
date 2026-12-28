@@ -81,7 +81,7 @@ test("each rule says what it keeps working, since when, and which version remove
   for (const rule of COMPAT) {
     assert.match(rule.id, /^[a-z0-9-]+$/);
     assert.ok(rule.what.length > 20, rule.id);
-    assert.ok(rule.removedIn === "11.0" || rule.removedIn === null, rule.id);
+    assert.ok(rule.removedIn === "12.0" || rule.removedIn === null, rule.id);
   }
   // Lasting rules are what don't come out: say so.
   for (const rule of COMPAT.filter(({removedIn}) => removedIn === null)) assert.match(rule.what, /stays|No code to remove/, rule.id);

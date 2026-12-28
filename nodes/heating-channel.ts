@@ -368,17 +368,6 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         return true;
       }
 
-      // compat: heating-room-sensor
-      // A reading from another device node (msg.source, such as a room
-      // temperature or its availability), which a heating node took as its
-      // room temperature before 10.0: not used, and said once per deploy.
-      function refuseRoomSensor(msg: InputMessage): boolean {
-        if (!spec.watchTemperature || msg.heating !== undefined || msg.source === undefined) return false;
-        tell("room-sensor-removed", "a heating node no longer takes a room temperature from another sensor: it goes by the receiver's own, " +
-          "the one its thermostat heats to. This reading isn't used: remove its wire", "room sensor not used", {source: String(msg.source)});
-        return true;
-      }
-
       // A Home Assistant control: a request on the second output, for the
       // zigbee2mqtt heating node; what can't be one is refused, said once.
       function takeControl(msg: InputMessage, send: Send): boolean {
@@ -466,7 +455,6 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
         }
         if (takeControl(msg, send)) return;
         if (takeCylinder(msg, send)) return;
-        if (refuseRoomSensor(msg)) return;
         const heating = objectField<HeatingInput>(msg, "heating");
         if (!heating) {
           tell("not-heating", `a ${spec.label.toLowerCase()} node takes msg.heating from a zigbee2mqtt heating node's ${spec.channel === "heat" ? "first" : "second"} output`,
@@ -500,16 +488,6 @@ export function channelNode(spec: ChannelNodeSpec): NodeInitializer {
           state: {...(state ?? {}), hygienePolicy: {...state!.hygienePolicy!, state: {...state!.hygienePolicy!.state, missedWindows: 0}}},
           traces: [{event: "hygiene-policy", outcome: "reset", reason: "deployed", details: {}}]
         }));
-      }
-      // compat: heating-room-sensor
-      // A room sensor's last reading and the warm-up learned from it, which a
-      // heating node kept before 10.0: dropped as it starts, never used.
-      const kept = saved() as Record<string, unknown>;
-      if (spec.watchTemperature && ("room" in kept || "warmupRoom" in kept)) {
-        runReducer(node, trace, (state: Record<string, unknown> | undefined) => {
-          const {room: _room, warmupRoom: _warmupRoom, ...rest} = state ?? {};
-          return {state: rest, traces: [{event: "room-temperature", outcome: "dropped", reason: "room-sensor-removed", details: {}}]};
-        });
       }
       show(lastShown);
       // A policy looks at things a second after deploy, then on its own times.
