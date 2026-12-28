@@ -7,7 +7,7 @@
       // Node-RED's MQTT broker node, through which it subscribes to the
       // receiver's topics. The editor offers the first broker when the dialog
       // is opened and saved.
-      broker: {value: "", type: "mqtt-broker", required: true},
+      broker: {value: "", type: "mqtt-broker", required: true, label: "Broker"},
       baseTopic: {value: "zigbee2mqtt", required: true, validate: function (v) {
         var base = String(v || "").trim().replace(/^\/+|\/+$/g, "");
         return base !== "" && !/[+#]/.test(base);

@@ -34,7 +34,7 @@
         dryRun: {value: true},
         // Home Assistant, through its Broker: off until chosen.
         homeAssistant: {value: "off"},
-        broker: {value: "", type: "mqtt-broker", required: false},
+        /* include: broker-setting */,
         // Its name in topics, home/<area>/heating/...: needed to publish, no default.
         area: {value: "", validate: function (v) { return !publishing.call(this) || /[a-z0-9]/i.test(String(v || "")); }},
         /* include: discovery-prefix-setting */,

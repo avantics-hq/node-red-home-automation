@@ -106,7 +106,7 @@ test("a source the motion policy doesn't take, such as global-enabled, is refuse
 test("7.0: a device node with no Broker is an invalid configuration; a logic node set to publish without one keeps running, publishing nothing, and says so (E1)", async (t) => {
   // A device node, whose whole job is MQTT.
   const cover = new (runtime(registerZ2mCover).Constructor)({id: "cover-no-broker", baseTopic: "z2m", friendlyName: "test-cover"});
-  assert.match(String(cover.errors[0]), /^invalid configuration: choose its MQTT broker: 7\.0 requires one for nodes that talk MQTT/);
+  assert.match(String(cover.errors[0]), /^invalid configuration: choose its MQTT broker: a node that talks MQTT needs one/);
   const notPublishing = (warning: unknown) => /Publish is on but this node has no Broker, so it publishes nothing/.test(String(warning));
   // A room set to publish, and no Broker.
   const room = new (runtime(registerRoom).Constructor)({id: "room-no-broker", area: "test", targets: "[{\"id\":\"main\"}]", homeAssistant: "state"});

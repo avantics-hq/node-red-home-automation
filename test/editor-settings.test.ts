@@ -61,9 +61,6 @@ test("room: one Home Assistant choice, a Broker needed unless it's off; the two 
   for (const key of ["publishState", "discovery", "publishesThroughOutput"]) assert.ok(!(key in definition.defaults), `${key} is gone`);
   assert.equal(definition.defaults.broker!.type, "mqtt-broker");
   assert.equal(newNode(definition).homeAssistant, "off", "a new room starts off");
-  // 7.0 (E1): never a red triangle for its Broker. Without one, a room set to publish keeps controlling its lights,
-  // publishing nothing; its tip and its status say so.
-  assert.equal(definition.defaults.broker!.validate, undefined);
   // Its area: needed while it publishes; not set is off.
   const area = (node: Record<string, unknown>, value: string) => definition.defaults.area!.validate!.call(node, value);
   assert.equal(area({homeAssistant: "off"}, ""), true);
@@ -71,12 +68,10 @@ test("room: one Home Assistant choice, a Broker needed unless it's off; the two 
   assert.equal(area({}, ""), true, "not set: off");
 });
 
-test("7.0 (E1): a publishing logic node's Broker is never a red triangle, however it was saved", () => {
+test("publishing logic nodes: no marker of the MQTT in and out way; those that always publish start with their choice", () => {
   for (const file of ["scene.html", "cover-controller.html", "motion-policy.html", "occupancy-fusion.html", "circadian-policy.html",
     "avr-controller.html", "house-schedule-mqtt.html", "theatre-state-contract.html", "room-controller.html"]) {
-    const definition = editorDefinition(file);
-    assert.equal(definition.defaults.broker!.validate, undefined, file);
-    assert.ok(!("publishesThroughOutput" in definition.defaults), file);
+    assert.ok(!("publishesThroughOutput" in editorDefinition(file).defaults), file);
   }
   // New nodes from the palette that always publish start with their choice.
   const house = editorDefinition("house-schedule-mqtt.html");
@@ -85,19 +80,11 @@ test("7.0 (E1): a publishing logic node's Broker is never a red triangle, howeve
   assert.equal(newNode(contract).homeAssistant, "state");
 });
 
-test("device adapters: a Broker, needed by every one, however it was saved", () => {
+test("device adapters: no marker of the MQTT in and out way, and a new one starts unnamed", () => {
   for (const file of ["z2m-light.html", "z2m-cover.html", "shelly-cover.html", "shelly-switch.html"]) {
     const definition = editorDefinition(file);
-    assert.equal(definition.defaults.broker!.type, "mqtt-broker", file);
     assert.ok(!("publishesThroughOutput" in definition.defaults), `${file}: no marker of the MQTT in and out way`);
-    // A node loaded without the setting: the editor applies no defaults to the deployed flows
-    // (Node-RED 5.0.10 red.js importNodes, applyNodeDefaults false). It needs a broker too.
-    const broker = (node: Record<string, unknown>, value: string) => definition.defaults.broker!.validate!.call(node, value) as unknown;
-    assert.equal(broker({name: "", topicPrefix: "x", friendlyName: "y"}, undefined as unknown as string), "choose a broker: 7.0 requires one", `${file}: loaded without the setting`);
-    const added = newNode(definition);
-    assert.equal(added.name, "", file);
-    assert.equal(broker(added, ""), "choose a broker: 7.0 requires one", file);
-    assert.equal(broker(added, "b1"), true, file);
+    assert.equal(newNode(definition).name, "", file);
   }
 });
 

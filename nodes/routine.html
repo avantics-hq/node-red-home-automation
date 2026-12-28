@@ -31,7 +31,7 @@
         area: {value: "", validate: function (v) { return publishChoice(this) === "off" || /[a-z0-9]/i.test(String(v || "")); }},
         // Publish: off, state or discovery; off until chosen.
         homeAssistant: {value: "off"},
-        broker: {value: "", type: "mqtt-broker", required: false},
+        /* include: broker-setting */,
         /* include: discovery-prefix-setting */,
         idScheme: {value: "node"}
       },

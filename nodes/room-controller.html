@@ -19,12 +19,7 @@
         area: {value: "", validate: function (v) { return choiceOf(this) === "off" || /[a-z0-9]/i.test(String(v || "")); }},
         // Publish: off, state or discovery; off until chosen.
         homeAssistant: {value: "off"},
-        // Node-RED's MQTT broker node, through which it publishes itself.
-        // Without one, with Publish on, it runs without
-        // publishing (7.0, E1), with no red triangle: its tip and status say so.
-        // The editor offers the first broker when the dialog is opened and
-        // saved, not when the node is dropped.
-        broker: {value: "", type: "mqtt-broker", required: false},
+        /* include: broker-setting */,
         // How Home Assistant IDs are named. null means "not set": a node saved
         // before this setting, which keeps its area-named entities. New nodes
         // name them after the node (onadd), so renaming the area keeps them.
@@ -122,7 +117,7 @@
       <code>&lt;prefix&gt;/status</code>), it clears what it no longer publishes and announces its entities,
       availability and every light's control state, so they come back by themselves. Each connect also runs its
       startup: each light is asked for a reading. <code>offline</code> as it stops; deleted, everything it published
-      is cleared. A room set to publish without a Broker keeps controlling its lights but publishes nothing: it warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status. With
+      is cleared. The editor marks a room set to publish without a Broker; left so, it keeps controlling its lights but publishes nothing: it warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status. With
       Publish set to <i>Don't publish</i> it talks no MQTT and needs none. Opening and saving the room offers the
       first broker in your flows.</dd>
     <dt>Discovery prefix</dt><dd>the topic prefix Home Assistant listens on for discovery: <code>homeassistant</code>
