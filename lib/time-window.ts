@@ -20,7 +20,14 @@
 // next day. A day whose Off would come at or before its On doesn't open
 // (sunset to 21:00 in June, with sunset after 21:00), nor one with no sunrise
 // or sunset there (near the poles); the status says why.
+//
+// Or either time can be one of the house schedule's times, by name (wake or
+// bed), with an offset in minutes. That time plus its offset, wrapped to 24 hours, counts as a
+// clock time, worked out again whenever the schedule's times change, so every
+// clock rule above applies to it (bed to wake is overnight). If they leave the
+// On and Off at the same time, it doesn't open, and the status says why.
 
+import type {DaySchedule} from "./circadian-schedule";
 import {sunDay, type Place} from "./sun-position";
 import {NOON, clockMinutes, formatClock, localInstant} from "./wall-clock";
 
@@ -34,9 +41,16 @@ export interface DayOfYear {
   day: number;
 }
 
-// A clock time, minutes after local midnight; or sunrise or sunset, offset
-// by minutes (negative: before).
-export type Boundary = {kind: "time"; minutes: number} | {kind: "sunrise" | "sunset"; offset: number};
+// The house schedule's times a window can use, by name, and where each is in
+// the schedule's times in use.
+const SCHEDULE_TIMES = {wake: "wakeTime", bed: "bedTime"} as const satisfies Record<string, keyof DaySchedule>;
+export type ScheduleTime = keyof typeof SCHEDULE_TIMES;
+
+// A clock time, minutes after local midnight; or sunrise or sunset, or one of
+// the house schedule's times, offset by minutes (negative: before).
+type ClockBoundary = {kind: "time"; minutes: number};
+type SunBoundary = {kind: "sunrise" | "sunset"; offset: number};
+export type Boundary = ClockBoundary | SunBoundary | {kind: "schedule"; time: ScheduleTime; offset: number};
 
 // "window": open from On to Off. "start": one message at each On, no Off,
 // for things started rather than held (a coffee machine, a watering run).
@@ -51,6 +65,8 @@ export interface TimeWindowConfig {
   onStart: "state" | "nothing";
   // Where the sun is worked out: required with sunrise or sunset.
   place: Place | null;
+  // The house schedule's times in use: required with wake or bed time.
+  schedule: DaySchedule | null;
   // The days it opens on, 0 = Sunday, as Date.getDay().
   days: number[];
   // Both or neither: inclusive, and To before From runs across the year end.
@@ -66,12 +82,16 @@ export interface TimeWindowRaw {
   // "state" (or missing) or "nothing".
   onStart?: unknown;
   // compat: lasting-defaults
-  // "time" (or missing, as saved before sunrise and sunset), "sunrise" or "sunset".
+  // "time" (or missing, as saved before sunrise and sunset), "sunrise",
+  // "sunset" or "schedule".
   onKind?: unknown;
   onTime?: unknown;
+  // With "schedule": which of its times, "wake" or "bed".
+  onScheduleTime?: unknown;
   onOffset?: unknown;
   offKind?: unknown;
   offTime?: unknown;
+  offScheduleTime?: unknown;
   offOffset?: unknown;
   days?: unknown;
   fromDate?: unknown;
@@ -91,36 +111,52 @@ export function dayOfYear(value: unknown): DayOfYear | null {
   return month >= 0 && day >= 1 && day <= MONTH_DAYS[month]! ? {month, day} : null;
 }
 
-// The largest offset from sunrise or sunset, in minutes either way.
+// The largest offset from sunrise, sunset or a schedule time, in minutes either way.
 export const MAX_SUN_OFFSET = 720;
 
-function boundary(kind: unknown, time: unknown, offset: unknown, label: "On" | "Off"): Boundary {
+// Whether its settings take a time from the house schedule.
+export function wantsSchedule(raw: TimeWindowRaw): boolean {
+  return raw.onKind === "schedule" || (raw.mode !== "start" && raw.offKind === "schedule");
+}
+
+function boundary(kind: unknown, time: unknown, scheduleTime: unknown, offset: unknown, label: "On" | "Off"): Boundary {
   const which = kind === undefined || kind === null || kind === "" ? "time" : kind;
   if (which === "time") {
     const minutes = clockMinutes(time);
     if (minutes === null) throw new Error(`the ${label} time must be a 24-hour time, HH:MM`);
     return {kind: "time", minutes};
   }
-  if (which !== "sunrise" && which !== "sunset") throw new Error(`the ${label} time is a clock time, sunrise or sunset`);
+  if (which !== "sunrise" && which !== "sunset" && which !== "schedule") {
+    throw new Error(`the ${label} time is a clock time, sunrise, sunset or a house schedule time`);
+  }
   const text = String(offset ?? "").trim();
   const minutes = text === "" ? 0 : Number(text);
   if (!Number.isInteger(minutes) || Math.abs(minutes) > MAX_SUN_OFFSET) {
     throw new Error(`the ${label} offset must be whole minutes, -${MAX_SUN_OFFSET} to ${MAX_SUN_OFFSET}`);
   }
-  return {kind: which, offset: minutes};
+  if (which !== "schedule") return {kind: which, offset: minutes};
+  if (typeof scheduleTime !== "string" || !Object.hasOwn(SCHEDULE_TIMES, scheduleTime)) {
+    throw new Error(`the ${label} schedule time is ${Object.keys(SCHEDULE_TIMES).join(" or ")}`);
+  }
+  return {kind: "schedule", time: scheduleTime as ScheduleTime, offset: minutes};
 }
 
-const usesSun = (config: {on: Boundary; off: Boundary | null}) => config.on.kind !== "time" || (config.off !== null && config.off.kind !== "time");
+const isSun = (which: Boundary | null): which is SunBoundary => which?.kind === "sunrise" || which?.kind === "sunset";
+const isSchedule = (which: Boundary | null) => which?.kind === "schedule";
+const usesSun = (config: {on: Boundary; off: Boundary | null}) => isSun(config.on) || isSun(config.off);
+const usesSchedule = (config: {on: Boundary; off: Boundary | null}) => isSchedule(config.on) || isSchedule(config.off);
 
-export function normaliseTimeWindowConfig(raw: TimeWindowRaw, place: Place | null = null): TimeWindowConfig {
+// `schedule`: the times in use of the house schedule it follows, if any.
+export function normaliseTimeWindowConfig(raw: TimeWindowRaw, place: Place | null = null, schedule: DaySchedule | null = null): TimeWindowConfig {
   const mode = raw.mode === undefined || raw.mode === null || raw.mode === "" ? "window" : raw.mode;
   if (mode !== "window" && mode !== "start") throw new Error("Mode must be window or start");
   const onStart = raw.onStart === undefined || raw.onStart === null || raw.onStart === "" ? "state" : raw.onStart;
   if (onStart !== "state" && onStart !== "nothing") throw new Error("On start must be state or nothing");
-  const on = boundary(raw.onKind, raw.onTime, raw.onOffset, "On");
-  const off = mode === "start" ? null : boundary(raw.offKind, raw.offTime, raw.offOffset, "Off");
+  const on = boundary(raw.onKind, raw.onTime, raw.onScheduleTime, raw.onOffset, "On");
+  const off = mode === "start" ? null : boundary(raw.offKind, raw.offTime, raw.offScheduleTime, raw.offOffset, "Off");
   if (JSON.stringify(on) === JSON.stringify(off)) throw new Error("the On and Off times must differ");
   if (usesSun({on, off}) && !place) throw new Error("choose its Location, a home location configuration node, for sunrise or sunset");
+  if (usesSchedule({on, off}) && !schedule) throw new Error("choose its Schedule, a house schedule configuration node, for a house schedule time");
   const names = String(raw.days ?? "").split(",").map((day) => day.trim().toLowerCase()).filter(Boolean);
   const unknown = names.filter((day) => !DAY_NAMES.includes(day as typeof DAY_NAMES[number]));
   if (unknown.length) throw new Error(`days are sun, mon, tue, wed, thu, fri and sat; not ${unknown.join(", ")}`);
@@ -135,7 +171,26 @@ export function normaliseTimeWindowConfig(raw: TimeWindowRaw, place: Place | nul
   if (toText && !to) throw new Error(`the To date must be a day and month, such as 6 Jan; not ${toText}`);
   const send = raw.send === undefined || raw.send === "" ? "boolean" : raw.send;
   if (send !== "boolean" && send !== "scene") throw new Error("Send must be boolean or scene");
-  return {mode, on, off, onStart, place: usesSun({on, off}) ? place : null, days, from, to, send};
+  return {mode, on, off, onStart, place: usesSun({on, off}) ? place : null, schedule: usesSchedule({on, off}) ? {...schedule!} : null, days, from, to, send};
+}
+
+const DAY_MINUTES = 24 * 60;
+
+// A boundary as the clock or the sun: a schedule time plus its offset,
+// wrapped to 24 hours, is a clock time.
+function resolved(config: TimeWindowConfig, which: Boundary): ClockBoundary | SunBoundary {
+  if (which.kind !== "schedule") return which;
+  const time = clockMinutes(config.schedule![SCHEDULE_TIMES[which.time]])!;
+  return {kind: "time", minutes: (((time + which.offset) % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES};
+}
+
+// The clock time On and Off share, when the schedule's times leave them
+// equal: it then never opens.
+function meetsAt(config: TimeWindowConfig): number | null {
+  if (!config.off || !usesSchedule(config)) return null;
+  const on = resolved(config, config.on);
+  const off = resolved(config, config.off);
+  return on.kind === "time" && off.kind === "time" && on.minutes === off.minutes ? on.minutes : null;
 }
 
 function inRange(config: TimeWindowConfig, month: number, day: number): boolean {
@@ -149,7 +204,7 @@ function inRange(config: TimeWindowConfig, month: number, day: number): boolean 
 
 // A boundary on the local date (year, month, day), or null on a day the sun
 // doesn't rise or set there.
-function boundaryOn(config: TimeWindowConfig, which: Boundary, year: number, month: number, day: number): Date | null {
+function boundaryOn(config: TimeWindowConfig, which: ClockBoundary | SunBoundary, year: number, month: number, day: number): Date | null {
   if (which.kind === "time") return localInstant({year, month: month + 1, day}, which.minutes);
   const date = new Date(year, month, day, 12);
   const sun = sunDay(config.place!, {year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate()});
@@ -159,8 +214,7 @@ function boundaryOn(config: TimeWindowConfig, which: Boundary, year: number, mon
 
 
 // Whether the Off of a window opening on a day is the next day's, as above.
-function closesNextDay(config: TimeWindowConfig, off: Boundary, opens: Date, sameDay: Date | null): boolean {
-  const {on} = config;
+function closesNextDay(on: ClockBoundary | SunBoundary, off: ClockBoundary | SunBoundary, opens: Date, sameDay: Date | null): boolean {
   if (on.kind === "time" && off.kind === "time") return off.minutes < on.minutes;
   if (off.kind === "time") return off.minutes < NOON;
   if (on.kind === "time") return off.kind === "sunrise" && on.minutes >= NOON;
@@ -173,13 +227,14 @@ function dayOf(config: TimeWindowConfig, year: number, month: number, day: numbe
   {opens: Date; closes: Date} | {missing: "sunrise" | "sunset"} | {opens: Date; closes: Date; shut: true} | null {
   const date = new Date(year, month, day, 12);
   if (!config.days.includes(date.getDay()) || !inRange(config, date.getMonth(), date.getDate())) return null;
-  const opens = boundaryOn(config, config.on, year, month, day);
+  const on = resolved(config, config.on);
+  const opens = boundaryOn(config, on, year, month, day);
   if (!opens) return {missing: config.on.kind as "sunrise" | "sunset"};
   // Start only: a moment, never open.
   if (!config.off) return {opens, closes: opens};
-  const off = config.off;
+  const off = resolved(config, config.off);
   const sameDay = boundaryOn(config, off, year, month, day);
-  const closes = closesNextDay(config, off, opens, sameDay) ? boundaryOn(config, off, year, month, day + 1) : sameDay;
+  const closes = closesNextDay(on, off, opens, sameDay) ? boundaryOn(config, off, year, month, day + 1) : sameDay;
   if (!closes) return {missing: off.kind as "sunrise" | "sunset"};
   // Two clock times on a clock-change day may meet: no window, as before.
   if (closes <= opens) return {opens, closes, shut: true};
@@ -192,18 +247,26 @@ function openingOn(config: TimeWindowConfig, year: number, month: number, day: n
   return window && "opens" in window && !("shut" in window) ? window : null;
 }
 
+// Its On on the local date of `now`, on a day it runs; else null.
+export function onToday(config: TimeWindowConfig, now: Date): Date | null {
+  return openingOn(config, now.getFullYear(), now.getMonth(), now.getDate())?.opens ?? null;
+}
+
 const clock = (date: Date) => formatClock(date.getHours() * 60 + date.getMinutes());
 const named = (which: Boundary) => which.kind === "time" ? "" : which.offset ? `${which.kind} ${which.offset > 0 ? "+" : "-"} ${Math.abs(which.offset)}` : which.kind;
 
-// Why a window with the sun doesn't open today, for its status: "no sunset
-// today", "closed today: sunset 21:21 is after 21:00".
-export function sunNote(config: TimeWindowConfig, now: Date): string | null {
+// Why a window with the sun, or the schedule's times, doesn't open, for its
+// status: "no sunset today", "closed today: sunset 21:21 is after 21:00", "On
+// and Off meet at 07:00".
+export function closedNote(config: TimeWindowConfig, now: Date): string | null {
+  const meets = meetsAt(config);
+  if (meets !== null) return `On and Off meet at ${formatClock(meets)}`;
   if (!config.place) return null;
   const window = dayOf(config, now.getFullYear(), now.getMonth(), now.getDate());
   if (!window) return null;
   if ("missing" in window) return `no ${window.missing} today`;
   if (!("shut" in window)) return null;
-  const [sun, other] = config.on.kind !== "time" ? [{which: config.on, at: window.opens}, window.closes] : [{which: config.off!, at: window.closes}, window.opens];
+  const [sun, other] = isSun(config.on) ? [{which: config.on, at: window.opens}, window.closes] : [{which: config.off!, at: window.closes}, window.opens];
   return `closed today: ${named(sun.which)} ${clock(sun.at)} is ${sun.which === config.on ? "after" : "before"} ${clock(other)}`;
 }
 
@@ -218,6 +281,8 @@ export interface WindowState {
 }
 
 export function windowAt(config: TimeWindowConfig, now: Date): WindowState {
+  // On and Off at the same time: it never opens, until the schedule changes.
+  if (meetsAt(config) !== null) return {open: false, next: null};
   const year = now.getFullYear();
   const month = now.getMonth();
   const date = now.getDate();

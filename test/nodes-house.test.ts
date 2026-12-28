@@ -195,6 +195,109 @@ test("a time window sending true or false: its state as the flows start, then ea
   assert.match(String(bad.errors.at(-1)), /On and Off times must differ/);
 });
 
+test("a time window at its house schedule's wake time follows each change at once: a change, not a start; nothing before the flows start, nothing once closed", async (t) => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: new Date(2026, 6, 1, 6, 0).getTime()});
+  const house = new (runtime(registerHouse).Constructor)({id: "house-window", name: "house", wakeTime: "07:00", bedTime: "23:00"}) as RuntimeNode & SharedSchedule;
+  const windowRuntime = runtime(registerTimeWindow);
+  // On start "nothing": a schedule change still sends, as it isn't a start.
+  const morning = new windowRuntime.Constructor({id: "morning-window", name: "morning", onKind: "schedule", onScheduleTime: "wake", offTime: "09:00",
+    houseSchedule: "house-window", days: "mon,tue,wed,thu,fri,sat,sun", onStart: "nothing"});
+  t.after(() => close(morning));
+  assert.deepEqual(morning.errors, []);
+  const payloads = () => (morning.sent as Array<{payload: unknown}>).map(({payload}) => payload);
+  const status = () => (morning.statuses.at(-1) as {text: string} | undefined)?.text;
+  // Before the flows start: the times change, nothing is sent.
+  house.change({kind: "schedule", wakeTime: "05:30"});
+  assert.deepEqual(payloads(), []);
+  windowRuntime.events.emit("flows:started");
+  assert.deepEqual(payloads(), [], "On start nothing, inside the window");
+  assert.equal(status(), "open until 09:00");
+  // While open, a wake time that puts now outside: it closes at once.
+  house.change({kind: "schedule", wakeTime: "06:30"});
+  assert.deepEqual(payloads(), [false]);
+  assert.equal(status(), "closed until 06:30");
+  // Before its On, the On moves: nothing now, the new time then.
+  house.change({kind: "schedule", wakeTime: "06:15"});
+  assert.deepEqual(payloads(), [false]);
+  t.mock.timers.tick(15 * 60_000);
+  assert.deepEqual(payloads(), [false, true]);
+  // Open, moved but still inside: nothing; then put now outside and back.
+  house.change({kind: "schedule", wakeTime: "06:00"});
+  assert.deepEqual(payloads(), [false, true]);
+  house.change({kind: "schedule", wakeTime: "08:00"});
+  house.change({kind: "schedule", wakeTime: "06:00"});
+  assert.deepEqual(payloads(), [false, true, false, true]);
+  t.mock.timers.tick(2 * 3_600_000 + 45 * 60_000);
+  assert.deepEqual(payloads(), [false, true, false, true, false], "closed at 09:00");
+  // The wake time meets the Off: it doesn't open, and says why.
+  house.change({kind: "schedule", wakeTime: "09:00"});
+  assert.equal(status(), "closed · On and Off meet at 09:00");
+  // Closed (redeployed or deleted): it no longer listens, even to a change that would open it.
+  await close(morning);
+  t.mock.timers.setTime(new Date(2026, 6, 2, 8, 0).getTime());
+  house.change({kind: "schedule", wakeTime: "07:00"});
+  assert.equal(payloads().length, 5);
+});
+
+test("a start-only time window at wake time: a start moved later on a day it has started doesn't start again; moved to before now, before that day's start, starts at once", (t) => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: new Date(2026, 6, 1, 6, 0).getTime()});
+  const house = new (runtime(registerHouse).Constructor)({id: "house-start", name: "house", wakeTime: "07:00", bedTime: "23:00"}) as RuntimeNode & SharedSchedule;
+  const windowRuntime = runtime(registerTimeWindow);
+  const end = new windowRuntime.Constructor({id: "bedtime-end", name: "end bedtime", mode: "start", onKind: "schedule", onScheduleTime: "wake",
+    houseSchedule: "house-start", days: "mon,tue,wed,thu,fri,sat,sun"});
+  t.after(() => close(end));
+  windowRuntime.events.emit("flows:started");
+  const starts = () => (end.sent as Array<{window: {at: string}}>).map(({window}) => window.at);
+  t.mock.timers.tick(3_600_000);
+  assert.deepEqual(starts(), [new Date(2026, 6, 1, 7, 0).toISOString()]);
+  // At 08:00 the wake time moves to 09:00: today's start is done, so tomorrow's.
+  t.mock.timers.tick(3_600_000);
+  house.change({kind: "schedule", wakeTime: "09:00"});
+  assert.match((end.statuses.at(-1) as {text: string}).text, /^next start 09:00 [A-Z][a-z]{2}$/, "tomorrow's");
+  t.mock.timers.tick(3_600_000);
+  assert.equal(starts().length, 1, "no second start today");
+  // Tomorrow at 08:00, before its 09:00 start, moved into the past (07:30): it starts now, once; the next is the day after at 07:30.
+  t.mock.timers.setTime(new Date(2026, 6, 2, 8, 0).getTime());
+  house.change({kind: "schedule", wakeTime: "07:30"});
+  assert.deepEqual(starts().slice(1), [new Date(2026, 6, 2, 8, 0).toISOString()]);
+  assert.match((end.statuses.at(-1) as {text: string}).text, /^next start 07:30 [A-Z][a-z]{2}$/);
+  t.mock.timers.tick(new Date(2026, 6, 3, 7, 30).getTime() - Date.now());
+  assert.deepEqual(starts().slice(2), [new Date(2026, 6, 3, 7, 30).toISOString()]);
+  // That day's start sent, moved earlier at 08:00: no second start.
+  t.mock.timers.tick(30 * 60_000);
+  house.change({kind: "schedule", wakeTime: "07:00"});
+  assert.equal(starts().length, 3);
+});
+
+test("a start-only time window's start missed to a restart isn't sent by a later schedule change", (t) => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: new Date(2026, 6, 1, 8, 0).getTime()});
+  const house = new (runtime(registerHouse).Constructor)({id: "house-restart", name: "house", wakeTime: "07:00", bedTime: "23:00"}) as RuntimeNode & SharedSchedule;
+  const windowRuntime = runtime(registerTimeWindow);
+  // Started at 08:00, after today's 07:00: nothing, as a restart never starts again.
+  const end = new windowRuntime.Constructor({id: "bedtime-end-restart", name: "end bedtime", mode: "start", onKind: "schedule", onScheduleTime: "wake",
+    houseSchedule: "house-restart", days: "mon,tue,wed,thu,fri,sat,sun"});
+  t.after(() => close(end));
+  windowRuntime.events.emit("flows:started");
+  assert.deepEqual(end.sent, []);
+  // Its 07:00 was already past: moving it to 06:30 doesn't send it now.
+  house.change({kind: "schedule", wakeTime: "06:30"});
+  assert.deepEqual(end.sent, []);
+});
+
+test("a time window at a house schedule time: without its schedule, or with one that isn't running, invalid; a clock-time window ignores a dead reference", (t) => {
+  const windowRuntime = runtime(registerTimeWindow);
+  const config = {name: "morning", onKind: "schedule", onScheduleTime: "wake", offTime: "09:00", days: "mon"};
+  const none = new windowRuntime.Constructor({...config, id: "window-no-schedule"});
+  t.after(() => close(none));
+  assert.match(String(none.errors.at(-1)), /choose its Schedule, a house schedule configuration node/);
+  const gone = new windowRuntime.Constructor({...config, id: "window-gone-schedule", houseSchedule: "deleted-schedule"});
+  t.after(() => close(gone));
+  assert.match(String(gone.errors.at(-1)), /its house schedule isn't running/);
+  const clock = new windowRuntime.Constructor({id: "window-clock-dead", onTime: "07:00", offTime: "09:00", days: "mon", houseSchedule: "deleted-schedule"});
+  t.after(() => close(clock));
+  assert.deepEqual(clock.errors, []);
+});
+
 test("house schedule: a redeploy without a context store goes back to its settings; with one, keeps a runtime change", () => {
   for (const [store, wakeTime] of [[{}, "07:00"], [STORE, "06:15"]] as const) {
     const houseRuntime = runtime(registerHouse, {}, store);

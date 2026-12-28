@@ -19,8 +19,15 @@
     function startOnly(self) { return value(self, "mode") === "start"; }
     function kind(self, which) {
       var v = value(self, which + "Kind");
-      return v === "sunrise" || v === "sunset" ? v : "time";
+      return v === "sunrise" || v === "sunset" || v === "schedule" ? v : "time";
     }
+    // The kinds each of On and Off uses: Off's only in a window.
+    function kinds(self) { return startOnly(self) ? [kind(self, "on")] : [kind(self, "on"), kind(self, "off")]; }
+    function uses(self, which) {
+      return kinds(self).some(function (k) { return which === "sun" ? k === "sunrise" || k === "sunset" : k === which; });
+    }
+    // The house schedule's times, by name.
+    var SCHEDULE_TIMES = ["wake", "bed"];
     function offset(v) {
       var text = String(v === undefined || v === null ? "" : v).trim();
       return text === "" || (/^[+-]?\d+$/.test(text) && Math.abs(Number(text)) <= 720);
@@ -29,7 +36,9 @@
       var k = kind(node, which);
       if (k === "time") return node[which + "Time"] || "";
       var minutes = Number(node[which + "Offset"] || 0);
-      return k + (minutes ? (minutes > 0 ? "+" : "") + minutes : "");
+      var time = node[which + "ScheduleTime"];
+      var name = k !== "schedule" ? k : SCHEDULE_TIMES.indexOf(time) >= 0 ? time : "schedule";
+      return name + (minutes ? (minutes > 0 ? "+" : "") + minutes : "");
     }
     // Both dates, or neither for all year.
     function dates(other) {
@@ -45,20 +54,23 @@
       defaults: {
         name: {value: ""},
         // Each of On and Off: a clock time (no default: the user's own), or
-        // sunrise or sunset with an offset in minutes, at its Location.
+        // sunrise or sunset with an offset in minutes, at its Location, or
+        // one of its house schedule's times (wake or bed) with an offset.
         onKind: {value: "time", validate: function (v) {
-          return (v === undefined || v === "time" || v === "sunrise" || v === "sunset") && (kind(this, "on") === "time" && (startOnly(this) || kind(this, "off") === "time") || !!value(this, "location"));
+          return (v === undefined || v === "time" || v === "sunrise" || v === "sunset" || v === "schedule") && (!uses(this, "sun") || !!value(this, "location"));
         }},
         onTime: {value: "", validate: function (v) { return kind(this, "on") !== "time" || clock(v); }},
+        onScheduleTime: {value: "wake", validate: function (v) { return kind(this, "on") !== "schedule" || SCHEDULE_TIMES.indexOf(v) >= 0; }},
         onOffset: {value: 0, validate: function (v) { return kind(this, "on") === "time" || offset(v); }},
         offKind: {value: "time", validate: function (v) {
           if (startOnly(this)) return true;
-          return (v === undefined || v === "time" || v === "sunrise" || v === "sunset") && (kind(this, "on") === "time" && kind(this, "off") === "time" || !!value(this, "location"));
+          return (v === undefined || v === "time" || v === "sunrise" || v === "sunset" || v === "schedule") && (!uses(this, "sun") || !!value(this, "location"));
         }},
         offTime: {value: "", validate: function (v) {
           if (startOnly(this) || kind(this, "off") !== "time") return true;
           return clock(v) && !(kind(this, "on") === "time" && String(v).trim() === String(value(this, "onTime") || "").trim());
         }},
+        offScheduleTime: {value: "bed", validate: function (v) { return startOnly(this) || kind(this, "off") !== "schedule" || SCHEDULE_TIMES.indexOf(v) >= 0; }},
         offOffset: {value: 0, validate: function (v) { return startOnly(this) || kind(this, "off") === "time" || offset(v); }},
         // compat: lasting-defaults
         // window: open from On to Off; start: one message at each On, no Off.
@@ -67,6 +79,14 @@
         // As the flows start: send its state, or nothing. Missing: state.
         onStart: {value: "state", validate: function (v) { return v === undefined || v === "state" || v === "nothing"; }},
         location: {value: "", type: "home-location", required: false},
+        // Its house schedule, for a schedule time: marked with its reason when
+        // none is chosen or it's gone (a check of (v, opt), as Node-RED shows
+        // only those messages). Not `required: false`: Node-RED then skips the
+        // check for an empty value.
+        houseSchedule: {value: "", type: "home-house-schedule", validate: function (v, opt) {
+          if (!uses(this, "schedule")) return true;
+          return (Boolean(v) && v !== "_ADD_" && Boolean(RED.nodes.node(v))) || "choose its Schedule, a house schedule, for a schedule time";
+        }},
         days: {value: "mon,tue,wed,thu,fri,sat,sun", validate: function (v) {
           var names = String(v || "").split(",").filter(Boolean);
           return names.length > 0 && names.every(function (day) { return DAYS.indexOf(day) >= 0; });
@@ -91,15 +111,20 @@
         if (!this.mode) $("#node-input-mode").val("window");
         if (!this.onStart) $("#node-input-onStart").val("state");
         if (!this.offKind) $("#node-input-offKind").val("time");
+        if (!this.onScheduleTime) $("#node-input-onScheduleTime").val("wake");
+        if (!this.offScheduleTime) $("#node-input-offScheduleTime").val("bed");
+        var self = this;
         function show() {
           ["on", "off"].forEach(function (which) {
-            var sun = $("#node-input-" + which + "Kind").val() !== "time";
-            $("#node-input-" + which + "Time").toggle(!sun);
-            $(".home-time-window-" + which + "-offset").toggle(sun);
+            var k = $("#node-input-" + which + "Kind").val();
+            $("#node-input-" + which + "Time").toggle(k === "time");
+            $("#node-input-" + which + "ScheduleTime").toggle(k === "schedule");
+            $(".home-time-window-" + which + "-offset").toggle(k !== "time");
           });
           var start = $("#node-input-mode").val() === "start";
           $(".home-time-window-off, .home-time-window-on-start").toggle(!start);
-          $(".home-time-window-location").toggle($("#node-input-onKind").val() !== "time" || (!start && $("#node-input-offKind").val() !== "time"));
+          $(".home-time-window-location").toggle(uses(self, "sun"));
+          $(".home-time-window-schedule").toggle(uses(self, "schedule"));
         }
         $("#node-input-onKind, #node-input-offKind, #node-input-mode").on("change", show);
         show();
@@ -117,15 +142,20 @@
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name" placeholder="time window"></div>
   <div class="form-row"><label for="node-input-mode">Mode</label><select id="node-input-mode">
     <option value="window">window: on at On, off at Off</option><option value="start">start only: one message at On</option></select></div>
-  <div class="form-row"><label for="node-input-onKind">On</label><select id="node-input-onKind" style="width: 120px;">
-      <option value="time">clock time</option><option value="sunrise">sunrise</option><option value="sunset">sunset</option></select>
+  <div class="form-row"><label for="node-input-onKind">On</label><select id="node-input-onKind" style="width: 140px;">
+      <option value="time">clock time</option><option value="sunrise">sunrise</option><option value="sunset">sunset</option>
+      <option value="schedule">house schedule</option></select>
     <input type="text" id="node-input-onTime" placeholder="16:00" style="width: 80px;">
+    <select id="node-input-onScheduleTime" style="width: 100px;"><option value="wake">wake time</option><option value="bed">bed time</option></select>
     <span class="home-time-window-on-offset"><input type="text" id="node-input-onOffset" placeholder="0" style="width: 60px;"> minutes</span></div>
-  <div class="form-row home-time-window-off"><label for="node-input-offKind">Off</label><select id="node-input-offKind" style="width: 120px;">
-      <option value="time">clock time</option><option value="sunrise">sunrise</option><option value="sunset">sunset</option></select>
+  <div class="form-row home-time-window-off"><label for="node-input-offKind">Off</label><select id="node-input-offKind" style="width: 140px;">
+      <option value="time">clock time</option><option value="sunrise">sunrise</option><option value="sunset">sunset</option>
+      <option value="schedule">house schedule</option></select>
     <input type="text" id="node-input-offTime" placeholder="23:30" style="width: 80px;">
+    <select id="node-input-offScheduleTime" style="width: 100px;"><option value="wake">wake time</option><option value="bed">bed time</option></select>
     <span class="home-time-window-off-offset"><input type="text" id="node-input-offOffset" placeholder="0" style="width: 60px;"> minutes</span></div>
   <div class="form-row home-time-window-location"><label for="node-input-location">Location</label><input type="text" id="node-input-location"></div>
+  <div class="form-row home-time-window-schedule"><label for="node-input-houseSchedule">Schedule</label><input type="text" id="node-input-houseSchedule"></div>
   <div class="form-row"><label>Days</label><input type="hidden" id="node-input-days">
     <span style="display: inline-flex; gap: 8px; flex-wrap: wrap;">
       <label style="width: auto;"><input type="checkbox" class="home-time-window-day" id="node-input-day-mon" style="width: auto;"> Mon</label>
@@ -144,25 +174,33 @@
     <option value="boolean">true or false (msg.payload)</option>
     <option value="scene">a scene's start and end (msg.scene)</option>
   </select></div>
-  <div class="form-tips">Local clock times, or sunrise or sunset with minutes after (or, negative, before) at its
-    Location. An Off earlier than the On closes the next morning; with the sun, a clock Off before 12:00 does. Leave From and To
+  <div class="form-tips">Local clock times, sunrise or sunset at its Location, or its Schedule's wake or bed time, each
+    with minutes after (or, negative, before). A schedule time follows the schedule as it changes, and counts as a clock
+    time. An Off earlier than the On closes the next morning; with the sun, a clock Off before 12:00 does. Leave From and To
     empty for all year; To before From runs across the year end.</div>
 </script>
 
 <script type="text/html" data-help-name="home-house-time-window">
-  <p>A daily window of clock times, or of sunrise or sunset with an offset: it sends as the window opens and as it closes. Christmas lights from 16:00 to
-    01:00 between 1 Dec and 6 Jan, say, or garden lighting every evening.</p>
+  <p>A daily window of clock times, of sunrise or sunset, or of the house schedule's wake or bed time: it sends as the
+    window opens and as it closes. Christmas lights from 16:00 to 01:00 between 1 Dec and 6 Jan, say, garden lighting
+    every evening, or a start at wake time.</p>
   <h3>Settings</h3>
   <dl class="message-properties">
     <dt>On, Off</dt>
-    <dd>Each a local clock time, 24-hour (<code>HH:MM</code>), or sunrise or sunset with an offset in minutes, after it
-      or, negative, before it (-720 to 720): on at sunset + 20, off at sunrise - 10. Two clock times: an Off earlier than
+    <dd>Each a local clock time, 24-hour (<code>HH:MM</code>); sunrise or sunset; or a <b>house schedule</b> time,
+      wake time or bed time. The sun and schedule times take an offset in minutes, after it or, negative, before it
+      (-720 to 720): on at sunset + 20, off at sunrise - 10, a start at wake - 15. Two clock times: an Off earlier than
       the On closes the next day. With the sun, a clock Off before 12:00 is after midnight and from 12:00 the same
       evening; a day whose Off would come before its On (sunset to 21:00 in June) doesn't open, and its status says
       why.</dd>
     <dt>Location</dt>
     <dd>A home location configuration node, required with sunrise or sunset: where the sun is worked out. A day with
       no sunrise or sunset there (near the poles) doesn't open, and its status says <code>no sunset today</code>.</dd>
+    <dt>Schedule</dt>
+    <dd>A house schedule configuration node, required with a house schedule time. Its time plus the offset, wrapped
+      to 24 hours, counts as a clock time: bed time to wake time closes the next morning, and bed time + 120 at 23:00
+      is 01:00, on the day of that 01:00. If the schedule's times leave On and Off at the same time, it doesn't open,
+      and its status says <code>On and Off meet at 07:00</code>.</dd>
     <dt>Days</dt>
     <dd>The days it opens on; every day by default. An overnight window that opens on Saturday closes on Sunday.</dd>
     <dt>From, To <span class="property-type">day and month</span></dt>
@@ -199,6 +237,12 @@
     spring happens an hour later; one in the hour repeated in autumn, at its first occurrence. Each happens once. It
     waits for its next change on one timer, worked out again at each, so it never drifts. Its status says what's next:
     <code>open until 01:00</code>, <code>closed until 16:00 Fri</code>, <code>closed until 1 Dec</code>.</p>
+  <p>With a house schedule time, it follows the schedule's times as they change. A change from Home Assistant (the
+    schedule's Wake time or Bed time) applies at once: if it puts now inside the window, it opens then; outside, it
+    closes then; otherwise only its next change moves. That is a change, not a start, so <b>On start</b> doesn't
+    apply. In start only, a start still to come today that a change moves to now or earlier starts at once, as it's
+    that time already; one moved later on a day it has already started doesn't start again that day. Deploying
+    the schedule with new settings restarts the window instead, as the flows starting: <b>On start</b> applies then.</p>
   <p>A scene ends itself after its <b>Safety timer</b>: set it longer than the window, or to 0, when a time window
     starts it.</p>
 </script>
