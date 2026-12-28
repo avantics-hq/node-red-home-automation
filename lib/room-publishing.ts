@@ -7,9 +7,11 @@
 // topics moved to the circadian lighting policy in 6.0.
 
 import {DEFAULT_DISCOVERY_PREFIX, type IdScheme} from "./ha-discovery";
+import type {TraceEntry} from "./bounded-trace";
 import {
   createRoomState,
   transitionRoom,
+  type LightingEvent,
   type RoomConfig,
   type RoomMessage,
   type RoomOutput,
@@ -20,6 +22,8 @@ import {
   roomAvailabilityTopic,
   roomControlTopic,
   roomDiscovery,
+  roomLightDiscovery,
+  roomLightTopic,
   type RoomDiscoveryConfig
 } from "./room-lighting-discovery";
 import {areaId} from "./topic-names";
@@ -41,6 +45,9 @@ export interface RoomPublishingConfig {
   // means on, as before these settings existed.
   publishState?: boolean;
   discovery?: boolean;
+  // A light entity for each light and one for the room, whose taps are
+  // requests to the room: with its state published. Unset means off.
+  lightEntities?: boolean;
 }
 
 type PublishingRoomConfig = RoomConfig & RoomPublishingConfig;
@@ -57,12 +64,50 @@ function discoveryConfig(config: PublishingRoomConfig): RoomDiscoveryConfig {
 // does after a change. The discovery entries count whenever the room has an
 // area, as they are published or cleared at each start.
 export function roomRetainedTopics(config: PublishingRoomConfig): string[] {
-  const topics = areaId(config.area) ? roomDiscovery(discoveryConfig(config), targetIds(config)).map(({topic}) => topic) : [];
+  const topics = areaId(config.area) ? allDiscovery(config).map(({topic}) => topic) : [];
   if (roomPublishesState(config)) {
     topics.push(roomAvailabilityTopic(config));
     topics.push(...config.targets.map((target) => roomControlTopic(config, target.id)));
   }
+  if (roomPublishesLights(config)) topics.push(...lightStateTopics(config));
   return topics;
+}
+
+// Whether it has light entities: with its state published and the setting on.
+export function roomPublishesLights(config: PublishSettings & {lightEntities?: boolean}): boolean {
+  return roomPublishesState(config) && config.lightEntities === true;
+}
+
+function lightStateTopics(config: PublishingRoomConfig): string[] {
+  return [...config.targets.map((target) => roomLightTopic(config, target.id, "state")), roomLightTopic(config, null, "state")];
+}
+
+// The set topics its light entities send on, while it has them.
+export function roomLightSetTopics(config: PublishingRoomConfig): string[] {
+  return roomPublishesLights(config)
+    ? [...config.targets.map((target) => roomLightTopic(config, target.id, "set")), roomLightTopic(config, null, "set")]
+    : [];
+}
+
+// Its control sensors, then its light entities.
+function allDiscovery(config: PublishingRoomConfig) {
+  return [...roomDiscovery(discoveryConfig(config), targetIds(config)), ...roomLightDiscovery(discoveryConfig(config), targetIds(config))];
+}
+
+// A tap on a light entity: ON or OFF on a light's set topic, or the room's,
+// as a person's intent (as a wall switch sends) for that light or all of
+// them. Anything else: not used, with why.
+export function roomLightRequest(config: PublishingRoomConfig, topic: string, payload: string, requestId: string):
+  {event: LightingEvent} | {traces: TraceEntry[]} {
+  const state = payload.trim().toUpperCase();
+  const target = topic === roomLightTopic(config, null, "set")
+    ? null
+    : config.targets.find((entry) => roomLightTopic(config, entry.id, "set") === topic)?.id;
+  if (target === undefined || (state !== "ON" && state !== "OFF")) {
+    return {traces: [{event: "set", outcome: "ignored", reason: target === undefined ? "unknown-set-topic" : "not-on-or-off",
+      details: {topic, payload: payload.slice(0, 64)}}]};
+  }
+  return {event: {kind: "intent", state, person: true, source: "home-assistant", requestId, ...(target === null ? {} : {targets: [target]})}};
 }
 
 // Whether the room publishes its control states and availability under its
@@ -79,11 +124,17 @@ export function roomPublishesDiscovery(config: PublishSettings): boolean {
 // 6.0, cleared at every start: the circadian lighting policy publishes its
 // own, and no 6.0 node publishes these, so clearing them is always safe.
 // Each light's control sensor, or with discovery switched off, empty
-// retained entries that remove them.
+// retained entries that remove them; the same for its light entities, also
+// removed while Home Assistant lights are off, so switching them off removes
+// them with nothing recorded (a redeploy without a context store).
 function roomDiscoveryOutputs(config: PublishingRoomConfig): RoomOutput[] {
   if (areaId(config.area) === "") return [];
-  return roomDiscovery(discoveryConfig(config), targetIds(config))
-    .map((entry) => (roomPublishesDiscovery(config) ? entry : {topic: entry.topic, payload: "", retain: true}));
+  const clear = (entry: RoomOutput): RoomOutput => ({topic: entry.topic, payload: "", retain: true});
+  const lights = roomPublishesDiscovery(config) && roomPublishesLights(config);
+  return [
+    ...roomDiscovery(discoveryConfig(config), targetIds(config)).map((entry) => (roomPublishesDiscovery(config) ? entry : clear(entry))),
+    ...roomLightDiscovery(discoveryConfig(config), targetIds(config)).map((entry) => (lights ? entry : clear(entry)))
+  ];
 }
 
 // What the room publishes as the flows start and as it stops: its old
@@ -110,7 +161,26 @@ export function roomAnnouncement(config: PublishingRoomConfig, saved: Partial<Ro
   const state = createRoomState(config, saved);
   return [
     ...roomStartupOutputs(config),
-    ...(roomPublishesState(config) ? config.targets.map((target) => controlMessage(config, state, target.id)) : [])
+    ...(roomPublishesState(config) ? config.targets.map((target) => controlMessage(config, state, target.id)) : []),
+    ...lightStates(config, state, null)
+  ];
+}
+
+// Its light entities' states: each light ON or OFF as it last reported, and
+// the room ON while any is on. All of them, or (with `before`) those that
+// changed; a light it has no reading for has none.
+function lightStates(config: PublishingRoomConfig, state: RoomState, before: RoomState | null): RoomOutput[] {
+  if (!roomPublishesLights(config)) return [];
+  const on = (from: RoomState, id: string) => from.observed[id]?.on;
+  const room = (from: RoomState) => {
+    const known = config.targets.map((target) => on(from, target.id)).filter((value) => value !== undefined);
+    return known.length ? known.some(Boolean) : undefined;
+  };
+  const message = (targetId: string | null, value: boolean | undefined, was: boolean | undefined): RoomOutput[] =>
+    value === undefined || (before && value === was) ? [] : [{topic: roomLightTopic(config, targetId, "state"), payload: value ? "ON" : "OFF", retain: true}];
+  return [
+    ...config.targets.flatMap((target) => message(target.id, on(state, target.id), before ? on(before, target.id) : undefined)),
+    ...message(null, room(state), before ? room(before) : undefined)
   ];
 }
 
@@ -150,8 +220,9 @@ export function publishRoom(
       .filter((target) => kind === "startup" || result.controlChanged.includes(target.id))
       .map((target) => controlMessage(config, result.state, target.id))
     : [];
+  const lights = roomPublishesLights(config) ? lightStates(config, result.state, kind === "startup" ? null : createRoomState(config, saved)) : [];
   return {
     ...result,
-    outputs: [...before, ...result.outputs, ...controls]
+    outputs: [...before, ...result.outputs, ...controls, ...lights]
   };
 }

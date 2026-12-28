@@ -21,7 +21,7 @@ import {
   UNKNOWN_LIGHT_FIELDS
 } from "../lib/room-controller";
 import {isLightReading} from "../lib/light-contract";
-import {publishRoom, roomAnnouncement, roomRetainedTopics, roomStartingOutputs, roomStoppingOutputs, type RoomPublishingConfig} from "../lib/room-publishing";
+import {publishRoom, roomAnnouncement, roomLightRequest, roomLightSetTopics, roomRetainedTopics, roomStartingOutputs, roomStoppingOutputs, type RoomPublishingConfig} from "../lib/room-publishing";
 import {invalidConfig, objectField, onInput, optionalArea, runReducer, type Send} from "./adapter";
 import {deadlineTimer} from "./deadline-timer";
 import {requestMessages} from "./request-messages";
@@ -42,6 +42,9 @@ interface RoomControllerConfig extends NodeDef {
   broker?: string;
   publishState?: boolean | string;
   discovery?: boolean | string;
+  // A light entity for each light and one for the room in Home Assistant,
+  // whose taps are requests to the room. Not set: off.
+  homeAssistantLights?: boolean | string;
   displayName?: string;
   discoveryPrefix?: string;
   targets?: string;
@@ -115,6 +118,7 @@ const registerRoomController: NodeInitializer = (RED) => {
         discoveryPrefix: discoveryPrefixSetting(config.discoveryPrefix),
         publishState,
         discovery,
+        lightEntities: publishState && (config.homeAssistantLights === true || config.homeAssistantLights === "true"),
         targets: parseTargets(config.targets),
         initialTransitionSeconds: numberSetting(config.initialTransitionSeconds, "initial transition", 1)
       };
@@ -134,6 +138,8 @@ const registerRoomController: NodeInitializer = (RED) => {
     // deleted. Without one: the same through output 1, from the flows start
     // and the startup message.
     let homeAssistant: HomeAssistantDiscovery | null = null;
+    // Home Assistant's taps, numbered for their request IDs.
+    let haRequests = 0;
     if (broker) {
       homeAssistant = homeAssistantDiscovery(RED, node, brokerLink(broker, node.id, (error) => node.error(error)), {
         retainedTopics: () => roomRetainedTopics(controllerConfig),
@@ -142,7 +148,15 @@ const registerRoomController: NodeInitializer = (RED) => {
         statusTopic: controllerConfig.discovery ? controllerConfig.discoveryPrefix + "/status" : null,
         // Each connect runs its startup, as a Status node's "connected" did:
         // its announcement, and each light asked for a reading.
-        onConnected: () => process({lighting: {kind: "startup"}}, node.send.bind(node))
+        onConnected: () => process({lighting: {kind: "startup"}}, node.send.bind(node)),
+        // A tap on a light entity: a person's request, as a wall switch's
+        // press, answered on the Answers output.
+        setTopics: roomLightSetTopics(controllerConfig),
+        onSet: (message) => {
+          const tap = roomLightRequest(controllerConfig, message.topic, message.payload, `ha-${Date.now()}-${++haRequests}`);
+          if ("event" in tap) process({lighting: tap.event}, node.send.bind(node));
+          else runReducer(node, trace, (state: unknown) => ({state, traces: tap.traces}));
+        }
       }, trace);
     }
 

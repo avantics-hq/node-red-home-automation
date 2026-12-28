@@ -200,6 +200,10 @@ test("startup publishes stable discovery and state messages", () => {
   ]);
   assert.ok(result.outputs.slice(0, 2).every(({retain}) => retain));
   assert.deepEqual(result.outputs.slice(2), [
+    // Its light entities cleared, as Home Assistant lights are off.
+    {topic: "homeassistant/light/kitchen_cooking_light/config", payload: "", retain: true},
+    {topic: "homeassistant/light/kitchen_dining_light/config", payload: "", retain: true},
+    {topic: "homeassistant/light/kitchen_lights/config", payload: "", retain: true},
     {topic: "home/kitchen/lighting/availability", payload: "online", retain: true},
     {topic: "home/kitchen/lighting/cooking/control", payload: {state: "in-control", owner: null}, retain: true},
     {topic: "home/kitchen/lighting/dining/control", payload: {state: "in-control", owner: null}, retain: true}
@@ -853,7 +857,7 @@ test("publish settings: state and discovery each switch on and off, and unset me
   // Discovery needs the state: with state off, nothing named after the area
   // is published, and every entry is cleared.
   const off = startupTopics({publishState: false, discovery: true});
-  assert.deepEqual(off.map(([, payload]) => payload), ["", ""], "every entry cleared");
+  assert.deepEqual(off.map(([, payload]) => payload), ["", "", "", "", ""], "every entry cleared: two control sensors, three lights");
   assert.deepEqual(startupTopics({publishState: false, discovery: false}), off);
 });
 

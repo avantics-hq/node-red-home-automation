@@ -450,9 +450,10 @@ test("ID schemes: a saved node keeps its area-named entities; a new node names t
   assert.ok(topics.includes("homeassistant/select/nrha_c9_theatre_activity/config"), topics.join());
 });
 
-// The circadian entries a room published before 6.0, cleared at its every
-// start: not a test of what it clears after a change.
-const PRE_6_CIRCADIAN = /(circadian_lighting|_sleep|_wake_time|_bed_time)\/config$/;
+// The circadian entries a room published before 6.0, and its light entities
+// while its Home Assistant lights are off, cleared at its every start: not a
+// test of what it clears after a change.
+const CLEARED_AT_EVERY_START = /(circadian_lighting|_sleep|_wake_time|_bed_time)\/config$|\/light\/[^/]+\/config$/;
 
 test("ID schemes: after an area change, a node clears the retained topics it no longer publishes", async (t) => {
   const targets = "[{\"id\":\"main\"}]";
@@ -460,7 +461,7 @@ test("ID schemes: after an area change, a node clears the retained topics it no 
     const room = runtime(registerRoom, {}, STORE).Constructor;
     const {config, broker} = withBroker({id: "r1", targets, homeAssistant: "discovery", idScheme});
     const cleared = (from: number) => mqttOut(broker, from)
-      .filter(({topic, payload}) => payload === "" && !PRE_6_CIRCADIAN.test(topic)).map(({topic, payload}) => [topic, payload]);
+      .filter(({topic, payload}) => payload === "" && !CLEARED_AT_EVERY_START.test(topic)).map(({topic, payload}) => [topic, payload]);
     const first = new room({...config, area: "hall"});
     broker.connect();
     await close(first);
@@ -576,13 +577,15 @@ test("ID schemes: after a redeploy that changes the area, the old topics are cle
     ["home/hall/lighting/availability", ""],
     ["home/hall/lighting/main/control", ""],
     ["homeassistant/sensor/nrha_r5_main_control/config", "entry"],
+    ["homeassistant/light/nrha_r5_main_light/config", ""],
+    ["homeassistant/light/nrha_r5_lights/config", ""],
     ["home/den/lighting/availability", "online"],
     ["home/den/lighting/main/control", "entry"]
   ]);
   // A startup message then clears nothing more.
   from = broker.published.length;
   await receive(renamed, {lighting: {kind: "startup"}});
-  assert.deepEqual(mqttOut(broker, from).filter(({topic, payload}) => payload === "" && !PRE_6_CIRCADIAN.test(topic)), [], "settled: no clears");
+  assert.deepEqual(mqttOut(broker, from).filter(({topic, payload}) => payload === "" && !CLEARED_AT_EVERY_START.test(topic)), [], "settled: no clears");
 
   const contractRuntime = runtime(registerTheatreStateContract, {}, STORE);
   const contractBroker = withBroker({id: "c5", area: "lounge", activities: "[\"off\"]"});
@@ -615,6 +618,8 @@ test("entity cleanup: a deleted node clears what it published; a disabled or red
   roomRuntime.flowNodeIds.delete("r1");
   assert.deepEqual((await stopped(deleted, broker, true)).map(({topic, payload, retain}) => [topic, payload, retain]), [
     ["homeassistant/sensor/nrha_r1_main_control/config", "", true],
+    ["homeassistant/light/nrha_r1_main_light/config", "", true],
+    ["homeassistant/light/nrha_r1_lights/config", "", true],
     ["home/hall/lighting/availability", "", true],
     ["home/hall/lighting/main/control", "", true]
   ]);
@@ -902,9 +907,12 @@ test("room with a broker: publishes itself, announcing on every connect; no publ
   roomRuntime.events.emit("flows:started");
   assert.deepEqual(node.sent, [], "nothing on output 1 as the flows start");
   broker.connect();
-  // As at the startup message: its own entities, then every control state.
+  // As at the startup message: its own entities (its light entities cleared,
+  // as Home Assistant lights are off), then every control state.
   assert.deepEqual(broker.published.map(({topic, payload}) => [topic, payload === "" ? "" : "set"]), [
     ["homeassistant/sensor/nrha_room-broker_main_control/config", "set"],
+    ["homeassistant/light/nrha_room-broker_main_light/config", ""],
+    ["homeassistant/light/nrha_room-broker_lights/config", ""],
     ["home/hall/lighting/availability", "set"],
     ["home/hall/lighting/main/control", "set"]
   ]);
@@ -1463,5 +1471,118 @@ test("8.0 keeps the lasting defaults: a node saved without a numeric setting it 
     const node = new (runtime(register).Constructor)(config);
     assert.deepEqual(node.errors, [], label);
     void close(node);
+  }
+});
+
+// What a broker keeps retained, from what it was given: an empty payload clears.
+function kept(broker: ReturnType<typeof withBroker>["broker"]): Map<string, string> {
+  const topics = new Map<string, string>();
+  for (const {topic, payload, retain} of broker.published) {
+    if (!retain) continue;
+    if (payload === "") topics.delete(topic);
+    else topics.set(topic, payload);
+  }
+  return topics;
+}
+
+test("Home Assistant lights on a room: its entities announced, a tap a person's request answered with an ha- ID, its state followed; off, nothing but empty clears", async (t) => {
+  const targets = "[{\"id\":\"cooking\"},{\"id\":\"dining\"}]";
+  const roomRuntime = runtime(registerRoom);
+  const {config, broker} = withBroker({id: "rl1", idScheme: "node", targets, area: "kitchen", homeAssistant: "discovery", homeAssistantLights: true});
+  const room = new roomRuntime.Constructor(config);
+  t.after(() => close(room));
+  assert.deepEqual(room.errors, []);
+  broker.connect();
+  await settle();
+  const entries = mqttOut(broker).filter(({topic, payload}) => topic.startsWith("homeassistant/light/") && payload !== "");
+  assert.deepEqual(entries.map(({topic, retain}) => [topic, retain]), [
+    ["homeassistant/light/nrha_rl1_cooking_light/config", true], ["homeassistant/light/nrha_rl1_dining_light/config", true],
+    ["homeassistant/light/nrha_rl1_lights/config", true]]);
+  for (const topic of ["home/kitchen/lighting/cooking/set", "home/kitchen/lighting/dining/set", "home/kitchen/lighting/set"]) {
+    assert.ok(broker.subscriptions.has(topic), topic);
+  }
+  const answers = () => (room.sent as Array<Array<unknown>>).flatMap((outputs) => [outputs[2]].flat().filter(Boolean))
+    .map((message) => (message as {answer: {requestId: string; outcome: string}}).answer);
+  // Its light commands, not the readings it asks for at its startup.
+  const commands = () => (room.sent as Array<Array<unknown>>).flatMap((outputs) => [outputs[0]].flat().filter(Boolean))
+    .map((message) => (message as {light: {kind: string; target: string; state: string; source: string}}).light)
+    .filter(({kind}) => kind === "command");
+
+  // A tap on a light: a person's command for that light, from Home Assistant, answered.
+  broker.deliver("home/kitchen/lighting/cooking/set", "ON");
+  assert.deepEqual(commands().map(({target, state, source}) => [target, state, source]), [["cooking", "ON", "home-assistant"]]);
+  assert.match(answers()[0]!.requestId, /^ha-\d+-1$/);
+  assert.equal(answers()[0]!.outcome, "accepted");
+  // Its light reports ON, showing that command: done, and the light and the room show ON.
+  let from = broker.published.length;
+  const replies = await receive<Array<unknown>>(room, {light: {kind: "observed", target: "cooking", on: true, fields: ["state"], showsLast: true,
+    id: (commands()[0] as unknown as {id: string}).id, observedAt: new Date().toISOString()}});
+  const done = replies.flatMap((outputs) => [outputs[2]].flat().filter(Boolean)).map((message) => (message as {answer: {requestId: string; outcome: string}}).answer);
+  assert.deepEqual(done.map(({requestId, outcome}) => [requestId, outcome]), [[answers()[0]!.requestId, "done"]]);
+  assert.deepEqual(mqttOut(broker, from).filter(({topic}) => topic.endsWith("/state")).map(({topic, payload, retain}) => [topic, payload, retain]),
+    [["home/kitchen/lighting/cooking/state", "ON", true], ["home/kitchen/lighting/state", "ON", true]]);
+  // A tap on the room's light, OFF: both lights, its own request ID.
+  broker.deliver("home/kitchen/lighting/set", "OFF");
+  assert.deepEqual(commands().slice(1).map(({target, state}) => [target, state]), [["cooking", "OFF"], ["dining", "OFF"]]);
+  assert.match(answers().at(-1)!.requestId, /^ha-\d+-2$/);
+  // A retained set (replayed on a reconnect) is never a tap.
+  const sent = room.sent.length;
+  broker.deliver("home/kitchen/lighting/set", "ON", true);
+  assert.equal(room.sent.length, sent);
+
+  // Off (not set), with discovery: its light entries only as empty clears, nothing retained, no set topics.
+  const {config: offConfig, broker: offBroker} = withBroker({id: "rl2", idScheme: "node", targets, area: "pantry", homeAssistant: "discovery"});
+  const off = new roomRuntime.Constructor(offConfig);
+  t.after(() => close(off));
+  offBroker.connect();
+  await settle();
+  const lights = mqttOut(offBroker).filter(({topic}) => topic.startsWith("homeassistant/light/") || /\/lighting\/(\w+\/)?(state|set)$/.test(topic));
+  assert.ok(lights.length > 0 && lights.every(({topic, payload, retain}) => topic.startsWith("homeassistant/light/") && payload === "" && retain), JSON.stringify(lights));
+  assert.ok(![...offBroker.subscriptions.keys()].some((topic) => topic.endsWith("/set")));
+  assert.deepEqual([...kept(offBroker).keys()].filter((topic) => topic.startsWith("homeassistant/light/") || /\/(state|set)$/.test(topic)), [], "nothing kept");
+});
+
+test("Home Assistant lights switched off: a redeploy without a context store removes them; a deleted room clears its light entities and states", async () => {
+  const targets = "[{\"id\":\"main\"}]";
+  const roomRuntime = runtime(registerRoom);
+  const {config, broker} = withBroker({id: "rl3", targets, area: "hall", homeAssistant: "discovery", homeAssistantLights: true});
+  broker.connect();
+  const on = new roomRuntime.Constructor(config);
+  await settle();
+  await receive(on, {light: {kind: "observed", target: "main", on: true, fields: ["state"], observedAt: new Date().toISOString()}});
+  assert.ok(kept(broker).has("homeassistant/light/hall_main_light/config"));
+  assert.equal(kept(broker).get("home/hall/lighting/state"), "ON");
+  // Redeployed with the option off, and no context store: its record is gone, and still the entities go.
+  await close(on);
+  const off = new roomRuntime.Constructor({...config, homeAssistantLights: false});
+  broker.connect();
+  await settle();
+  assert.equal(kept(broker).get("homeassistant/light/hall_main_light/config"), undefined);
+  assert.equal(kept(broker).get("homeassistant/light/hall_lights/config"), undefined);
+  await close(off);
+  // With a context store, a target removed takes its light and state with it.
+  const storedRuntime = runtime(registerRoom, {}, STORE);
+  const stored = withBroker({id: "rl4", idScheme: "node", targets: "[{\"id\":\"main\"},{\"id\":\"lamp\"}]", area: "den", homeAssistant: "discovery", homeAssistantLights: true});
+  stored.broker.connect();
+  const both = new storedRuntime.Constructor(stored.config);
+  await settle();
+  await receive(both, {light: {kind: "observed", target: "lamp", on: true, fields: ["state"], observedAt: new Date().toISOString()}});
+  assert.equal(kept(stored.broker).get("home/den/lighting/lamp/state"), "ON");
+  await close(both);
+  const one = new storedRuntime.Constructor({...stored.config, targets: "[{\"id\":\"main\"}]"});
+  await settle();
+  assert.ok(!kept(stored.broker).has("homeassistant/light/nrha_rl4_lamp_light/config"));
+  assert.ok(!kept(stored.broker).has("home/den/lighting/lamp/state"));
+  assert.ok(kept(stored.broker).has("homeassistant/light/nrha_rl4_main_light/config"));
+  await close(one);
+  // Deleted with them on: every entry and state cleared.
+  const again = new roomRuntime.Constructor(config);
+  broker.connect();
+  await settle();
+  await receive(again, {light: {kind: "observed", target: "main", on: true, fields: ["state"], observedAt: new Date().toISOString()}});
+  roomRuntime.flowNodeIds.delete("rl3");
+  const cleared = (await stopped(again, broker, true)).filter(({payload}) => payload === "").map(({topic}) => topic);
+  for (const topic of ["homeassistant/light/hall_main_light/config", "homeassistant/light/hall_lights/config", "home/hall/lighting/main/state", "home/hall/lighting/state"]) {
+    assert.ok(cleared.includes(topic), topic);
   }
 });

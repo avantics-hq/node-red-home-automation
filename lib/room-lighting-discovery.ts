@@ -1,7 +1,9 @@
 "use strict";
 
 // The room controller's Home Assistant view: its availability, and a sensor
-// for each light's control state (in-control, overridden or manual). Its
+// for each light's control state (in-control, overridden or manual). With
+// Home Assistant lights on, a light entity for each light and one for the
+// whole room, on and off only, whose taps are requests to the room. Its
 // circadian, sleep, wake and bed entities moved to the circadian lighting
 // policy in 6.0 (circadian-publishing.ts).
 
@@ -31,6 +33,12 @@ export function roomAvailabilityMessage(place: TopicPlace, online: boolean): Dis
 // A light's control state: in-control, overridden or manual.
 export function roomControlTopic(place: TopicPlace, targetId: string): string {
   return roomTopic(place, "lighting/" + targetId + "/control");
+}
+
+// A light entity's state (ON or OFF) and set topics: a light's, or with no
+// target, the whole room's.
+export function roomLightTopic(place: TopicPlace, targetId: string | null, name: "state" | "set"): string {
+  return roomTopic(place, "lighting/" + (targetId === null ? "" : targetId + "/") + name);
 }
 
 export interface RoomDiscoveryConfig extends DiscoveryOwner {
@@ -71,4 +79,32 @@ export function roomDiscovery(config: RoomDiscoveryConfig, targetIds: string[]):
       retain: true
     };
   });
+}
+
+// The light entities: one for each light, then the room's. On and off only,
+// in Home Assistant's default schema (payloads ON and OFF). A light's
+// control state is its attributes, from its control topic.
+export function roomLightDiscovery(config: RoomDiscoveryConfig, targetIds: string[]): DiscoveryMessage[] {
+  const entity = (targetId: string | null) => {
+    const ids = discoveryEntity(config, "light", targetId === null ? "lights" : targetId + "_light");
+    return {
+      topic: ids.topic,
+      payload: {
+        name: config.displayName + (targetId === null ? " lights" : " " + targetId + " light"),
+        unique_id: ids.uniqueId,
+        default_entity_id: ids.defaultEntityId,
+        command_topic: roomLightTopic(config, targetId, "set"),
+        state_topic: roomLightTopic(config, targetId, "state"),
+        ...(targetId === null ? {} : {
+          json_attributes_topic: roomControlTopic(config, targetId),
+          json_attributes_template: "{{ {'control': value_json.state, 'owner': value_json.owner} | tojson }}"
+        }),
+        availability_topic: roomAvailabilityTopic(config),
+        device: roomDevice(config),
+        origin: DISCOVERY_ORIGIN
+      },
+      retain: true
+    };
+  };
+  return [...targetIds.map(entity), entity(null)];
 }

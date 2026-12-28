@@ -48,6 +48,10 @@
 <p>Each <a href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub Release</a> also attaches the package tarball and its SHA-256 checksum, which <strong>Manage palette → Install → Upload module</strong> accepts.</p>
 </section>
 <section id="v11"><h2>Version 11</h2>
+<h3>Next: 11.2</h3>
+<ul>
+<li><strong>Added: room lights in Home Assistant.</strong> A room lighting controller can offer a light in Home Assistant for each of its lights and one for the whole room, on and off only, with its new <strong>Lights</strong> setting (off unless ticked). A tap is a person’s request to the room, as a wall switch’s press, answered on its Answers output; the room’s light is on while any of its lights is. Hide Zigbee2MQTT’s own entities for those lights in Home Assistant. With it off and discovery on, each start now also publishes an empty retained entry for each of those lights, so switching it off removes them even with nothing recorded; nothing is kept and no entity appears.</li>
+</ul>
 <h3>11.1.0: time windows at the house’s wake and bed times</h3>
 <ul>
 <li><strong>Added: a time window at the house schedule’s wake or bed time.</strong> On and Off can each be a <strong>house schedule</strong> time, wake or bed, with an offset in minutes, from the schedule chosen in its new <strong>Schedule</strong> setting. It counts as a clock time and follows the schedule as it changes: a change from Home Assistant opens or closes the window at once, and a start-only window starts once a day however its time moves. Saved windows work as before.</li>
