@@ -24,11 +24,10 @@
         // before this setting, read from discovery, kept with no row.
         homeAssistant: {value: null},
         // Node-RED's MQTT broker node, through which it publishes and reads its
-        // set topics itself. It always publishes: without one it runs without publishing (7.0, E1),
-        // with no red triangle; its tip and status say so. The editor offers
-        // the first broker when the dialog is opened and saved, not when the
-        // node is dropped.
-        broker: {value: "", type: "mqtt-broker", required: false},
+        // set topics itself: the schedule's MQTT side is what it is for, so
+        // the editor marks it without one. The editor offers the first broker
+        // when the dialog is opened and saved, not when the node is dropped.
+        broker: {value: "", type: "mqtt-broker", required: true, label: "Broker"},
         discovery: {value: true},
         /* include: discovery-prefix-setting */,
         // How Home Assistant IDs are named; this node has no older entities,
@@ -93,7 +92,7 @@
     broker connects, reconnects included, and each time Home Assistant comes back (<code>online</code> on
     <code>&lt;prefix&gt;/status</code>), so its entities come back by themselves.
     Each connect also runs its startup message.
-    It always publishes: without a Broker it keeps running but publishes nothing and reads no set topics, and warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status.
+    It always publishes, so the editor marks it without a Broker; left so, it keeps running but publishes nothing and reads no set topics, and warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status.
     Opening and saving the node offers the first broker in your flows.</p>
   <h3>By wire</h3>
   <p>Send it <code>msg.lighting = {kind: "schedule", wakeTime, bedTime}</code>: a flow's input is the package's own messages, and its MQTT topics are its Broker's. A set topic sent by wire (as from an MQTT in node) isn't acted on: the node warns once per deploy, naming the message to send, and shows <code>topic by wire not used</code> on its status. Its Broker reads the topic itself; remove the MQTT in node. A Status node's message isn't acted on either, as the node runs its startup as its Broker connects: it warns once per deploy and shows <code>Status node not used</code>. Remove the Status node.</p>

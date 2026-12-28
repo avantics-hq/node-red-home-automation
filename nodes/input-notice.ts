@@ -12,11 +12,9 @@
 import type {Node, NodeStatus} from "node-red";
 import {appendTrace, type TraceMetadata} from "../lib/bounded-trace";
 
-// What a node that talks MQTT says when it has no Broker, which 7.0 requires
-// (the inventory's D12-D14): once per deploy, in the log and on its status.
-// 7.0: the reason a node that talks MQTT without a Broker is an invalid
-// configuration.
-export const NO_BROKER_REQUIRED = "choose its MQTT broker: 7.0 requires one for nodes that talk MQTT";
+// The reason a node that talks MQTT without a Broker is an invalid
+// configuration: in the log and on its status.
+export const NO_BROKER_REQUIRED = "choose its MQTT broker: a node that talks MQTT needs one";
 // 7.0 (E1): a logic node set to publish without a Broker keeps running its
 // job, publishing nothing, and says so: once in the log, and on its status.
 export const NOT_PUBLISHING = "not-publishing";

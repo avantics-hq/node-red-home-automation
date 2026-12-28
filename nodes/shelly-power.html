@@ -8,7 +8,7 @@
       // Node-RED's MQTT broker node, through which it subscribes to its
       // device's topics. The editor offers the first broker when the dialog is
       // opened and saved.
-      broker: {value: "", type: "mqtt-broker", required: true},
+      broker: {value: "", type: "mqtt-broker", required: true, label: "Broker"},
       // No default: it names the user's own device.
       topicPrefix: {value: "", required: true, validate: function (v) {
         var prefix = String(v || "").trim().replace(/^\/+|\/+$/g, "");

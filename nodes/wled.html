@@ -7,7 +7,7 @@
       // Node-RED's MQTT broker node, through which it subscribes to WLED's
       // topics and publishes its commands. The editor offers the first broker
       // when the dialog is opened and saved.
-      broker: {value: "", type: "mqtt-broker", required: true},
+      broker: {value: "", type: "mqtt-broker", required: true, label: "Broker"},
       // No default: it names the user's own device.
       deviceTopic: {value: "", required: true, validate: function (v) {
         var topic = String(v || "").trim().replace(/^\/+|\/+$/g, "");

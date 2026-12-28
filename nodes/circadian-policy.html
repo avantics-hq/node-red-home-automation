@@ -32,12 +32,7 @@
         initialSleep: {value: false},
         // Publish: off, state or discovery; off until chosen.
         homeAssistant: {value: "off"},
-        // Node-RED's MQTT broker node, through which it publishes and reads its set
-        // topics itself. Without one, with Publish on, it runs without
-        // publishing (7.0, E1), with no red triangle: its tip and status say so.
-        // The editor offers the first broker when the dialog is opened and
-        // saved, not when the node is dropped.
-        broker: {value: "", type: "mqtt-broker", required: false},
+        /* include: broker-setting */,
         /* include: discovery-prefix-setting */,
         // A new node, so its Home Assistant entities are named after it.
         idScheme: {value: "node"}
@@ -174,7 +169,7 @@
     broker connects, reconnects included, and each time Home Assistant comes back (<code>online</code> on
     <code>&lt;prefix&gt;/status</code>), so its entities come back by themselves.
     Its style, and a house schedule's times, go out as the flows start, so they never wait on MQTT: a connect only announces.
-    A node set to publish without a Broker keeps running its job but publishes nothing and reads no set topics: it warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status. With Publish set to
+    The editor marks a node set to publish without a Broker; left so, it keeps running its job but publishes nothing and reads no set topics: it warns once per deploy and shows <code>not publishing: choose a Broker</code> on its status. With Publish set to
     <i>Don't publish</i> it talks no MQTT and needs none.
     Opening and saving the node offers the first broker in your flows.</p>
   <h3>By wire</h3>
