@@ -9,7 +9,7 @@
       // Node-RED's MQTT broker node, through which it subscribes to its device's
       // topics and publishes on them itself. The editor offers the first broker
       // when the dialog is opened and saved, not when the node is dropped.
-      broker: {value: "", type: "mqtt-broker", required: false, validate: function (v) {
+      broker: {value: "", type: "mqtt-broker", required: false, validate: function (v, opt) {
         return (Boolean(v) && v !== "_ADD_") ? true : "choose a broker: 7.0 requires one";
       }},
       // The room's id for this light: no default, it names the user's own.
