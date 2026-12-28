@@ -1,0 +1,415 @@
+<script type="text/javascript">
+  (function () {
+    // What each controller takes as a request (lib/request-actions), as
+    // Node-RED serves it from this package's resources folder: by node type,
+    // its label and actions, each with its arguments and where a controller
+    // node's own settings give their choices. Until it has loaded, the
+    // checks that need it wait, and run again once it has.
+    var actions = null;
+    var loaded = [];
+    function withActions(then) { if (actions) then(); else loaded.push(then); }
+    if (typeof $.getJSON === "function") {
+      $.getJSON("resources/@avantics/node-red-home-automation/request-actions.json").then(function (data) {
+        actions = data;
+        loaded.splice(0).forEach(function (then) { then(); });
+        checkAgain(true);
+      });
+    }
+    // Every request node checked again: what its output reaches changes with
+    // wires and with the nodes they reach, which the editor doesn't check it
+    // for. Once the actions have loaded, its label too.
+    var pending = null;
+    var relabel = false;
+    function checkAgain(labels) {
+      relabel = relabel || labels === true;
+      if (pending !== null) return;
+      pending = setTimeout(function () {
+        pending = null;
+        RED.nodes.eachNode(function (node) {
+          if (node.type !== "home-request") return;
+          if (relabel) node.dirty = true;
+          RED.editor.validateNode(node);
+        });
+        RED.view.redraw(relabel);
+        relabel = false;
+      }, 0);
+    }
+    if (RED.events && typeof RED.events.on === "function") {
+      ["links:add", "links:remove", "nodes:change", "nodes:remove"].forEach(function (event) { RED.events.on(event, checkAgain); });
+    }
+
+    function nodeName(node) { return (RED.utils && RED.utils.getNodeLabel ? RED.utils.getNodeLabel(node, node.type) : node.name) || node.type; }
+    function names(nodes) { return nodes.map(nodeName).join(", "); }
+
+    // Where its output leads: through any node on the wire (a switch for a
+    // condition, say) and across link out and link in pairs, to the first
+    // controller a request goes to on each path. A path it can't follow is
+    // said, not guessed: a dynamic link call, a subflow, a link out that
+    // returns. Another request node (or a routine) ends a path: what leaves
+    // it is its own.
+    function reached(node) {
+      var found = [];
+      var unchecked = [];
+      var seen = {};
+      var queue = RED.nodes.filterLinks({source: node}).map(function (link) { return link.target; });
+      var follow = function (ids) { (ids || []).forEach(function (id) { queue.push(RED.nodes.node(id)); }); };
+      while (queue.length && Object.keys(seen).length < 200) {
+        var next = queue.shift();
+        if (!next || seen[next.id]) continue;
+        seen[next.id] = true;
+        // A disabled node passes nothing on.
+        if (next.d) continue;
+        if (actions[next.type]) {
+          found.push(next);
+        } else if (next.type === "link out") {
+          if (next.mode === "return") unchecked.push("a link out that returns"); else follow(next.links);
+        } else if (next.type === "link call") {
+          if (next.linkType === "dynamic") unchecked.push("a dynamic link call"); else follow(next.links);
+        } else if (/^subflow:/.test(next.type)) {
+          unchecked.push("a subflow");
+        } else if (next.type !== "home-request" && next.type !== "home-routine") {
+          RED.nodes.filterLinks({source: next}).forEach(function (link) { queue.push(link.target); });
+        }
+      }
+      return {found: found, unchecked: unchecked.filter(function (what, index) { return unchecked.indexOf(what) === index; })};
+    }
+    // What its wire reaches, once that can be known: null until the actions
+    // have loaded, or where the canvas can't be read.
+    function wiring(node) { return actions && RED.nodes.filterLinks ? reached(node) : null; }
+    function ofKind(node, type) {
+      var found = wiring(node);
+      return found ? found.found.filter(function (other) { return other.type === type; }) : [];
+    }
+    function kinds(found) {
+      return found.map(function (other) { return other.type; }).filter(function (type, index, all) { return all.indexOf(type) === index; });
+    }
+
+    // An argument's choices on one controller node, read as the data says (a
+    // list of names, an object's keys, a list of ids); null: none it can read.
+    function nodeChoices(argument, target) {
+      var value = target[argument.choicesFrom.setting];
+      try { if (typeof value === "string") value = JSON.parse(value); } catch (e) { return null; }
+      var read = argument.choicesFrom.read;
+      var list = read === "keys" ? (value && typeof value === "object" && !Array.isArray(value) ? Object.keys(value) : null)
+        : Array.isArray(value) ? value.map(function (entry) { return read === "ids" ? entry && entry.id : entry; }) : null;
+      return list && list.filter(function (name) { return typeof name === "string" && name; });
+    }
+    // The choices every controller it reaches has: a light one room lacks
+    // isn't offered for all of them.
+    function choicesFor(argument, nodes) {
+      if (argument.choices) return argument.choices.slice();
+      if (!argument.choicesFrom) return [];
+      var lists = nodes.map(function (target) { return nodeChoices(argument, target); }).filter(function (list) { return list !== null; });
+      if (!lists.length) return [];
+      return lists[0].filter(function (name) { return lists.every(function (list) { return list.indexOf(name) >= 0; }); });
+    }
+    // The controllers it reaches that don't have this choice.
+    function lacking(argument, value, nodes) {
+      return nodes.filter(function (target) {
+        var list = nodeChoices(argument, target);
+        return list !== null && list.indexOf(value) < 0;
+      });
+    }
+    // The controllers it reaches that can't take an action, such as a cover
+    // that only opens and closes.
+    function cannot(action, nodes) {
+      var not = action.notWhen;
+      return not ? nodes.filter(function (target) { return String(target[not.setting]) === not.equals; }) : [];
+    }
+
+    function argumentProblems(argument, value, nodes) {
+      var name = argument.label.replace(/ \(.*\)$/, "");
+      if (value === undefined || value === "") return argument.required ? [argument.label + " is needed"] : [];
+      if (argument.type === "number") {
+        if (typeof value !== "number" || !isFinite(value)) return [argument.label + " must be a number"];
+        if (argument.min !== undefined && value < argument.min) return [argument.label + " must be at least " + argument.min];
+        if (argument.max !== undefined && value > argument.max) return [argument.label + " must be at most " + argument.max];
+      } else if (argument.type === "boolean") {
+        if (typeof value !== "boolean") return [argument.label + " must be on or off"];
+      } else if (argument.type === "time") {
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(value))) return [argument.label + " must be a time, HH:MM"];
+      } else if (argument.type === "choice" || argument.type === "choices") {
+        var values = argument.type === "choices" ? value : [value];
+        if (!Array.isArray(values)) return [argument.label + " must be a list"];
+        return values.map(function (entry) {
+          if (argument.choices) return argument.choices.indexOf(entry) < 0 ? entry + " isn't a choice for " + name : null;
+          var without = argument.choicesFrom ? lacking(argument, entry, nodes) : [];
+          return without.length ? entry + " isn't a choice for " + name + " on " + names(without) : null;
+        }).filter(Boolean);
+      } else if (typeof value !== "string") {
+        return [argument.label + " must be text"];
+      }
+      return [];
+    }
+
+    function chosenAction(node) {
+      var kind = actions && actions[node.controller];
+      return kind ? kind.actions.filter(function (entry) { return entry.id === node.action; })[0] || null : null;
+    }
+
+    RED.nodes.registerType("home-request", {
+      category: "home house",
+      color: "#ffd27f",
+      defaults: {
+        name: {value: ""},
+        // The kind of controller its output reaches, by node type: filled in
+        // from its wire. It must reach one of that kind, and no other kind.
+        // Each check takes (v, opt): Node-RED shows a check's message only then.
+        controller: {value: "", validate: function (v, opt) {
+          if (!actions) return true;
+          var kind = actions[v];
+          if (!kind) return "choose its controller";
+          var found = wiring(this);
+          if (!found) return true;
+          if (!found.found.length) return found.unchecked.length ? true : "isn't wired to a " + kind.label;
+          var reachedKinds = kinds(found.found);
+          if (reachedKinds.length > 1) {
+            return "reaches more than one kind of controller: " + found.found.map(function (other) { return nodeName(other) + " (" + actions[other.type].label + ")"; }).join(", ");
+          }
+          if (reachedKinds[0] !== v) return "is wired to " + names(found.found) + ", a " + actions[reachedKinds[0]].label + ", not a " + kind.label;
+          return true;
+        }},
+        // One of that controller's actions, which every controller it reaches can take.
+        action: {value: "", validate: function (v, opt) {
+          var kind = actions && actions[this.controller];
+          if (!kind) return true;
+          var action = kind.actions.filter(function (entry) { return entry.id === v; })[0];
+          if (!action) return v ? "a " + kind.label + " has no action " + v : "choose an action";
+          var without = cannot(action, ofKind(this, this.controller));
+          return without.length ? names(without) + " can't " + action.label : true;
+        }},
+        // The action's settings, by name, each as the action takes it, and
+        // each choice one every controller it reaches has.
+        args: {value: {}, validate: function (v, opt) {
+          var action = chosenAction(this);
+          if (!action) return true;
+          var args = v && typeof v === "object" ? v : {};
+          var nodes = ofKind(this, this.controller);
+          var problems = [];
+          action.arguments.forEach(function (argument) { problems = problems.concat(argumentProblems(argument, args[argument.name], nodes)); });
+          return problems.length ? problems : true;
+        }}
+      },
+      inputs: 1,
+      outputs: 1,
+      outputLabels: ["the request, to its controller"],
+      icon: "font-awesome/fa-paper-plane",
+      // Its name, or what it asks.
+      label: function () {
+        if (this.name) return this.name;
+        var action = chosenAction(this);
+        if (!action) return "request";
+        var args = this.args || {};
+        var shown = action.arguments.filter(function (argument) { return argument.required && args[argument.name] !== undefined; }).map(function (argument) {
+          var value = args[argument.name];
+          return Array.isArray(value) ? value.join(", ") : typeof value === "boolean" ? (value ? "on" : "off") : String(value);
+        });
+        return [actions[this.controller].label + ": " + action.label].concat(shown).join(" ");
+      },
+      paletteLabel: "request",
+      oneditprepare: function () {
+        var node = this;
+        var controllerSelect = $("#node-input-controller");
+        var actionSelect = $("#node-input-action");
+        var holder = $("#home-request-arguments");
+        var reachedText = $("#home-request-reached");
+        // The settings as they stand, kept across a change of action.
+        var args = $.extend({}, node.args && typeof node.args === "object" ? node.args : {});
+
+        // One field per argument, holding its value.
+        function argumentField(argument, value, choices) {
+          var line = $("<div class=\"form-row\">");
+          $("<label style=\"width: 45%\">").text(argument.label).appendTo(line);
+          var field;
+          if (argument.type === "boolean") {
+            field = $("<input type=\"checkbox\" style=\"width: auto; vertical-align: top\">").prop("checked", value === true);
+          } else if (argument.type === "choices" && choices.length) {
+            field = $("<span>");
+            choices.concat(Array.isArray(value) ? value.filter(function (entry) { return choices.indexOf(entry) < 0; }) : []).forEach(function (choice) {
+              var box = $("<label style=\"width: auto; margin-right: 10px\">");
+              $("<input type=\"checkbox\" style=\"width: auto; vertical-align: top\">").val(choice)
+                .prop("checked", Array.isArray(value) && value.indexOf(choice) >= 0).appendTo(box);
+              box.append(document.createTextNode(" " + choice)).appendTo(field);
+            });
+          } else if (argument.type === "choice" && choices.length) {
+            field = $("<select style=\"width: 50%\">");
+            if (!argument.required) $("<option>").val("").text("—").appendTo(field);
+            choices.concat(value !== undefined && choices.indexOf(value) < 0 ? [value] : []).forEach(function (choice) {
+              $("<option>").val(choice).text(choice).appendTo(field);
+            });
+            field.val(value === undefined ? (argument.required ? choices[0] : "") : value);
+          } else {
+            var kind = argument.type === "number" ? "number" : argument.type === "time" ? "time" : "text";
+            field = $("<input style=\"width: 50%\">").attr("type", kind);
+            if (argument.min !== undefined) field.attr("min", argument.min);
+            if (argument.max !== undefined) field.attr("max", argument.max);
+            if (argument.type === "choices") field.attr("placeholder", "comma-separated");
+            else if (argument.choicesFrom) field.attr("placeholder", "wire it to its controller to list them");
+            field.val(value === undefined ? "" : Array.isArray(value) ? value.join(", ") : value);
+          }
+          field.addClass("home-request-argument").attr("data-name", argument.name).attr("data-type", argument.type).appendTo(line);
+          return line;
+        }
+        function readArguments(action) {
+          var read = {};
+          holder.find(".home-request-argument").each(function () {
+            var field = $(this);
+            var name = field.attr("data-name");
+            var type = field.attr("data-type");
+            var argument = action.arguments.filter(function (entry) { return entry.name === name; })[0];
+            var value;
+            if (type === "boolean") value = field.prop("checked") ? true : argument.required ? false : undefined;
+            else if (field.is("span")) value = field.find("input:checked").map(function () { return $(this).val(); }).get();
+            else value = field.val();
+            if (type === "number") value = value === "" || value === null ? undefined : Number(value);
+            else if (type === "choices" && typeof value === "string") value = value.split(",").map(function (part) { return part.trim(); }).filter(Boolean);
+            if (Array.isArray(value) && !value.length) value = undefined;
+            if (value !== undefined && value !== "") read[name] = value;
+          });
+          return read;
+        }
+        function shownAction() {
+          var kind = actions && actions[controllerSelect.val()];
+          return kind ? kind.actions.filter(function (entry) { return entry.id === actionSelect.val(); })[0] || null : null;
+        }
+        // The arguments as the fields hold them for the action they were
+        // made for, kept for the next action.
+        function keep(actionId) {
+          var kind = actions && actions[controllerSelect.val()];
+          var action = kind ? kind.actions.filter(function (entry) { return entry.id === actionId; })[0] : null;
+          if (action) args = $.extend(args, readArguments(action));
+        }
+
+        function fillArguments() {
+          holder.empty();
+          var action = shownAction();
+          if (!action) return;
+          var nodes = ofKind(node, controllerSelect.val());
+          action.arguments.forEach(function (argument) { holder.append(argumentField(argument, args[argument.name], choicesFor(argument, nodes))); });
+        }
+        function fillActions(chosen) {
+          actionSelect.empty();
+          var kind = actions && actions[controllerSelect.val()];
+          if (!kind) { holder.empty(); return; }
+          var nodes = ofKind(node, controllerSelect.val());
+          var offered = kind.actions.filter(function (action) { return !cannot(action, nodes).length || action.id === chosen; });
+          offered.forEach(function (action) { $("<option>").val(action.id).text(action.label).appendTo(actionSelect); });
+          actionSelect.val(offered.some(function (action) { return action.id === chosen; }) ? chosen : offered.length ? offered[0].id : "");
+          fillArguments();
+        }
+        function showReached() {
+          var found = wiring(node);
+          if (!found) { reachedText.text(""); return; }
+          var text = found.found.length ? "→ " + names(found.found) : "not wired to a controller yet: its choices come from the controllers its output reaches";
+          if (found.unchecked.length) text += " · not checked past " + found.unchecked.join(", ");
+          reachedText.text(text);
+        }
+
+        // Until the actions have loaded, the saved choices stand, so a save
+        // before then keeps them.
+        [[controllerSelect, node.controller], [actionSelect, node.action]].forEach(function (pair) {
+          if (pair[1]) $("<option>").val(pair[1]).text(pair[1]).appendTo(pair[0].empty());
+          pair[0].val(pair[1] || "");
+        });
+        holder.data("home-request-read", readArguments);
+        withActions(function () {
+          controllerSelect.empty();
+          $("<option>").val("").text("controller…").appendTo(controllerSelect);
+          Object.keys(actions).forEach(function (type) { $("<option>").val(type).text(actions[type].label).appendTo(controllerSelect); });
+          var found = wiring(node);
+          var wired = found ? kinds(found.found) : [];
+          // Filled in from the wire when it reaches one kind.
+          var chosen = wired.length === 1 ? wired[0] : node.controller;
+          if (chosen && !actions[chosen]) $("<option>").val(chosen).text(chosen).appendTo(controllerSelect);
+          controllerSelect.val(chosen || "");
+          showReached();
+          fillActions(node.action);
+          // The editor triggers change on every field as the dialog opens:
+          // only a different choice starts over.
+          var shown = {controller: controllerSelect.val(), action: actionSelect.val()};
+          controllerSelect.on("change", function () {
+            if (controllerSelect.val() === shown.controller) return;
+            shown.controller = controllerSelect.val();
+            args = {};
+            fillActions(null);
+            shown.action = actionSelect.val();
+          });
+          actionSelect.on("change", function () {
+            if (actionSelect.val() === shown.action) return;
+            keep(shown.action);
+            shown.action = actionSelect.val();
+            fillArguments();
+          });
+        });
+      },
+      oneditsave: function () {
+        var kind = actions && actions[$("#node-input-controller").val()];
+        var action = kind ? kind.actions.filter(function (entry) { return entry.id === $("#node-input-action").val(); })[0] : null;
+        // As the fields hold them: only the chosen action's.
+        var read = $("#home-request-arguments").data("home-request-read");
+        if (action && read) this.args = read(action);
+      }
+    });
+  })();
+</script>
+
+<script type="text/html" data-template-name="home-request">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name" placeholder="Every light off, for example"></div>
+  <div class="form-row"><label for="node-input-controller">Controller</label><select id="node-input-controller" style="width: 70%"></select></div>
+  <div class="form-row"><label></label><span id="home-request-reached" style="opacity: 0.8"></span></div>
+  <div class="form-row"><label for="node-input-action">Action</label><select id="node-input-action" style="width: 70%"></select></div>
+  <div id="home-request-arguments"></div>
+  <div class="form-tips">Wire its output to the controllers it asks, directly, through a switch node for a condition, or through link nodes. Every one must be of its kind, and each choice must be one every one of them has.</div>
+</script>
+
+<script type="text/html" data-help-name="home-request">
+  <p>One request to a controller, such as <i>every light off, as a person</i> to a room, or <i>off</i> to the
+    theatre. Each message it gets sends the request once, on that message, and that is all: it doesn't wait for an
+    answer, hold anything or keep anything. Each controller its output reaches carries out, answers and holds the
+    request as it always does.</p>
+  <h3>Wiring</h3>
+  <p>Wire its output to every controller it asks: directly, through a <b>switch</b> node for a condition, or
+    through <b>link out</b> and <b>link in</b> nodes to another tab. One request wired to nine rooms asks all nine.
+    The editor follows the wire to the first controller on each path, fills in <b>Controller</b> from what it
+    finds, and marks:</p>
+  <ul>
+    <li>a request that reaches no controller, or controllers of more than one kind;</li>
+    <li>an action one of them can't take, such as a position for a cover that only opens and closes;</li>
+    <li>a setting that is missing or out of range, and a choice (a light, a preset, an activity) that one of
+      them doesn't have.</li>
+  </ul>
+  <p>A path it can't follow, through a subflow, a dynamic link call or a link out that returns, isn't
+    checked, and the dialog says so.</p>
+  <h3>Inputs</h3>
+  <dl class="message-properties">
+    <dt>any message</dt>
+    <dd>Sends the request, on this message.</dd>
+    <dt class="optional">routine.runId <span class="property-type">string</span></dt>
+    <dd>The run it belongs to, as a routine sets it: the request's ID is
+      <code>&lt;run ID&gt;.&lt;name&gt;.&lt;number&gt;</code>, the number being one no other request sent since
+      Node-RED started has. Without one, the message's own ID (<code>_msgid</code>) is the run's. The name is
+      shortened if the whole would pass 128 characters. One that can't name a request isn't sent, and is
+      said.</dd>
+  </dl>
+  <h3>Outputs</h3>
+  <dl class="message-properties">
+    <dt>the message it got</dt>
+    <dd>With the request set on it, as the controller takes it: a room's <code>msg.lighting</code>, a scene's
+      <code>msg.scene</code>, a cover's <code>msg.payload</code> and <code>msg.coverRequestId</code>. Its
+      <code>payload</code> and <code>topic</code> are cleared unless the request sets them; everything else, such
+      as <code>msg.routine</code> or a link call's return, stays, so the controller's final answer comes back on
+      it.</dd>
+  </dl>
+  <h3>Settings</h3>
+  <dl class="message-properties">
+    <dt>Name</dt><dd>Optional. It names its requests within a run, as in topics: <i>Every light off</i> is
+      <code>every_light_off</code>. Without one, the node's ID does.</dd>
+    <dt>Controller</dt><dd>The kind of controller it asks, filled in from what its output reaches.</dd>
+    <dt>Action</dt><dd>One of that controller's requests, and its settings. Choices such as a room's lights, a
+      cover's presets or the theatre's activities are those every controller it reaches has. A room's <i>As a
+      person's change</i> reaches lights a scene or activity holds.</dd>
+  </dl>
+  <h3>Status</h3>
+  <p>What it asks, such as <b>room lighting: set lights OFF</b>, before it has sent one, then the last it sent:
+    <b>sent 22:41 · good_night-1766870400000-1.every_light_off.7</b>.</p>
+</script>

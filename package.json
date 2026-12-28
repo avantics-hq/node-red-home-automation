@@ -103,6 +103,7 @@
       "home-device-awair-element": "dist/nodes/awair-element.js",
       "home-house-heating": "dist/nodes/heating.js",
       "home-house-hot-water": "dist/nodes/hot-water.js",
+      "home-request": "dist/nodes/request.js",
       "home-routine": "dist/nodes/routine.js",
       "home-alerts-device-health-policy": "dist/nodes/device-health-policy.js",
       "home-alerts-hub": "dist/nodes/alert-hub.js",

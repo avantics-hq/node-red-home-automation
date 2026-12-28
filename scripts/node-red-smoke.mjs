@@ -76,6 +76,7 @@ try {
   if (!failure) failure = await checkBrokerRequired();
   if (!failure) failure = await checkBrokerLink();
   if (!failure) failure = await checkLinkCall();
+  if (!failure) failure = await checkRequestCall();
   if (!failure) failure = await checkRoutineReport();
 } catch (error) {
   failure = error instanceof Error ? error.message : String(error);
@@ -298,6 +299,43 @@ async function checkLinkCall() {
   return problems.length ? `link call: ${problems.join("; ")}` : null;
 }
 
+// A request node behind a link call: the link call's message, with the
+// request set on it, reaches a scene, whose final answer comes back to the
+// link call on that same message, named after the message's own ID and the
+// node's name, with what the caller put on it still there.
+async function checkRequestCall() {
+  const tab = {id: "smoke0request0tab", type: "tab", label: "request node"};
+  const node = (id, type, wires, settings = {}) => ({id, type, z: tab.id, wires, ...settings});
+  const flows = [tab,
+    node("smoke0request0call", "link call", [["smoke0request0sink"]], {links: ["smoke0request0in"], linkType: "static", timeout: "1"}),
+    node("smoke0request0in", "link in", [["smoke0request0request"]], {links: []}),
+    node("smoke0request0request", "home-request", [["smoke0request0scene"]], {name: "Smoke start", controller: "home-lighting-scene", action: "start", args: {}}),
+    node("smoke0request0scene", "home-lighting-scene", [[], [], ["smoke0request0switch"], []], {name: "Smoke request", area: "", safetyHours: 0, homeAssistant: "off",
+      broker: "", lights: "[{\"area\":\"smoke\",\"target\":\"main\",\"state\":\"ON\"}]"}),
+    node("smoke0request0switch", "switch", [["smoke0request0out"]], {property: "_linkSource", propertyType: "msg", rules: [{t: "nnull"}], checkall: "true", outputs: 1}),
+    node("smoke0request0out", "link out", [], {mode: "return", links: []}),
+    node("smoke0request0sink", "debug", [], {active: false, tosidebar: false, console: false, complete: "true"})];
+  const returned = [];
+  RED.hooks.add("onReceive.smokeRequest", (event) => { if (event.destination.id === "smoke0request0sink") returned.push(event.msg); });
+  const problems = [];
+  try {
+    await RED.runtime.flows.setFlows({flows: {flows}, deploymentType: "full"});
+    await new Promise((done) => setTimeout(done, 200));
+    RED.nodes.getNode("smoke0request0call").receive({payload: "go", mine: "kept"});
+    await new Promise((done) => setTimeout(done, 300));
+    const got = returned.map((msg) => ({requestId: msg.answer?.requestId, outcome: msg.answer?.outcome, mine: msg.mine, msgid: msg._msgid}));
+    console.log(JSON.stringify({requestCall: got}));
+    const [answer] = got;
+    if (got.length !== 1) problems.push(`the link call got ${got.length} messages back`);
+    else if (answer.outcome !== "done" || answer.mine !== "kept" || !answer.requestId?.startsWith(`${answer.msgid}.smoke_start.`)) problems.push(`the link call got back ${JSON.stringify(answer)}`);
+  } catch (error) {
+    problems.push(error instanceof Error ? error.message : String(error));
+  } finally {
+    RED.hooks.remove("onReceive.smokeRequest");
+  }
+  return problems.length ? `request node: ${problems.join("; ")}` : null;
+}
+
 // A routine with Report answers on, its requests going to a scene and a
 // cover, whose answers outputs go through a switch to a link out set to
 // return: each final answer comes back to the routine through Node-RED's own
@@ -343,5 +381,5 @@ if (failure) {
   console.error(`Node-RED smoke failed: ${failure}`);
   process.exit(1);
 }
-console.log(`Node-RED smoke passed: ${expected.length} node sets loaded, example flows deployed, a Broker required for device nodes and noted on a room, the broker link pinned, a link call answered, a routine's report returned.`);
+console.log(`Node-RED smoke passed: ${expected.length} node sets loaded, example flows deployed, a Broker required for device nodes and noted on a room, the broker link pinned, a link call answered, a request node's answer returned, a routine's report returned.`);
 process.exit(0);
