@@ -2,8 +2,8 @@
 
 // A request action: one request a controller takes from a flow, described for
 // the editor (its arguments, and where a target node's own settings give their
-// choices) and built as that controller's own input message. A routine sends
-// these; the controllers themselves don't use them.
+// choices) and built as that controller's own input message. A request node
+// sends these; the controllers themselves don't use them.
 
 // What an action needs, by name, as a step gives it. Absent: not given.
 export type ActionArgs = Readonly<Record<string, unknown>>;

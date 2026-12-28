@@ -145,7 +145,7 @@ reference page; each group has an example flow to import.
 - [heating](https://avantics-hq.github.io/node-red-home-automation/node-heating.html): the heating from a heating receiver, read-only, with when it last reported in Home Assistant.
 - [hot water](https://avantics-hq.github.io/node-red-home-automation/node-hot-water.html): the hot water from a heating receiver, the same way.
 - [request](https://avantics-hq.github.io/node-red-home-automation/node-request.html): one request to a controller, such as every light off, wired to the controllers it asks and checked against them in the editor.
-- [routine](https://avantics-hq.github.io/node-red-home-automation/node-routine.html): a named list of requests, such as Good night, sent once each time it runs.
+- [routine](https://avantics-hq.github.io/node-red-home-automation/node-routine.html): a named start for a one-off action, such as Good night: it names each run for the request nodes after it, with a Run button and Last run in Home Assistant.
 ## Works with
 
 [Zigbee2MQTT](https://www.zigbee2mqtt.io) lights, covers, buttons, sensors and

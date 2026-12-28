@@ -1,165 +1,7 @@
 <script type="text/javascript">
   (function () {
-    // What each controller takes from a routine (lib/request-actions), as
-    // Node-RED serves it from this package's resources folder: by node type,
-    // its label and actions, each with its arguments and where a target
-    // node's own settings give their choices. Until it has loaded, the
-    // checks that need it wait, and run again once it has.
-    var actions = null;
-    var loaded = [];
-    function withActions(then) { if (actions) then(); else loaded.push(then); }
-    if (typeof $.getJSON === "function") {
-      $.getJSON("resources/@avantics/node-red-home-automation/request-actions.json").then(function (data) {
-        actions = data;
-        loaded.splice(0).forEach(function (then) { then(); });
-        checkAgain();
-      });
-    }
-    // Every routine checked again: what its outputs reach changes with wires
-    // and with the nodes they reach, which the editor doesn't check it for.
-    var pending = null;
-    function checkAgain() {
-      if (pending !== null) return;
-      pending = setTimeout(function () {
-        pending = null;
-        RED.nodes.eachNode(function (node) { if (node.type === "home-routine") RED.editor.validateNode(node); });
-        RED.view.redraw();
-      }, 0);
-    }
-    if (RED.events && typeof RED.events.on === "function") {
-      ["links:add", "links:remove", "nodes:change", "nodes:remove"].forEach(function (event) { RED.events.on(event, checkAgain); });
-    }
-
     // A name as topics and Home Assistant IDs read it (lib/topic-names.ts areaId).
     function topicName(v) { return String(v || "").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^[_-]+|[_-]+$/g, ""); }
-    function nodeName(node) { return (RED.utils && RED.utils.getNodeLabel ? RED.utils.getNodeLabel(node, node.type) : node.name) || node.type; }
-    function targetLabel(target, index) { return target && target.name ? target.name : "output " + (index + 1); }
-
-    // The controllers an output reaches: through any node on its wires (a
-    // switch for a condition, say) and through link nodes, up to the first
-    // controller a routine can send to on each path.
-    function reached(node, port) {
-      var found = [];
-      var seen = {};
-      // By number: a wire the editor has just moved to another port holds it as text.
-      var queue = RED.nodes.filterLinks({source: node}).filter(function (link) { return Number(link.sourcePort) === port; })
-        .map(function (link) { return link.target; });
-      while (queue.length && found.length + Object.keys(seen).length < 200) {
-        var next = queue.shift();
-        if (!next || seen[next.id]) continue;
-        seen[next.id] = true;
-        if (actions[next.type]) {
-          found.push(next);
-        } else if (next.type === "link out") {
-          if (next.mode !== "return") (next.links || []).forEach(function (id) { queue.push(RED.nodes.node(id)); });
-        } else if (next.type !== "home-routine") {
-          RED.nodes.filterLinks({source: next}).forEach(function (link) { queue.push(link.target); });
-        }
-      }
-      return found;
-    }
-    function reachedOfType(node, port, type) {
-      return RED.nodes.filterLinks ? reached(node, port).filter(function (other) { return other.type === type; }) : [];
-    }
-
-    // An argument's choices: its own, or each target node's setting, read as
-    // the data says (a list of names, an object's keys, a list of ids).
-    function choicesFor(argument, nodes) {
-      if (argument.choices) return argument.choices.slice();
-      if (!argument.choicesFrom) return [];
-      var all = [];
-      nodes.forEach(function (target) {
-        var value = target[argument.choicesFrom.setting];
-        try { if (typeof value === "string") value = JSON.parse(value); } catch (e) { value = null; }
-        var read = argument.choicesFrom.read;
-        var names = read === "keys" ? (value && typeof value === "object" && !Array.isArray(value) ? Object.keys(value) : [])
-          : Array.isArray(value) ? value.map(function (entry) { return read === "ids" ? entry && entry.id : entry; }) : [];
-        names.forEach(function (name) { if (typeof name === "string" && name && all.indexOf(name) < 0) all.push(name); });
-      });
-      return all;
-    }
-    // An action is not offered when every target node it reaches has the
-    // setting it can't be used with, such as a cover that only opens and closes.
-    function offered(action, nodes) {
-      var not = action.notWhen;
-      return !not || !nodes.length || !nodes.every(function (target) { return String(target[not.setting]) === not.equals; });
-    }
-
-    function argumentProblem(argument, value, choices) {
-      var name = argument.label.replace(/ \(.*\)$/, "");
-      if (value === undefined || value === "") return argument.required ? argument.label + " is needed" : null;
-      if (argument.type === "number") {
-        if (typeof value !== "number" || !isFinite(value)) return argument.label + " must be a number";
-        if (argument.min !== undefined && value < argument.min) return argument.label + " must be at least " + argument.min;
-        if (argument.max !== undefined && value > argument.max) return argument.label + " must be at most " + argument.max;
-      } else if (argument.type === "boolean") {
-        if (typeof value !== "boolean") return argument.label + " must be on or off";
-      } else if (argument.type === "time") {
-        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(value))) return argument.label + " must be a time, HH:MM";
-      } else if (argument.type === "choices") {
-        if (!Array.isArray(value)) return argument.label + " must be a list";
-        var unknown = value.filter(function (entry) { return choices.length && choices.indexOf(entry) < 0; });
-        if (unknown.length) return unknown.join(", ") + (unknown.length > 1 ? " aren't choices" : " isn't a choice") + " for " + name;
-      } else if (argument.type === "choice") {
-        if (choices.length && choices.indexOf(value) < 0) return value + " isn't a choice for " + name;
-      } else if (typeof value !== "string") {
-        return argument.label + " must be text";
-      }
-      return null;
-    }
-
-    // Each target: named, and wired to a controller of its kind, and to no
-    // other kind. Wiring is checked once the actions have loaded.
-    function targetProblems(node, targets) {
-      if (!Array.isArray(targets) || !targets.length) return ["add a target: one output for each controller it sends to"];
-      var problems = [];
-      var names = {};
-      targets.forEach(function (target, index) {
-        var label = "output " + (index + 1) + (target && target.name ? " (" + target.name + ")" : "");
-        if (!target || typeof target.id !== "string" || !target.id) { problems.push(label + " has no id"); return; }
-        var name = typeof target.name === "string" ? target.name.trim() : "";
-        if (!name) problems.push(label + " needs a name");
-        else if (names[name.toLowerCase()]) problems.push("two targets are called " + name);
-        names[name.toLowerCase()] = true;
-        if (!actions) return;
-        var kind = actions[target.type];
-        if (!kind) { problems.push(label + ": choose its controller"); return; }
-        if (!RED.nodes.filterLinks) return;
-        var found = reached(node, index);
-        if (!found.some(function (other) { return other.type === target.type; })) problems.push(label + " isn't wired to a " + kind.label);
-        found.filter(function (other) { return other.type !== target.type; }).forEach(function (other) {
-          problems.push(label + " also reaches " + nodeName(other) + ", a " + actions[other.type].label);
-        });
-      });
-      return problems.length ? problems : true;
-    }
-
-    // Each request: its target still there, an action its controller has and
-    // offers, and each argument as the action takes it.
-    function requestProblems(node, requests) {
-      if (!Array.isArray(requests) || !requests.length) return ["add a request"];
-      var targets = Array.isArray(node.targets) ? node.targets : [];
-      var problems = [];
-      requests.forEach(function (request, index) {
-        var label = "request " + (index + 1);
-        if (!request || typeof request !== "object") { problems.push(label + " isn't a request"); return; }
-        var port = targets.map(function (target) { return target && target.id; }).indexOf(request.target);
-        if (port < 0) { problems.push(label + ": its target was removed"); return; }
-        var target = targets[port];
-        label += " (" + targetLabel(target, port) + ")";
-        if (!actions || !actions[target.type]) return;
-        var action = actions[target.type].actions.filter(function (entry) { return entry.id === request.action; })[0];
-        if (!action) { problems.push(label + ": a " + actions[target.type].label + " has no action " + request.action); return; }
-        var nodes = reachedOfType(node, port, target.type);
-        if (!offered(action, nodes)) problems.push(label + ": " + nodes.map(nodeName).join(", ") + " can't " + action.label);
-        var args = request.args && typeof request.args === "object" ? request.args : {};
-        action.arguments.forEach(function (argument) {
-          var problem = argumentProblem(argument, args[argument.name], choicesFor(argument, nodes));
-          if (problem) problems.push(label + ": " + problem);
-        });
-      });
-      return problems.length ? problems : true;
-    }
 
     // Its Publish choice (off, state or discovery), from the open dialog or
     // its saved setting; not set: off.
@@ -173,8 +15,10 @@
       category: "home house",
       color: "#ffd27f",
       defaults: {
-        // Required, and each routine's own: it names its topics and Home Assistant entities.
-        name: {value: "", required: true, validate: function (v) {
+        // Required, and each routine's own: it names its runs, topics and
+        // Home Assistant entities. Takes (v, opt): Node-RED shows a check's
+        // message only then.
+        name: {value: "", required: true, validate: function (v, opt) {
           var own = topicName(v);
           if (!own) return false;
           var self = this;
@@ -184,36 +28,21 @@
           });
           return clash ? "another routine has this name" : true;
         }},
-        // One output per target: {id, name, type}. A request names its target by id.
-        targets: {value: [], validate: function (v, opt) { return targetProblems(this, v); }},
-        // In order: {target, action, args}.
-        requests: {value: [], validate: function (v, opt) { return requestProblems(this, v); }},
-        // Each request's final answer comes back to it, through a link out set to return: off unless chosen.
-        reportAnswers: {value: false},
         area: {value: "", validate: function (v) { return publishChoice(this) === "off" || /[a-z0-9]/i.test(String(v || "")); }},
         // Publish: off, state or discovery; off until chosen.
         homeAssistant: {value: "off"},
         broker: {value: "", type: "mqtt-broker", required: false},
         /* include: discovery-prefix-setting */,
-        idScheme: {value: "node"},
-        // As the core switch node does: the output count, or while editing a
-        // map of how each target's port moved, so its wires move with it.
-        outputs: {value: 0}
+        idScheme: {value: "node"}
       },
       inputs: 1,
-      outputs: 0,
-      outputLabels: function (index) { return targetLabel((this.targets || [])[index], index); },
+      outputs: 1,
+      outputLabels: ["each run, with msg.routine, to its request nodes"],
       icon: "font-awesome/fa-list-ol",
       label: function () { return this.name || "routine"; },
       paletteLabel: "routine",
       oneditprepare: function () {
-        var node = this;
-        var targetList = $("#node-input-targets-list");
-        var requestList = $("#node-input-requests-list");
-        // Target rows refresh the request rows, once those exist.
-        var requestsReady = false;
-
-        $("#node-input-homeAssistant").val(publishChoice(node));
+        $("#node-input-homeAssistant").val(publishChoice(this));
         function publishRows(event) {
           var broker = $("#node-input-broker").val();
           var choice = $("#node-input-homeAssistant").val();
@@ -225,216 +54,6 @@
         }
         $("#node-input-homeAssistant, #node-input-broker").on("change", publishRows);
         publishRows();
-
-        // The targets as the list has them now: {id, name, type, i}, i its
-        // port when the dialog opened (none for a new one).
-        function currentTargets() {
-          var targets = [];
-          targetList.editableList("items").each(function () {
-            var row = $(this);
-            var data = row.data("data");
-            targets.push({id: data.id, name: row.find(".routine-target-name").val().trim(), type: row.find(".routine-target-type").val(), i: data.i});
-          });
-          return targets;
-        }
-        // The controllers of its kind a target's port reached when the dialog opened.
-        function targetNodes(target) {
-          return target && target.i !== undefined && actions ? reachedOfType(node, target.i, target.type) : [];
-        }
-        function nextId() {
-          var used = 0;
-          currentTargets().concat(node.targets || []).forEach(function (target) {
-            var match = /^t(\d+)$/.exec(target.id || "");
-            if (match) used = Math.max(used, Number(match[1]));
-          });
-          return "t" + (used + 1);
-        }
-
-        function typeOptions(select, chosen) {
-          select.empty();
-          $("<option>").val("").text("controller…").appendTo(select);
-          Object.keys(actions || {}).forEach(function (type) { $("<option>").val(type).text(actions[type].label).appendTo(select); });
-          if (chosen && !(actions && actions[chosen])) $("<option>").val(chosen).text(chosen).appendTo(select);
-          select.val(chosen || "");
-        }
-        function wiredText(row) {
-          var data = row.data("data");
-          var type = row.find(".routine-target-type").val();
-          if (data.i === undefined) return "wire its output after Done";
-          if (!actions || !type) return "";
-          var nodes = reachedOfType(node, data.i, type);
-          return nodes.length ? "→ " + nodes.map(nodeName).join(", ") : "not wired to a " + actions[type].label + " yet";
-        }
-
-        // Both lists grow with their rows; the dialog scrolls.
-        targetList.editableList({
-          height: "auto",
-          addButton: "target",
-          sortable: true,
-          removable: true,
-          addItem: function (row, index, data) {
-            if (!data.id) data.id = nextId();
-            $("<input type=\"text\" class=\"routine-target-name\" placeholder=\"Name\" style=\"width: 35%\">").val(data.name || "").appendTo(row);
-            var type = $("<select class=\"routine-target-type\" style=\"width: 35%; margin-left: 5px\">").appendTo(row);
-            typeOptions(type, data.type);
-            var wired = $("<span class=\"routine-target-wired\" style=\"margin-left: 8px; opacity: 0.8\">").appendTo(row);
-            withActions(function () { typeOptions(type, type.val() || data.type); wired.text(wiredText(row)); });
-            row.find("input, select").on("change keyup", function () { wired.text(wiredText(row)); refreshRequests(); });
-            refreshRequests();
-          },
-          removeItem: function () { refreshRequests(); },
-          sortItems: function () { refreshRequests(); }
-        });
-
-        // One field per argument, holding the request's value.
-        function argumentField(argument, value, choices) {
-          var line = $("<div class=\"form-row\" style=\"margin: 4px 0 0 20px\">");
-          $("<label style=\"width: 45%\">").text(argument.label).appendTo(line);
-          var field;
-          if (argument.type === "boolean") {
-            field = $("<input type=\"checkbox\" style=\"width: auto; vertical-align: top\">").prop("checked", value === true);
-          } else if (argument.type === "choices" && choices.length) {
-            field = $("<span>");
-            choices.forEach(function (choice) {
-              var box = $("<label style=\"width: auto; margin-right: 10px\">");
-              $("<input type=\"checkbox\" style=\"width: auto; vertical-align: top\">").val(choice)
-                .prop("checked", Array.isArray(value) && value.indexOf(choice) >= 0).appendTo(box);
-              box.append(document.createTextNode(" " + choice)).appendTo(field);
-            });
-          } else if (argument.type === "choice" && choices.length) {
-            field = $("<select style=\"width: 50%\">");
-            if (!argument.required) $("<option>").val("").text("—").appendTo(field);
-            choices.concat(value !== undefined && choices.indexOf(value) < 0 ? [value] : []).forEach(function (choice) {
-              $("<option>").val(choice).text(choice).appendTo(field);
-            });
-            field.val(value === undefined ? (argument.required ? choices[0] : "") : value);
-          } else {
-            var kind = argument.type === "number" ? "number" : argument.type === "time" ? "time" : "text";
-            field = $("<input style=\"width: 50%\">").attr("type", kind);
-            if (argument.min !== undefined) field.attr("min", argument.min);
-            if (argument.max !== undefined) field.attr("max", argument.max);
-            if (argument.type === "choices") field.attr("placeholder", "comma-separated");
-            else if (argument.choicesFrom) field.attr("placeholder", "wire this output to list them");
-            field.val(value === undefined ? "" : Array.isArray(value) ? value.join(", ") : value);
-          }
-          field.addClass("routine-argument").attr("data-name", argument.name).attr("data-type", argument.type).appendTo(line);
-          return line;
-        }
-        function readArguments(row, action) {
-          var args = {};
-          row.find(".routine-argument").each(function () {
-            var field = $(this);
-            var name = field.attr("data-name");
-            var type = field.attr("data-type");
-            var argument = action.arguments.filter(function (entry) { return entry.name === name; })[0];
-            var value;
-            if (type === "boolean") value = field.prop("checked") ? true : argument.required ? false : undefined;
-            else if (field.is("span")) value = field.find("input:checked").map(function () { return $(this).val(); }).get();
-            else value = field.val();
-            if (type === "number") value = value === "" || value === null ? undefined : Number(value);
-            else if (type === "choices" && typeof value === "string") value = value.split(",").map(function (part) { return part.trim(); }).filter(Boolean);
-            if (Array.isArray(value) && !value.length) value = undefined;
-            if (value !== undefined && value !== "") args[name] = value;
-          });
-          return args;
-        }
-
-        // A request row from what it holds: its target, the actions that
-        // target's controller offers, and that action's arguments.
-        function fillRequest(row) {
-          var request = row.data("request");
-          var targets = currentTargets();
-          var targetSelect = row.find(".routine-request-target").empty();
-          targets.forEach(function (target, index) { $("<option>").val(target.id).text(targetLabel(target, index)).appendTo(targetSelect); });
-          var target = targets.filter(function (entry) { return entry.id === request.target; })[0];
-          if (!target) {
-            $("<option>").val(request.target || "").text(request.target ? "removed target" : "target…").appendTo(targetSelect);
-          }
-          targetSelect.val(request.target || "");
-          var actionSelect = row.find(".routine-request-action").empty();
-          var kind = target && actions ? actions[target.type] : null;
-          var nodes = targetNodes(target);
-          var available = kind ? kind.actions.filter(function (action) { return offered(action, nodes) || action.id === request.action; }) : [];
-          available.forEach(function (action) { $("<option>").val(action.id).text(action.label).appendTo(actionSelect); });
-          if (!available.some(function (action) { return action.id === request.action; })) request.action = available.length ? available[0].id : request.action;
-          actionSelect.val(request.action);
-          var holder = row.find(".routine-request-arguments").empty();
-          var action = available.filter(function (entry) { return entry.id === request.action; })[0];
-          if (action) action.arguments.forEach(function (argument) { holder.append(argumentField(argument, request.args[argument.name], choicesFor(argument, nodes))); });
-          row.data("action", action || null);
-        }
-        function exportRequest(row) {
-          var request = row.data("request");
-          var action = row.data("action");
-          return {target: request.target, action: request.action, args: action ? readArguments(row, action) : request.args};
-        }
-        function refreshRequests() {
-          if (!requestsReady) return;
-          requestList.editableList("items").each(function () {
-            var row = $(this);
-            if (!row.data("request")) return;
-            row.data("request", exportRequest(row));
-            fillRequest(row);
-          });
-        }
-
-        requestList.editableList({
-          height: "auto",
-          addButton: "request",
-          sortable: true,
-          removable: true,
-          addItem: function (row, index, data) {
-            var targets = currentTargets();
-            var head = $("<div>").appendTo(row);
-            $("<select class=\"routine-request-target\" style=\"width: 40%\">").appendTo(head);
-            $("<select class=\"routine-request-action\" style=\"width: 50%; margin-left: 5px\">").appendTo(head);
-            $("<div class=\"routine-request-arguments\">").appendTo(row);
-            row.data("request", {target: data.target || (targets[0] && targets[0].id), action: data.action, args: data.args || {}});
-            fillRequest(row);
-            withActions(function () { row.data("request", exportRequest(row)); fillRequest(row); });
-            head.find(".routine-request-target").on("change", function () {
-              var request = exportRequest(row);
-              row.data("request", {target: $(this).val(), action: undefined, args: {}});
-              if (request.target === $(this).val()) row.data("request", request);
-              fillRequest(row);
-            });
-            head.find(".routine-request-action").on("change", function () {
-              var request = exportRequest(row);
-              request.action = $(this).val();
-              row.data("request", request);
-              fillRequest(row);
-            });
-          }
-        });
-
-        (node.targets || []).forEach(function (target, index) {
-          targetList.editableList("addItem", {id: target.id, name: target.name, type: target.type, i: index});
-        });
-        (node.requests || []).forEach(function (request) { requestList.editableList("addItem", request); });
-        requestsReady = true;
-        // For oneditsave: each request row as it now stands.
-        requestList.data("routine-export", exportRequest);
-      },
-      oneditsave: function () {
-        var node = this;
-        var opened = (node.targets || []).length;
-        var targets = [];
-        // As the core switch node does: each port's old position to its new
-        // one ("-1": removed), and a key per new port.
-        var map = {};
-        for (var port = 0; port < opened; port++) map[String(port)] = "-1";
-        $("#node-input-targets-list").editableList("items").each(function (position) {
-          var row = $(this);
-          var data = row.data("data");
-          targets.push({id: data.id, name: row.find(".routine-target-name").val().trim(), type: row.find(".routine-target-type").val()});
-          if (data.i !== undefined) map[String(data.i)] = String(position);
-          else map["new-" + data.id] = String(position);
-        });
-        $("#node-input-outputs").val(JSON.stringify(map));
-        node.targets = targets;
-        var requestList = $("#node-input-requests-list");
-        var exportRequest = requestList.data("routine-export");
-        node.requests = requestList.editableList("items").map(function () { return exportRequest($(this)); }).get();
       }
     });
   })();
@@ -442,13 +61,7 @@
 
 <script type="text/html" data-template-name="home-routine">
   <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name" placeholder="Good night, for example"></div>
-  <input type="hidden" id="node-input-outputs">
-  <div class="form-row"><label>Targets</label><span>One output each: wire it to its controller, or through a switch node for a condition.</span></div>
-  <div class="form-row node-input-targets-row"><ol id="node-input-targets-list"></ol></div>
-  <div class="form-row"><label>Requests</label><span>Sent once, in this order, each time it runs.</span></div>
-  <div class="form-row node-input-requests-row"><ol id="node-input-requests-list"></ol></div>
-  <div class="form-row"><label for="node-input-reportAnswers">Report answers</label><input type="checkbox" id="node-input-reportAnswers" style="width:auto"> show what came of each request in Last run and the status</div>
-  <div class="form-tips">Wire each controller's answers output through a switch (<code>msg._linkSource</code> is not null) to a link out set to return to the calling node.</div>
+  <div class="form-tips">Wire its output to the request nodes of the run, through switch nodes for conditions and link nodes to other tabs.</div>
   <div class="form-row"><label for="node-input-area">Area</label><input type="text" id="node-input-area"></div>
   <!-- include: publish-select -->
   <!-- include: broker-row -->
@@ -458,76 +71,55 @@
 </script>
 
 <script type="text/html" data-help-name="home-routine">
-  <p>A named list of requests, such as <i>Good night</i>: lights off, the theatre off, a scene ended. Each time it
-    runs it sends every request once, at once, in list order, and that is all: it doesn't wait for answers, hold
-    anything or keep anything between runs. Each controller carries out its own request, and holds and answers it
-    as it always does. To hold a state until something ends it, use a <b>scene</b>.</p>
+  <p>A named start for a one-off action, such as <i>Good night</i>. Each message it gets, or a press of its Run
+    button in Home Assistant, is a run: it names the run and passes the message on, and that is all. The
+    <b>request</b> nodes wired after it do the asking, each named after the run, so every controller's trace and
+    Last request tie back to it. It doesn't wait for anything, hold anything or keep anything between runs.</p>
   <h3>Wiring</h3>
-  <ol>
-    <li>Add a <b>target</b> for each controller it sends to, and choose its kind: room lighting, circadian lighting,
-      lighting scene, cover, cover group or home theatre (its state contract). Each target is one output.</li>
-    <li>Wire each output to its controller. For a condition, put a <b>switch</b> node on the wire: a request it
-      doesn't pass isn't sent.</li>
-    <li>Add the <b>requests</b>: for each, its target, one of that controller's actions, and the action's
-      settings. Choices such as a room's lights, a cover's presets or the theatre's activities come from the
-      controller the output is wired to.</li>
-  </ol>
-  <p>The editor marks a target that isn't wired to a controller of its kind (or also reaches another kind), and a
-    request whose target was removed or whose settings that controller can't take. Position and preset aren't
-    offered for a cover that only opens and closes.</p>
-  <p>With <b>Report answers</b> on, also wire each controller's answers output (a room's third, a scene's third, a
-    circadian policy's second, a cover's second, a cover group's first, the theatre activity controller's second)
-    through a <b>switch</b> passing <code>msg._linkSource</code> is not null, to a <b>link out</b> set to
-    <i>Return to calling link node</i>. One switch and link out per controller serves every routine.</p>
+  <p>Wire its output to the run's request nodes: through a <b>switch</b> node for a condition, through
+    <b>link out</b> and <b>link in</b> nodes to another tab. What the run does is on the canvas, not in this
+    node.</p>
   <h3>Inputs</h3>
   <dl class="message-properties">
     <dt>any message</dt>
     <dd>Runs it.</dd>
+    <dt class="optional">routine.runId <span class="property-type">string</span></dt>
+    <dd>An earlier routine's run, still on the message: this run is nested in it, its ID
+      <code>&lt;first run's ID&gt;:…:&lt;its own run&gt;</code>, its parent's ID being its own without the last
+      part. One that can't start a nested run isn't run, and is said.</dd>
     <dt class="optional">routine.requestId <span class="property-type">string</span></dt>
-    <dd>The run's ID: a letter or digit, then letters, digits, <code>.</code>, <code>_</code>, <code>:</code> or
-      <code>-</code>, short enough that <code>.&lt;n&gt;</code> still fits in 128 characters. One it can't use
-      isn't run, and is said. Without one, the run is named <code>&lt;name&gt;-&lt;time&gt;-&lt;n&gt;</code>.</dd>
+    <dd>For a run not nested in another, the run's ID: a letter or digit, then letters, digits, <code>.</code>,
+      <code>_</code>, <code>:</code> or <code>-</code>, at most 80 characters, so each request's name and number
+      fit after it. One it can't use isn't run, and is said. Without one, the run is named
+      <code>&lt;name&gt;-&lt;time&gt;-&lt;n&gt;</code>.</dd>
     <dt>payload <span class="property-type">string</span></dt>
     <dd><code>PRESS</code> on its run topic, from its Run button in Home Assistant, read through its Broker: runs
-      it, named <code>ha-&lt;time&gt;-&lt;n&gt;</code>. Sent by wire, it isn't acted on (see By wire).</dd>
+      it, on a message of its own, named <code>ha-&lt;time&gt;-&lt;n&gt;</code>. Sent by wire, it isn't acted on
+      (see By wire).</dd>
   </dl>
   <h3>Outputs</h3>
-  <p>One per target, in the order of <b>Targets</b>, each labelled with its name. Each request goes out on its
-    target's output as that controller's own message, with <code>requestId</code> set to
-    <code>&lt;run id&gt;.&lt;n&gt;</code>, its place in the list from 1, so the controller's trace and Last
-    request name the run. For example a room's <code>msg.lighting = {kind: "intent", state: "OFF", manual: true,
-    requestId: "good_night-1766870400000-1.1"}</code>. A cover group takes <code>coverRequestId</code> as a cover
-    does, and gives each member <code>&lt;id&gt;:&lt;member&gt;</code>.</p>
+  <dl class="message-properties">
+    <dt>routine <span class="property-type">object</span></dt>
+    <dd>On the message that started the run, passed on: <code>{name, runId}</code>, and for a nested run
+      <code>parentRunId</code>, <code>rootRunId</code> (the first run) and <code>depth</code> (the first is 1). A
+      request node after it names its request <code>&lt;runId&gt;.&lt;its name&gt;.&lt;number&gt;</code>.</dd>
+  </dl>
   <h3>Settings</h3>
   <dl class="message-properties">
-    <dt>Name</dt><dd>Required, and each routine's own: it names its topics and Home Assistant entities. The
-      editor marks a name another routine has.</dd>
-    <dt>Targets</dt><dd>One output each: a name, and the kind of controller it is wired to. Requests refer to
-      their target, not to an output number, so reordering targets moves their wires and their requests with
-      them, and removing one marks its requests rather than sending them elsewhere.</dd>
-    <dt>Requests</dt><dd>In order: a target, an action, and the action's settings. A room's <i>As a person's
-      change</i> reaches lights a scene or activity holds.</dd>
-    <dt>Report answers</dt><dd>Off unless chosen. On, each request carries a return to this routine, as
-      Node-RED's <b>link call</b> does (<code>msg._linkSource</code>), so its controller's final answer, sent on the
-      request's own message, comes back here through the link out. It only reports: nothing waits for an answer,
-      and the next run starts over. A request whose answer never comes back stays <code>sent</code>; one for an
-      earlier run is ignored. Kept in memory: after a redeploy, the last run's answers aren't counted.</dd>
+    <dt>Name</dt><dd>Required, and each routine's own: it names its runs, topics and Home Assistant entities.
+      The editor marks a name another routine has.</dd>
     <dt>Area, Publish</dt><dd><i>Don't publish</i> unless chosen. With publishing on, a <b>Run</b> button and a
       <b>Last run</b> sensor in Home Assistant, on <code>home/&lt;area&gt;/routine/&lt;name&gt;/…</code>.</dd>
   </dl>
   <h3>Home Assistant</h3>
   <p>The <b>Run</b> button runs it like any other start. <b>Last run</b> shows when it last ran, with its
-    <code>runId</code>, <code>from</code> (<code>home-assistant</code> or <code>flow</code>) and how many requests
-    it <code>sent</code> as attributes, retained on <code>home/&lt;area&gt;/routine/&lt;name&gt;/last-run</code>.
-    With <b>Report answers</b> on, also <code>outcome</code>, such as <code>done 14/15 · 1 sent</code>, and
-    <code>requests</code>: each one's <code>n</code>, <code>target</code>, <code>action</code>, <code>outcome</code>
-    (<code>sent</code> until its answer comes back, then <code>done</code>, <code>superseded</code>,
-    <code>failed</code> or <code>rejected</code>), <code>reason</code> and <code>answers</code>, updated as answers
-    arrive. Where one output feeds several controllers, they share its request ID: <code>answers</code> counts them,
-    and the worst outcome shows (failed, then rejected, then superseded, then done).</p>
+    <code>runId</code> and <code>from</code> (<code>home-assistant</code> or <code>flow</code>), and for a nested
+    run <code>parentRunId</code>, <code>rootRunId</code> and <code>depth</code>, as attributes,
+    retained on <code>home/&lt;area&gt;/routine/&lt;name&gt;/last-run</code>. Home Assistant knows the routine by
+    its name only: what each request did is on its controller's own entities.</p>
   <h3>Status</h3>
-  <p><b>15 requests</b> before it has run, then <b>ran 22:41 · 15 sent</b>; with Report answers on,
-    <b>ran 22:41 · done 14/15 · 1 sent</b>, as answers arrive.</p>
+  <p><b>ran 22:41 · good_night-1766870400000-1</b>: when it last ran, and the run's ID; a nested run's depth
+    too, as in <b>ran 22:41 · level 3 · good_night-1766870400000-1:1f:1g</b>.</p>
   <h3>By wire</h3>
   <p>Any message runs it. Its run topic is its Broker's: sent by wire (as from an MQTT in node) it isn't acted on,
     and the node warns once per deploy and shows <code>topic by wire not used</code>. A Status node's message
