@@ -44,7 +44,7 @@
         // No default: it names the scene to its rooms, motion policies and
         // Home Assistant, so two scenes can't share one: they would share an
         // owner, and one's end would release the other's lights and pause.
-        name: {value: "", required: true, validate: function (v) {
+        name: {value: "", required: true, validate: function (v, opt) {
           var own = topicName(v);
           if (!own) return false;
           var self = this;
