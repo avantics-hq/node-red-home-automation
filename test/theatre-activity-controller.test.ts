@@ -174,19 +174,23 @@ test("uses configured activity profiles as semantic target states", () => {
   assert.deepEqual(activities, Object.keys(expected));
   for (const [activity, values] of Object.entries(expected)) {
     const result = request(undefined, activity);
-    assert.equal(result.commands.length, 5);
-    assert.deepEqual(result.commands.map((command) => command.target), [
-      "display", "avr", "source", "lighting", "backlighting"
-    ]);
+    // An Off sends the receiver its standby later, once the display and the
+    // source have reported.
+    assert.deepEqual(result.commands.map((command) => command.target), activity === "off"
+      ? ["display", "source", "lighting", "backlighting"]
+      : ["display", "avr", "source", "lighting", "backlighting"]);
+    const all = [...result.commands, ...result.state.held.flatMap((stage) => stage.commands)];
+    const sent = (name: TheatreTarget) => all.find((command) => command.target === name);
     assert.deepEqual([
-      result.commands[0]?.mode,
-      result.commands[1]?.power,
-      result.commands[2]?.sourceId,
-      result.commands[3]?.profile,
-      result.commands[4]?.power
+      sent("display")?.mode,
+      sent("avr")?.power,
+      sent("source")?.sourceId,
+      sent("lighting")?.profile,
+      sent("backlighting")?.power
     ], values);
-    assert.equal(result.commands.every((command) => command.kind === "intent"), true);
-    assert.equal(result.commands.every((command) => command.generation === 1), true);
+    assert.equal(all.length, 5);
+    assert.equal(all.every((command) => command.kind === "intent"), true);
+    assert.equal(all.every((command) => command.generation === 1), true);
     assert.deepEqual(activityProfiles[activity]?.display, {mode: values[0]});
   }
 });
@@ -328,7 +332,7 @@ test("a repeat of the activity while it's ready is answered done, with the reaso
 test("the bounce: off, then off again 0.2 s later, sends one set of commands, and both are answered done", () => {
   let result = confirmActivity("projector_shield", 1);
   result = request(result.state, "off", 2, 2, "night-off");
-  assert.equal(result.commands.length, 5);
+  assert.equal(result.commands.length, 4, "the receiver's standby waits");
   assert.deepEqual(answers(result).at(-1), ["night-off", "accepted", null, 2]);
 
   // In progress: the second off joins it.
@@ -1312,4 +1316,132 @@ test("an optional target silent for the request is asked, then shown as not resp
   for (const seconds of [5, 10, 15, 20]) result = apply(result.state, {kind: "tick", generation: 1}, seconds);
   assert.equal(result.state.phase, "ready");
   assert.equal(result.state.degraded.find(({target: name}) => name === "lighting")?.reason, "no-response");
+});
+
+// The commands one step sent, as [target, kind].
+function sentTo(result: ReturnType<typeof apply>) {
+  return result.commands.map((command) => [command.target, command.kind]);
+}
+
+// An Off from the projector: the request (generation 2) at 10 s.
+function projectorOff() {
+  const result = confirmActivity("projector_shield", 1);
+  return request(result.state, "off", 2, 10, "night-off");
+}
+
+test("an Off sends the display, the source and the lighting first, and the receiver's standby only once the display and the source have both reported", () => {
+  let result = projectorOff();
+  assert.deepEqual(sentTo(result), [["display", "intent"], ["source", "intent"], ["lighting", "intent"], ["backlighting", "intent"]]);
+  assert.ok(result.traces.some((entry) => entry.outcome === "held"));
+  result = target(result.state, "backlighting", "ready", 2, 10.3);
+  result = target(result.state, "display", "transitioning", 2, 10.5);
+  // The media player is asleep at 13.6 s; the projector still on.
+  result = target(result.state, "source", "ready", 2, 13.6);
+  assert.deepEqual(sentTo(result), [], "the projector hasn't reported yet");
+  result = target(result.state, "display", "ready", 2, 18);
+  assert.deepEqual(sentTo(result), [["avr", "intent"]]);
+  assert.deepEqual([result.commands[0]?.power, result.commands[0]?.generation, result.commands[0]?.requestId], ["standby", 2, "night-off"]);
+  assert.deepEqual(result.state.held, []);
+  result = target(result.state, "avr", "ready", 2, 18.2);
+  assert.equal(result.state.phase, "ready");
+  assert.deepEqual(answers(result), [["night-off", "done", "degraded", 2]]);
+});
+
+test("an Off from the TV sends the receiver's standby once the media player, the last to report, is asleep", () => {
+  let result = confirmActivity("tv_shield", 1);
+  result = request(result.state, "off", 2, 10, "tv-off");
+  result = target(result.state, "display", "ready", 2, 10.4);
+  assert.deepEqual(sentTo(result), []);
+  result = target(result.state, "source", "ready", 2, 13.6);
+  assert.deepEqual(sentTo(result), [["avr", "intent"]]);
+});
+
+test("a display that fails during an Off still lets the receiver go to standby, and the Off fails naming the display", () => {
+  let result = projectorOff();
+  result = target(result.state, "source", "ready", 2, 13.6);
+  result = target(result.state, "display", "failed", 2, 25, {failure: {operation: "projector_off", reason: "confirmation-timeout"}});
+  assert.deepEqual(sentTo(result), [["avr", "intent"]]);
+  assert.equal(result.state.phase, "failed");
+  assert.deepEqual([result.state.failure?.target, result.state.failure?.reason], ["display", "confirmation-timeout"]);
+  assert.deepEqual(answers(result), [["night-off", "failed", "confirmation-timeout", 2]]);
+});
+
+test("a source that never answers holds the receiver's standby only until its refreshes run out, and the receiver is never refreshed before it", () => {
+  // Freshness 10 s: refreshed at 5, 10 and 15 s, given up at 20 s.
+  let result = request(confirmActivity("tv_shield", 1).state, "off", 2, 0, "tv-off");
+  result = target(result.state, "display", "ready", 2, 1);
+  for (const seconds of [5, 10, 15]) {
+    result = apply(result.state, {kind: "tick", generation: 2}, seconds);
+    assert.ok(result.commands.every((command) => command.target !== "avr"), `nothing to the receiver at ${seconds} s`);
+  }
+  result = apply(result.state, {kind: "tick", generation: 2}, 20);
+  assert.deepEqual(result.commands.filter((command) => command.target === "avr").map((command) => command.kind), ["intent"]);
+  assert.equal(result.state.targets.source?.failure?.reason, "no-response");
+});
+
+test("a new request while the receiver's standby is held drops it", () => {
+  let result = projectorOff();
+  result = target(result.state, "display", "ready", 2, 12);
+  result = request(result.state, "tv_shield", 3, 13, "morning");
+  assert.equal(result.commands.length, 5);
+  assert.deepEqual(result.state.held, []);
+  result = target(result.state, "source", "ready", 2, 13.6);
+  assert.deepEqual(sentTo(result), [], "the old Off's source answer sends nothing");
+});
+
+test("a restart while the receiver's standby is held asks the others again, and sends the standby once they've answered", () => {
+  let result = projectorOff();
+  result = target(result.state, "source", "ready", 2, 13.6);
+  // Saved and loaded as a context store would.
+  result = apply(JSON.parse(JSON.stringify(result.state)), {kind: "startup"}, 15);
+  assert.deepEqual(sentTo(result), [["display", "refresh"], ["source", "refresh"], ["lighting", "refresh"], ["backlighting", "refresh"]]);
+  assert.equal(result.state.held.length, 1);
+  result = target(result.state, "display", "ready", 2, 18);
+  assert.deepEqual(sentTo(result), [], "the source hasn't answered since");
+  result = target(result.state, "source", "ready", 2, 18.1);
+  assert.deepEqual(sentTo(result), [["avr", "intent"]]);
+});
+
+test("a power-on within 5 s of the theatre's own Off, while that Off is in progress, fails it as woken; later, or after it's done, it's a change by hand", () => {
+  // The media player wakes 1.1 s after it went to sleep, the projector still on.
+  let result = projectorOff();
+  result = target(result.state, "source", "ready", 2, 13.6);
+  result = target(result.state, "source", "transitioning", 2, 14.7, {classification: "manual_override"});
+  assert.equal(result.state.phase, "failed");
+  assert.deepEqual([result.state.failure?.target, result.state.failure?.reason], ["source", "woken"]);
+  assert.deepEqual(answers(result), [["night-off", "failed", "woken", 2]]);
+  assert.equal(result.events.some(({theatre}) => theatre.kind === "manual_override"), false);
+  // Said once, and the receiver still goes to standby once the display reports.
+  result = target(result.state, "source", "transitioning", 2, 15, {classification: "manual_override"});
+  assert.deepEqual(result.events.map(({theatre}) => theatre.kind), ["state"]);
+  result = target(result.state, "display", "ready", 2, 18);
+  assert.deepEqual(sentTo(result), [["avr", "intent"]]);
+  assert.equal(result.state.metrics.manualOverrides, 0);
+
+  // The receiver, woken 1.1 s after its standby, before the backlight reports.
+  result = projectorOff();
+  result = target(result.state, "source", "ready", 2, 13.6);
+  result = target(result.state, "display", "ready", 2, 18);
+  result = target(result.state, "avr", "ready", 2, 18.2);
+  result = target(result.state, "avr", "transitioning", 2, 19.3, {classification: "manual_override"});
+  assert.deepEqual(answers(result), [["night-off", "failed", "woken", 2]]);
+
+  // 5.4 s after: a change by hand, as before.
+  result = projectorOff();
+  result = target(result.state, "source", "ready", 2, 13.6);
+  result = target(result.state, "display", "ready", 2, 18);
+  result = target(result.state, "avr", "ready", 2, 18.2);
+  result = target(result.state, "avr", "transitioning", 2, 23.6, {classification: "manual_override"});
+  assert.equal(result.state.phase, "manual_override");
+  assert.deepEqual(answers(result), [["night-off", "failed", "manual_override", 2]]);
+  result = projectorOff();
+  result = target(result.state, "backlighting", "ready", 2, 10.3);
+  result = target(result.state, "source", "ready", 2, 13.6);
+  result = target(result.state, "display", "ready", 2, 18);
+  result = target(result.state, "avr", "ready", 2, 18.2);
+  assert.deepEqual(answers(result), [["night-off", "done", "degraded", 2]]);
+  // The Off is done: a power-on 1.1 s later is someone else's, as before.
+  result = target(result.state, "avr", "transitioning", 2, 19.3, {classification: "manual_override"});
+  assert.equal(result.state.phase, "manual_override");
+  assert.deepEqual(answers(result), []);
 });

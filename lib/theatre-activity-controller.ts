@@ -27,11 +27,13 @@ import {
   type TargetClassification,
   type TargetFailure,
   type TargetState,
+  type TargetCommand,
   type TargetStatus,
   type TheatreDesired,
   type TheatreState
 } from "./theatre-state";
 import {recordOutcome, recordTargetReport, resetTransitionMetrics} from "./theatre-metrics";
+import {heldTargets, intentStages} from "./theatre-order";
 import {planRefreshes} from "./theatre-refresh";
 
 // Names other modules have imported from here.
@@ -49,8 +51,10 @@ export {
   createTheatreState,
   type RecoveryObservation,
   type RecoveryObservations,
+  type HeldStage,
   type RefreshPending,
   type TargetClassification,
+  type TargetCommand,
   type TargetFailure,
   type TargetState,
   type TargetStatus,
@@ -106,12 +110,11 @@ export interface TheatreMessage {
   theatre?: TheatreInputEvent;
 }
 
-export interface TargetCommand extends Record<string, unknown> {
-  target: TheatreTarget;
-  kind: string;
-  requestId: string | null;
-  generation: number;
-}
+// A receiver or source power-on this soon after it confirmed the theatre's
+// own Off is reported as woken, not as a change by hand, while that Off is
+// still in progress. Seen: 1.1 s and 3.3 s for a receiver, 1.1 s for a media
+// player, each woken by a display or source still on.
+export const WOKEN_WINDOW_MS = 5000;
 
 export function normaliseConfig(
   config: Partial<TheatreConfig> & {activityProfiles?: unknown} = {}
@@ -167,8 +170,8 @@ function targetRefreshCommand(target: TheatreTarget, desired: TheatreDesired | n
   return targetCommand(target, "refresh", desired, values);
 }
 
-function targetRefreshCommands(desired: TheatreDesired, config: TheatreConfig): TargetCommand[] {
-  return TARGETS.map((target) => targetRefreshCommand(target, desired, config));
+function targetRefreshCommands(desired: TheatreDesired, config: TheatreConfig, targets: readonly TheatreTarget[]): TargetCommand[] {
+  return targets.map((target) => targetRefreshCommand(target, desired, config));
 }
 
 function targetProbeCommands(): TargetCommand[] {
@@ -487,7 +490,7 @@ export function transitionTheatre(
   function tickRefreshes() {
     const plan = planRefreshes(state.refreshPending, (target) => observationTime(state.targets[target]),
       state.desired !== null, config.freshnessMs, nowMs,
-      state.desired ? observationTime({observedAt: state.desired.requestedAt}) : null);
+      state.desired ? observationTime({observedAt: state.desired.requestedAt}) : null, heldTargets(state.held));
     state.refreshPending = plan.pending;
     for (const action of plan.actions) {
       if (action.kind === "give-up") {
@@ -498,6 +501,38 @@ export function transitionTheatre(
       if (action.kind === "retry") trace("refresh", "retried", null, {target: action.target, attempt: action.attempt});
       if (action.kind === "re-ask") trace("refresh", "retried", "no-response", {target: action.target});
     }
+  }
+
+  // Whether a target has reported for the request in hand, as a held stage
+  // waits for: ready, failed, unavailable or someone else's, or never
+  // answering once its refreshes ran out.
+  function reported(target: TheatreTarget) {
+    const targetState = state.targets[target];
+    if (state.refreshPending[target]?.exhausted) return true;
+    return targetState !== null && (targetState.classification !== null ||
+      ["ready", "failed", "unavailable"].includes(targetState.status));
+  }
+
+  // Sends each held stage whose targets have all reported, in order.
+  function releaseHeld() {
+    while (state.held.length && state.held[0]!.after.every(reported)) {
+      const stage = state.held.shift()!;
+      commands.push(...stage.commands);
+      trace("intent", "released", null, {targets: stage.commands.map((command) => command.target), after: stage.after});
+    }
+  }
+
+  // A receiver or source power-on soon after it confirmed the theatre's own
+  // Off, while that Off is still in progress: woken (most likely by a display
+  // or source still on), not changed by hand. Its standby is never sent again.
+  function wokenByOff(event: Extract<TheatreInputEvent, {kind: "target_state"}>, previous: TargetState | null, observedMs: number) {
+    if (event.classification !== "manual_override" || state.transitionCompletedAt !== null) return false;
+    const profile = config.activityProfiles[state.desired!.activity]!;
+    if (profile.avr.power !== "standby") return false;
+    if (event.target !== "avr" && !(event.target === "source" && profile.source.action === "deactivate")) return false;
+    if (previous?.status !== "ready" || previous.classification !== null) return false;
+    const confirmedMs = observationTime(previous);
+    return confirmedMs !== null && observedMs - confirmedMs <= WOKEN_WINDOW_MS;
   }
 
   function noResponse(target: TheatreTarget) {
@@ -617,9 +652,14 @@ export function transitionTheatre(
     state.transitionCompletedAt = null;
     state.metrics.requests += 1;
     resetTransitionMetrics(state.metrics);
-    commands.push(...targetIntentCommands(state.desired, config, previousDesired));
+    const stages = intentStages(config.activityProfiles[event.activity]!, targetIntentCommands(state.desired, config, previousDesired));
+    commands.push(...stages.now);
+    state.held = stages.held;
     answer(event.requestId, "accepted", null, generation, event.activity);
     trace("intent", "accepted", null, {activity: event.activity, generation});
+    for (const stage of stages.held) {
+      trace("intent", "held", null, {targets: stage.commands.map((command) => command.target), after: stage.after});
+    }
   }
 
   // A repeat of the desired request: nothing sent and no new generation. It
@@ -676,15 +716,32 @@ export function transitionTheatre(
     }
     const drifted = state.phase === "ready" &&
       event.status !== "ready" && event.status !== "failed" && event.status !== "unavailable";
-    const classification = event.classification || (drifted ? "drift" : null);
+    // Its later reports while still on say the same: woken, said once.
+    const stillWoken = event.classification === "manual_override" && previous?.failure?.reason === "woken";
+    const woken = stillWoken || wokenByOff(event, previous, bounded.ms);
+    const classification = woken ? null : event.classification || (drifted ? "drift" : null);
     state.targets[event.target] = {
-      status: event.status,
+      status: woken ? "failed" : event.status,
       observedAt: bounded.observedAt,
       classification,
-      failure: event.failure && typeof event.failure === "object" ? {...event.failure} : null,
+      failure: woken ? {operation: null, reason: "woken", occurredAt: bounded.observedAt}
+        : event.failure && typeof event.failure === "object" ? {...event.failure} : null,
       details: event.details && typeof event.details === "object" ? {...event.details} : null
     };
     updateTargetMetrics(event.target, state.targets[event.target]!, previous);
+    if (woken) {
+      state.refreshPending[event.target] = null;
+      if (!stillWoken) {
+        trace("target-state", "classified", "woken", {target: event.target});
+        fail(event.target, state.targets[event.target]!);
+        emit("failed", {failure: state.failure});
+        trace("activity", "failed", "woken", {target: event.target});
+        finish("failed", "woken");
+      }
+      releaseHeld();
+      reconcile();
+      return;
+    }
     if (classification === "manual_override" && previous?.classification !== classification) {
       state.metrics.manualOverrides += 1;
       state.metrics.targets[event.target].manualOverrides += 1;
@@ -702,6 +759,7 @@ export function transitionTheatre(
     } else {
       trace("target-state", "accepted", null, {target: event.target, status: event.status});
     }
+    releaseHeld();
     reconcile();
   }
 
@@ -762,6 +820,7 @@ export function transitionTheatre(
       state.generation = generation;
       state.targets = emptyTargets();
       state.refreshPending = emptyRefreshPending();
+      state.held = [];
       state.failure = null;
       state.blockedGeneration = null;
       state.degraded = [];
@@ -850,8 +909,11 @@ export function transitionTheatre(
     state.unobserved = [];
     state.refreshPending = emptyRefreshPending();
     if (state.desired) {
-      commands.push(...targetRefreshCommands(state.desired, config));
-      for (const target of TARGETS) state.refreshPending[target] = {sentAt: nowMs, attempts: 1, exhausted: false};
+      // An intent still held back stays held: its target is asked nothing
+      // until the targets it follows report again.
+      const asked = TARGETS.filter((target) => !heldTargets(state.held).includes(target));
+      commands.push(...targetRefreshCommands(state.desired, config, asked));
+      for (const target of asked) state.refreshPending[target] = {sentAt: nowMs, attempts: 1, exhausted: false};
       state.phase = state.blockedGeneration === state.generation ? "failed" : "confirming";
       state.currentActivity = "unknown";
       state.availability = state.blockedGeneration === state.generation
@@ -878,6 +940,7 @@ export function transitionTheatre(
       trace("tick", "ignored", "stale-generation", {generation: event.generation});
     } else {
       tickRefreshes();
+      releaseHeld();
       if (!state.desired && state.phase === "recovering" &&
         TARGETS.every((target) => state.refreshPending[target] === null || state.refreshPending[target]?.exhausted === true)) {
         // The probes ran out: recover from what answered, the display and the

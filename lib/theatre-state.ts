@@ -93,6 +93,21 @@ export interface RecoveryObservation {
 
 export type RecoveryObservations = Partial<Record<TheatreTarget, RecoveryObservation>>;
 
+// The theatre's command to one target owner (msg.theatreCommand).
+export interface TargetCommand extends Record<string, unknown> {
+  target: TheatreTarget;
+  kind: string;
+  requestId: string | null;
+  generation: number;
+}
+
+// Intents held back for the request in hand, sent once every target in
+// after has reported for it (lib/theatre-order.ts).
+export interface HeldStage {
+  after: TheatreTarget[];
+  commands: TargetCommand[];
+}
+
 // A refresh sent to a target owner and not yet answered.
 export interface RefreshPending {
   sentAt: number;
@@ -125,6 +140,23 @@ export interface TheatreState {
   // WLED backlight, which can't be asked; a quiet source): unconfirmed until
   // they report, the activity held ready meanwhile.
   unobserved: TheatreTarget[];
+  // The request's intents not sent yet, in the order they're due.
+  held: HeldStage[];
+}
+
+function isTarget(value: unknown): value is TheatreTarget {
+  return (TARGETS as readonly unknown[]).includes(value);
+}
+
+function savedHeld(saved: unknown): HeldStage[] {
+  if (!Array.isArray(saved)) return [];
+  return saved.flatMap((stage) => {
+    if (!stage || typeof stage !== "object" || !Array.isArray(stage.after) || !Array.isArray(stage.commands)) return [];
+    const commands = (stage.commands as unknown[]).filter((command): command is TargetCommand =>
+      Boolean(command) && typeof command === "object" && isTarget((command as TargetCommand).target))
+      .map((command) => ({...command}));
+    return commands.length ? [{after: (stage.after as unknown[]).filter(isTarget), commands}] : [];
+  });
 }
 
 export function emptyTargets(
@@ -247,9 +279,8 @@ export function createTheatreState(
         .filter(([target, entry]) => (TARGETS as readonly string[]).includes(target) && entry && typeof entry === "object")
         .map(([target, entry]) => [target, {...entry}]))
       : {},
-    unobserved: Array.isArray(saved.unobserved)
-      ? saved.unobserved.filter((target): target is TheatreTarget => (TARGETS as readonly string[]).includes(target))
-      : []
+    unobserved: Array.isArray(saved.unobserved) ? saved.unobserved.filter(isTarget) : [],
+    held: desired ? savedHeld(saved.held) : []
   };
 }
 

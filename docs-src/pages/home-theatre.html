@@ -113,7 +113,7 @@ return msg;</code></pre></div>
 <section id="complete"><h2>How an activity completes</h2>
 <p>The activity controller moves through these phases, shown in its node status as <code>&lt;activity&gt;: &lt;phase&gt;</code>:</p>
 <ol class="step-list">
-<li><strong>preparing</strong><p>The request is accepted, earlier target evidence is cleared, and one intent goes to every target.</p></li>
+<li><strong>preparing</strong><p>The request is accepted, earlier target evidence is cleared, and one intent goes to every target. An Off sends the receiver’s last, once the display and the source have reported (see <a href="node-theatre-activity-controller.html#off-order">An Off, in order</a>).</p></li>
 <li><strong>transitioning</strong><p>A required target is changing its device.</p></li>
 <li><strong>confirming</strong><p>A required target has not yet reported fresh evidence, or is confirming what it observed.</p></li>
 <li><strong>waiting_for_source</strong><p>Every required device is ready, but a source with <code>readiness: "required"</code> is not yet confirmed. This is expected waiting, not a failure.</p></li>
