@@ -40,6 +40,7 @@
 <h3>Next: 11.2</h3>
 <ul>
 <li><strong>Added: room lights in Home Assistant.</strong> A room lighting controller can offer a light in Home Assistant for each of its lights and one for the whole room, on and off only, with its new <strong>Lights</strong> setting (off unless ticked). A tap is a person’s request to the room, as a wall switch’s press, answered on its Answers output; the room’s light is on while any of its lights is. Hide Zigbee2MQTT’s own entities for those lights in Home Assistant. With it off and discovery on, each start now also publishes an empty retained entry for each of those lights, so switching it off removes them even with nothing recorded; nothing is kept and no entity appears.</li>
+<li><strong>Fixed: a Zigbee2MQTT group’s availability is now followed.</strong> With Zigbee2MQTT’s availability feature on, a Zigbee2MQTT light node set to a group shows the group offline, and passes it on to its room, as it does for a single light. A group is online while at least one of its members is. A group with the feature off reports nothing, as before.</li>
 </ul>
 <h3>11.1.0: time windows at the house’s wake and bed times</h3>
 <ul>

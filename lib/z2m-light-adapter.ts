@@ -21,7 +21,10 @@
 // - a group takes the same /set commands on <base>/<group>/set, and
 //   Zigbee2MQTT publishes the group's state on <base>/<group>, worked out
 //   from what it sent and its members' reports rather than read from a
-//   device. A group has no availability and doesn't answer /get.
+//   device. It doesn't answer /get. With Zigbee2MQTT's availability feature
+//   on, it publishes a group's availability as a device's: online while at
+//   least one member is, so online doesn't mean every member is reachable.
+//   With it off, a group reports none.
 
 import type {TraceEntry} from "./bounded-trace";
 import {ECHO_WINDOW_MS, checkCommandEcho, parsePayload, rememberCommand, type ExpectedCommand} from "./command-echo";
@@ -237,7 +240,7 @@ export function transitionZ2mLight(
         trace("set", "external", null, {state: requested});
       }
     }
-  } else if (topic === topics.availability && !config.group) {
+  } else if (topic === topics.availability) {
     const value = parsed && typeof parsed === "object" ? (parsed as {state?: unknown}).state : parsed;
     const online = String(value).toLowerCase() === "online";
     if (String(value).toLowerCase() === "online" || String(value).toLowerCase() === "offline") {

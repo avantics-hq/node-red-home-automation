@@ -69,8 +69,10 @@
   <p>Availability (<code>/availability</code>) is passed on and shown by the room, but changes nothing.</p>
   <h3>Groups</h3>
   <p>Tick <b>Zigbee2MQTT group</b> for a group. Commands are the same. Zigbee2MQTT works out a group's state itself,
-    from what it sent and its members' reports, so a group's report follows a command at once. A group has no
-    availability and can't be asked to report. An activity's refresh (an observe marked <code>refresh</code>, as the
+    from what it sent and its members' reports, so a group's report follows a command at once. A group can't be
+    asked to report. With Zigbee2MQTT's availability feature on, a group's availability is passed on as a light's:
+    online while at least one of its members is, so online doesn't mean every member is reachable; with it off, a
+    group reports none, and nothing is assumed. An activity's refresh (an observe marked <code>refresh</code>, as the
     room sends for activity lighting) is answered from the group's last report, retained or seen since Node-RED
     started, stamped as of the refresh: Zigbee2MQTT publishes the group's state again whenever a member changes, so
     that report is current. The room's startup observe isn't answered: the room waits for Zigbee2MQTT's next state

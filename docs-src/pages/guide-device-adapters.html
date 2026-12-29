@@ -127,7 +127,7 @@ return msg;</code></pre></div>
 <li><strong>Choose its Broker.</strong><p>It subscribes to the light’s state, its <code>/set</code> topic (to see other people’s commands) and its availability, publishes the room’s commands, and reads the light each time the broker connects.</p></li>
 <li><strong>Wire it to the room both ways.</strong><p>The room’s light commands output (its first) into the adapter; the adapter’s output (its readings) back into the room. One wire from the room can feed every light’s adapter.</p></li>
 </ol>
-<p>A group takes the same commands; Zigbee2MQTT works out its state from what it sent and its members’ reports. A group has no availability and can’t be asked to report. Each light’s availability is shown on its control state and in the room’s status, and changes nothing. Full reference: <a href="node-z2m-light.html">Zigbee2MQTT light</a>.</p>
+<p>A group takes the same commands; Zigbee2MQTT works out its state from what it sent and its members’ reports. A group can’t be asked to report; with Zigbee2MQTT’s availability feature on, its availability is online while at least one member is. Each light’s availability is shown on its control state and in the room’s status, and changes nothing. Full reference: <a href="node-z2m-light.html">Zigbee2MQTT light</a>.</p>
 </section>
 <section id="sensors-power"><h2>Wire a sensor or a power meter</h2>
 <ol class="step-list">

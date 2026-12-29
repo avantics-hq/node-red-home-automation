@@ -54,7 +54,7 @@ const registerZ2mLight: NodeInitializer = (RED) => {
     // Exactly its own topics: a friendly name can contain "/", so <name>/#
     // would take in other devices' too.
     const topics = z2mLightTopics(light);
-    const side = deviceSide(node, broker, topics.device, [topics.device, topics.set, ...(light.group ? [] : [topics.availability])],
+    const side = deviceSide(node, broker, topics.device, [topics.device, topics.set, topics.availability],
       trace, (msg, send) => handle(msg, send),
       // A group can't be asked (traced, as for the room's observe).
       () => handle({light: {kind: "observe", target: light.target}} as InputMessage, node.send.bind(node)));
