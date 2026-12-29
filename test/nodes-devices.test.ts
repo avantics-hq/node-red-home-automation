@@ -39,6 +39,35 @@ test("a zigbee2mqtt group with no state after 30 s says to have Zigbee2MQTT reta
   assert.equal(text(single), "waiting for the device");
 });
 
+test("a zigbee2mqtt group follows its availability topic as a light does (#449): offline shown and passed on, online again; none, nothing assumed", async (t) => {
+  const Light = runtime(registerZ2mLight).Constructor;
+  const {config, broker} = withBroker({id: "group-availability", target: "main", baseTopic: "z2m", friendlyName: "kitchen/light/group", group: true});
+  const group = new Light(config);
+  t.after(() => close(group));
+  assert.ok(broker.subscriptions.has("z2m/kitchen/light/group/availability"));
+  broker.connect();
+  await settle();
+  const availability = () => (group.sent as SendEnvelope[]).flatMap((envelope) => [envelope[0]].flat().filter(Boolean))
+    .map((message) => (message as {light: {kind: string; online?: boolean}}).light).filter(({kind}) => kind === "availability").map(({online}) => online);
+  broker.deliver("z2m/kitchen/light/group", "{\"state\":\"ON\"}");
+  broker.deliver("z2m/kitchen/light/group/availability", "{\"state\":\"offline\"}");
+  assert.deepEqual(availability(), [false]);
+  assert.deepEqual(group.statuses.at(-1), {fill: "grey", shape: "ring", text: "offline"});
+  broker.deliver("z2m/kitchen/light/group/availability", "{\"state\":\"online\"}");
+  assert.deepEqual(availability(), [false, true]);
+  assert.equal((group.statuses.at(-1) as {text: string}).text, "on");
+  // A group whose availability Zigbee2MQTT doesn't publish: reports and status as before, never offline.
+  const quiet = withBroker({id: "group-no-availability", target: "main", baseTopic: "z2m", friendlyName: "hall", group: true});
+  const hall = new Light(quiet.config);
+  t.after(() => close(hall));
+  quiet.broker.connect();
+  await settle();
+  quiet.broker.deliver("z2m/hall", "{\"state\":\"OFF\"}");
+  assert.deepEqual((hall.sent as SendEnvelope[]).flatMap((envelope) => [envelope[0]].flat().filter(Boolean))
+    .map((message) => (message as {light: {kind: string}}).light.kind), ["observed"]);
+  assert.equal((hall.statuses.at(-1) as {text: string}).text, "off");
+});
+
 test("a zigbee2mqtt button through a broker: its presses reach the switch policy as gestures; a dial turn is said once (L6)", async (t) => {
   const broker = fakeBroker();
   builtNodes.set("broker-button", broker);

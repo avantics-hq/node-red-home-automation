@@ -92,7 +92,7 @@ test("its own echo is its own; a bare ON or OFF changed on the way is its own; a
   assert.deepEqual(seen(sent.state, {state: "ON", brightness: 10}, 0.1, {retain: true}).readings, [], "retained: ignored");
 });
 
-test("availability is passed on; a group has none, and isn't asked to report", () => {
+test("availability is passed on, a group's too (#449); a group isn't asked to report", () => {
   const online = transitionZ2mLight(undefined, {topic: "z2m/test-light/availability", payload: '{"state":"offline"}'}, config, at(0));
   assert.deepEqual(online.readings, [{kind: "availability", target: "ceiling", online: false}]);
   assert.deepEqual(transitionZ2mLight(undefined, {topic: "z2m/test-light/availability", payload: "online"}, config, at(0)).readings,
@@ -100,7 +100,7 @@ test("availability is passed on; a group has none, and isn't asked to report", (
   assert.deepEqual(transitionZ2mLight(undefined, {light: {kind: "observe", target: "ceiling"}}, config, at(0)).publications,
     [{topic: "z2m/test-light/get", payload: {state: ""}, retain: false}]);
 
-  // A group: the same commands; no /get; no availability; its state (Zigbee2MQTT's own) as a reading.
+  // A group: the same commands; no /get; its state (Zigbee2MQTT's own) as a reading.
   const groupCommand = transitionZ2mLight(undefined, command({brightnessPct: 25}), group, at(0));
   assert.deepEqual(groupCommand.publications, [{topic: "z2m/test-light/set", payload: {state: "ON", brightness: 64}, retain: false}]);
   const observed = transitionZ2mLight(undefined, {light: {kind: "observe", target: "ceiling"}}, group, at(0));
@@ -113,7 +113,14 @@ test("availability is passed on; a group has none, and isn't asked to report", (
   const asked = transitionZ2mLight(reported.state, {light: {kind: "observe", target: "ceiling", refresh: true}}, group, at(1));
   assert.deepEqual(asked.publications, []);
   assert.deepEqual(asked.readings.map((reading) => [reading.kind, (reading as {observedAt?: string}).observedAt]), [["observed", at(1).toISOString()]]);
-  assert.deepEqual(transitionZ2mLight(undefined, {topic: "z2m/test-light/availability", payload: "offline"}, group, at(0)).readings, []);
+  // Its availability, with Zigbee2MQTT's availability on, as a light's: offline, then online.
+  const groupOffline = transitionZ2mLight(reported.state, {topic: "z2m/test-light/availability", payload: '{"state":"offline"}'}, group, at(2));
+  assert.deepEqual(groupOffline.readings, [{kind: "availability", target: "ceiling", online: false}]);
+  assert.equal(groupOffline.state.online, false);
+  const groupOnline = transitionZ2mLight(groupOffline.state, {topic: "z2m/test-light/availability", payload: "online"}, group, at(3));
+  assert.deepEqual(groupOnline.readings, [{kind: "availability", target: "ceiling", online: true}]);
+  // A group with availability off never reports one: its state stays unknown, never offline.
+  assert.equal(reported.state.online, null);
 });
 
 test("a group's retained state, as Zigbee2MQTT's per-group retain keeps it, is read at a restart", () => {
