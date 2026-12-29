@@ -48,6 +48,11 @@
 <p>Each <a href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub Release</a> also attaches the package tarball and its SHA-256 checksum, which <strong>Manage palette → Install → Upload module</strong> accepts.</p>
 </section>
 <section id="v11"><h2>Version 11</h2>
+<h3>Next: 11.3</h3>
+<ul>
+<li><strong>Changed: a theatre Off switches the receiver off last.</strong> An activity that puts the receiver to standby now sends its display, source and lighting their intents first, and the receiver its standby once the display and the source have each reported, so a projector or media player still on can’t wake the receiver again. An Off from a projector takes about 8 seconds longer. If the display or the source fails or never answers, the receiver still goes to standby and the Off fails naming that target.</li>
+<li><strong>Changed: a receiver or source woken during an Off is reported as woken.</strong> One that powers on within 5 seconds of confirming the theatre’s own Off, while that Off is still in progress, now fails it with reason <code>woken</code> instead of <code>manual_override</code>. Its standby is never sent again.</li>
+</ul>
 <h3>11.2.0: room lights in Home Assistant, and Zigbee2MQTT group availability</h3>
 <ul>
 <li><strong>Added: room lights in Home Assistant.</strong> A room lighting controller can offer a light in Home Assistant for each of its lights and one for the whole room, on and off only, with its new <strong>Lights</strong> setting (off unless ticked). A tap is a person’s request to the room, as a wall switch’s press, answered on its Answers output; the room’s light is on while any of its lights is. Hide Zigbee2MQTT’s own entities for those lights in Home Assistant. With it off and discovery on, each start now also publishes an empty retained entry for each of those lights, so switching it off removes them even with nothing recorded; nothing is kept and no entity appears.</li>

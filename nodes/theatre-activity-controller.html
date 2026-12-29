@@ -54,6 +54,14 @@
     activity only on an external <code>msg.theatre = {kind: "recover", reason: "manual_override"}</code> whose
     physical state uniquely matches a profile, or ends when the target reports ready again. An optional source's
     manual override only shows as degraded.</p>
+  <p>An activity whose profile puts the AVR to standby (an Off) sends its display, source, lighting and backlighting
+    their intents first, and the AVR its standby only once the display and the source have each reported
+    (<code>ready</code>, <code>failed</code> or <code>unavailable</code>, or silent once their refreshes run out), so
+    neither can wake the receiver again; the AVR is sent nothing meanwhile, not even a refresh. If the display or
+    source fails, the AVR still goes to standby and the Off fails naming that target. An AVR or source that powers on
+    within 5 seconds of confirming the Off's standby or sleep, while that Off is still in progress, fails it with
+    reason <code>woken</code>, not <code>manual_override</code>; its standby isn't sent again. Every other activity
+    sends every target its intent at once.</p>
   <p>A target that has sent no state for the request in hand is refreshed once the request is half a
     <b>Freshness ms</b> old, and retried; if it never answers, a required target fails the activity with
     <code>no-response</code> and an optional one shows as degraded, so an activity never waits on a silent target for

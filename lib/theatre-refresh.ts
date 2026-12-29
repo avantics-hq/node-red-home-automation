@@ -7,8 +7,9 @@
 // window so it recovers when it answers again. A target that has sent no
 // state at all for the request in hand is refreshed the same way once the
 // request is that old, so a silent target is asked, then reported as not
-// responding, rather than waited on for ever. Pure: it plans, the controller
-// sends.
+// responding, rather than waited on for ever. A target whose intent is still
+// held back (lib/theatre-order.ts) has nothing to confirm yet, and isn't
+// refreshed. Pure: it plans, the controller sends.
 
 import {TARGETS, type TheatreTarget} from "./theatre-profiles";
 import {REFRESH_ATTEMPTS, type RefreshPending} from "./theatre-state";
@@ -26,12 +27,14 @@ export function planRefreshes(
   freshnessMs: number,
   nowMs: number,
   // When the request in hand began, for a target with no state for it.
-  requestedAt: number | null = null
+  requestedAt: number | null = null,
+  held: readonly TheatreTarget[] = []
 ): {pending: Record<TheatreTarget, RefreshPending | null>; actions: RefreshAction[]} {
   const intervalMs = freshnessMs / 2;
   const next = {...pending};
   const actions: RefreshAction[] = [];
   for (const target of TARGETS) {
+    if (held.includes(target)) continue;
     const entry = pending[target];
     if (entry) {
       if (entry.exhausted) {
