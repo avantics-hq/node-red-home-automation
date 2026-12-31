@@ -1,11 +1,17 @@
 <!--{
  "title": "Release history",
  "lead": "Every release's notes, newest first, as written when it came out: what changed, and what to do when updating from the one before.",
- "description": "The notes of every release from 3.0.1 to 11.2.0: changes, fixes and what to do when updating.",
+ "description": "The notes of every release from 3.0.1 to 11.3.0: changes, fixes and what to do when updating.",
  "htmlTitle": "Release history · Node-RED Home Automation"
 }-->
 <div class="meta"><span class="tag">Project</span><a class="tag" href="releases.html">Releases and upgrading →</a><a class="tag" href="https://github.com/avantics-hq/node-red-home-automation/releases">GitHub release notes ↗</a></div>
 <section id="about"><h2>About these notes</h2><p>Each release’s notes, newest first, as written when it came out. For what each major version asks of you, step by step, start at <a href="releases.html">Releases and upgrading</a>; for 7.0, <a href="upgrade-7.html">Upgrade to 7.0</a>. Older notes describe nodes by the names and settings they had then.</p></section>
+<section id="1130"><h2>11.3.0</h2>
+<ul>
+<li><strong>Changed: a theatre Off switches the receiver off last.</strong> An activity that puts the receiver to standby now sends its display, source and lighting their intents first, and the receiver its standby once the display and the source have each reported, so a projector or media player still on can’t wake the receiver again. An Off from a projector takes about 8 seconds longer. If the display or the source fails or never answers, the receiver still goes to standby and the Off fails naming that target.</li>
+<li><strong>Changed: a receiver or source woken during an Off is reported as woken.</strong> One that powers on within 5 seconds of confirming the theatre’s own Off, while that Off is still in progress, now fails it with reason <code>woken</code> instead of <code>manual_override</code>. Its standby is never sent again.</li>
+</ul>
+</section>
 <section id="1120"><h2>11.2.0</h2>
 <ul>
 <li><strong>Added: room lights in Home Assistant.</strong> A room lighting controller can offer a light in Home Assistant for each of its lights and one for the whole room, on and off only, with its new <strong>Lights</strong> setting (off unless ticked). A tap is a person’s request to the room, as a wall switch’s press, answered on its Answers output; the room’s light is on while any of its lights is. Hide Zigbee2MQTT’s own entities for those lights in Home Assistant. With it off and discovery on, each start now also publishes an empty retained entry for each of those lights, so switching it off removes them even with nothing recorded; nothing is kept and no entity appears.</li>
